@@ -10,6 +10,8 @@ export interface Tile {
   readonly hardness: number
   /** Can be climbed, and stood in or on */
   readonly climbs?: boolean
+  /** How bright it is, up to 15 */
+  readonly glow?: number
   /** What digging it gives */
   readonly drops?: ItemName
   /** Comes down when what's under it is dug, as a tree does */
@@ -27,7 +29,8 @@ export const TILES: readonly Tile[] = [
   { name: 'granite', solid: true, seconds: 3, hardness: 3, drops: 'granite' },
   { name: 'trunk', solid: false, seconds: 0.5, hardness: 0, drops: 'wood', falls: true },
   { name: 'planks', solid: true, seconds: 0.5, hardness: 0, drops: 'wood' },
-  { name: 'ladder', solid: false, seconds: 0.15, hardness: 0, climbs: true, drops: 'ladder' }
+  { name: 'ladder', solid: false, seconds: 0.15, hardness: 0, climbs: true, drops: 'ladder' },
+  { name: 'torch', solid: false, seconds: 0.15, hardness: 0, glow: 13, drops: 'torch' }
 ];
 
 export const AIR = 0;
@@ -40,3 +43,4 @@ export const GRANITE = 6;
 export const TRUNK = 7;
 export const PLANKS = 8;
 export const LADDER = 9;
+export const TORCH = 10;

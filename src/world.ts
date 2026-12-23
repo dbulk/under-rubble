@@ -16,6 +16,8 @@ export class World {
   readonly tiles: Uint8Array;
   /** Where the ground started in each column, before any digging. Air above it is sky, and below it is a cave. */
   readonly ground: Uint8Array;
+  /** How many times a tile has been set, to tell when it's different */
+  changes = 0;
 
   constructor (width: number, height: number, tiles = new Uint8Array(width * height), ground?: Uint8Array) {
     this.width = width;
@@ -34,6 +36,7 @@ export class World {
 
   set (x: number, y: number, tile: number): void {
     this.tiles[y * this.width + x] = tile;
+    this.changes++;
   }
 
   solid (x: number, y: number): boolean {

@@ -15,6 +15,7 @@ export const itemColors: Readonly<Record<ItemName, string>> = {
   copper: '#e07b39',
   iron: '#f0d2bd',
   ladder: '#d9a55f',
+  torch: '#ffb13b',
   woodPick: '#b98a54',
   copperPick: '#e07b39',
   ironPick: '#f0d2bd'
@@ -58,6 +59,12 @@ const looks: Readonly<Record<string, (context: CanvasRenderingContext2D, box: Bo
     part(context, box, 0.76, 0, 0.12, 1);
     part(context, box, 0.12, 0.2, 0.76, 0.12);
     part(context, box, 0.12, 0.7, 0.76, 0.12);
+  },
+  torch: (context, box) => {
+    context.fillStyle = itemColors.wood;
+    part(context, box, 0.44, 0.45, 0.12, 0.45);
+    context.fillStyle = itemColors.torch;
+    part(context, box, 0.36, 0.15, 0.28, 0.32);
   }
 };
 

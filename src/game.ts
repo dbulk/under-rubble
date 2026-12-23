@@ -223,7 +223,11 @@ export class Game {
   /** What to build underfoot with: what's held, or anything else that will do */
   private get footing (): ItemName | undefined {
     const { holding, carried } = this;
-    return [...holding === undefined ? [] : [holding], ...ITEM_NAMES].find((item) => carried[item] > 0 && ITEMS[item].places !== undefined);
+    const firm = ITEM_NAMES.filter((item) => {
+      const { solid, climbs } = TILES[ITEMS[item].places ?? AIR];
+      return solid || climbs === true;
+    });
+    return [...holding === undefined ? [] : [holding], ...firm].find((item) => carried[item] > 0);
   }
 
   /** How much of something will be carried once every job is done */

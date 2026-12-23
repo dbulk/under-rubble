@@ -1,11 +1,16 @@
 import type { Camera } from './camera.ts';
 import type { Game } from './game.ts';
+import { BRIGHTEST, Light } from './light.ts';
 import { drawTile } from './looks.ts';
 
+const DARK = '#0b0908';
+const GLOW = 6; // how far the digger can see in the dark, in tiles
+const GLOW_LEVEL = 9; // and how brightly, close by
 const jobColors = { dig: '#ffd75e', place: '#ffffff', walk: '#ffffff' };
 
 export class Renderer {
   readonly canvas = document.createElement('canvas');
+  private readonly light = new Light();
 
   draw (game: Game, camera: Camera): void {
     const { canvas } = this;
@@ -27,13 +32,25 @@ export class Renderer {
     context.fillRect(0, 0, across, down);
 
     // Whole pixels of the screen, so there are no seams between tiles
-    const { world } = game;
+    const { world, position } = game;
+    this.light.update(world);
     const left = (x: number): number => Math.round(camera.toScreen(x, 0).x * scale);
     const top = (y: number): number => Math.round(camera.toScreen(0, y).y * scale);
     const [first, last] = [camera.toWorld(0, 0), camera.toWorld(width, height)];
     for (let y = Math.max(0, Math.floor(first.y)); y < Math.min(world.height, last.y); y++) {
       for (let x = Math.max(0, Math.floor(first.x)); x < Math.min(world.width, last.x); x++) {
-        drawTile(context, world, x, y, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)]);
+        const glow = GLOW_LEVEL * (1 - Math.hypot(x - position.x, y - position.y) / GLOW);
+        const dark = (1 - Math.max(0, glow, this.light.get(x, y)) / BRIGHTEST) ** 1.5; // the eye gets used to a little less
+        const box = [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)] as const;
+        if (dark < 1) {
+          drawTile(context, world, x, y, box);
+        }
+        if (dark > 0) {
+          context.globalAlpha = dark;
+          context.fillStyle = DARK;
+          context.fillRect(...box);
+          context.globalAlpha = 1;
+        }
       }
     }
 
@@ -53,7 +70,7 @@ export class Renderer {
       context.globalAlpha = 1;
     }
 
-    const { x, y } = game.position;
+    const { x, y } = position;
     context.fillStyle = '#d8372c';
     context.fillRect(left(x + 0.2), top(y + 0.15), size * 0.6, size * 0.85);
   }

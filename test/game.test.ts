@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Game } from '../src/game.ts';
 import { seeded } from '../src/random.ts';
 import { RECIPES } from '../src/recipes.ts';
-import { AIR, COAL, COPPER, GRANITE, IRON, LADDER, STONE, TRUNK } from '../src/tiles.ts';
+import { AIR, COAL, COPPER, GRANITE, IRON, LADDER, STONE, TORCH, TRUNK } from '../src/tiles.ts';
 import { World, generate } from '../src/world.ts';
 
 const KEY = [' ', '#', 's', 'c', 'u', 'i', 'g', '|', 'p', 'H']; // each tile, by its number
@@ -309,4 +309,16 @@ test('it says so when there is no way to walk somewhere', () => {
   const events = Array.from({ length: 60 }, () => game.step(1 / 60)).flat();
   assert.deepEqual(events, ['lost']);
   assert.deepEqual(game.jobs, []);
+});
+
+test('up places a torch in hand where it stands, but never picks one to build with', () => {
+  const game = draw('   ', ' @ ', '###');
+  game.carried.torch = 2;
+  game.nudge(0, -1);
+  assert.deepEqual(game.jobs, []);
+  game.holding = 'torch';
+  game.nudge(0, -1);
+  run(game);
+  assert.equal(game.world.get(1, 1), TORCH);
+  assert.deepEqual([game.x, game.y, game.carried.torch], [1, 1, 1]);
 });
