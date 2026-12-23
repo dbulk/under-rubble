@@ -11,6 +11,9 @@ const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
   found: { pitch: 520, seconds: 0.3 },
   won: { pitch: 780, seconds: 0.5 },
   hurt: { pitch: 60, seconds: 0.25 },
+  bitten: { pitch: 95, seconds: 0.2 },
+  stirs: { pitch: 45, seconds: 0.5 },
+  drove: { pitch: 260, seconds: 0.12 },
   woke: { pitch: 330, seconds: 0.4 }
 };
 

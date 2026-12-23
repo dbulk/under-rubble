@@ -1,17 +1,25 @@
 import type { Camera } from './camera.ts';
 import type { Game } from './game.ts';
-import { BRIGHTEST, Light } from './light.ts';
-import { drawTile, itemColors, skyColor } from './looks.ts';
+import { BRIGHTEST } from './light.ts';
+import { drawCreature, drawTile, itemColors, skyColor } from './looks.ts';
+import type { Point } from './world.ts';
 
 const GLOW = 6; // how far the digger can see in the dark, in tiles
 const GLOW_LEVEL = 9; // and how brightly, close by
 const EASE = 1; // levels of light a second
+const EYES = 14; // how far off eyes start to show in the dark, which is no further than one can turn up
+const EYES_CLEAR = 9; // and show fully
 const HURT = '#e2503f'; // and for a job that can't be done
 const jobColors = { dig: '#ffd75e', place: '#ffffff', walk: '#ffffff' };
 
+/** From 0 for fully lit to 1 for black, with what the digger can see close by. The eye gets used to a little less light. */
+function darkness (level: number, x: number, y: number, digger: Point): number {
+  const glow = GLOW_LEVEL * (1 - Math.hypot(x - digger.x, y - digger.y) / GLOW);
+  return (1 - Math.max(0, glow, level) / BRIGHTEST) ** 1.5;
+}
+
 export class Renderer {
   readonly canvas = document.createElement('canvas');
-  private readonly light = new Light();
   private shown = new Float32Array(); // the light as drawn, which eases to each new level so the sky doesn't step
   private drawn: { world: Game['world'], clock: number } | undefined; // the last time
 
@@ -37,7 +45,7 @@ export class Renderer {
 
     // Whole pixels of the screen, so there are no seams between tiles
     const { world, position } = game;
-    this.light.update(world, game.daylight);
+    const { light } = game;
     const sky = skyColor(game.clock);
     if (this.drawn?.world !== world) {
       this.shown = new Float32Array(world.tiles.length).fill(-BRIGHTEST);
@@ -50,8 +58,7 @@ export class Renderer {
     const [first, last] = [camera.toWorld(0, 0), camera.toWorld(width, height)];
     for (let y = Math.max(0, Math.floor(first.y)); y < Math.min(world.height, last.y); y++) {
       for (let x = Math.max(0, Math.floor(first.x)); x < Math.min(world.width, last.x); x++) {
-        const glow = GLOW_LEVEL * (1 - Math.hypot(x - position.x, y - position.y) / GLOW);
-        const dark = (1 - Math.max(0, glow, this.lit(x, y, world.width, ease)) / BRIGHTEST) ** 1.5; // the eye gets used to a little less
+        const dark = darkness(this.lit(light.get(x, y), y * world.width + x, ease), x, y, position);
         drawTile(context, world, x, y, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)], sky, dark);
       }
     }
@@ -74,6 +81,22 @@ export class Renderer {
       context.fillStyle = jobColors[job.kind];
       context.globalAlpha = 0.6;
       context.fillRect(left(at.x), top(at.y + 1 - done), size, done * size);
+      context.globalAlpha = 1;
+    }
+
+    for (const { kind, walker } of game.creatures.list) {
+      const at = walker.position;
+      const far = Math.hypot(at.x - position.x, at.y - position.y);
+      const eyes = Math.max(0, Math.min(1, (EYES - far) / (EYES - EYES_CLEAR)));
+      drawCreature(context, kind, [left(at.x), top(at.y), size, size], darkness(light.get(walker.x, walker.y), at.x, at.y, position), eyes);
+    }
+    const { driving } = game;
+    if (driving !== undefined) {
+      const at = driving.creature.walker.position;
+      context.fillStyle = context.strokeStyle = jobColors.dig;
+      context.strokeRect(left(at.x) + line / 2, top(at.y) + line / 2, size - line, size - line);
+      context.globalAlpha = 0.6;
+      context.fillRect(left(at.x), top(at.y + 1 - driving.done), size, driving.done * size);
       context.globalAlpha = 1;
     }
 
@@ -105,9 +128,7 @@ export class Renderer {
   }
 
   /** The light to draw a tile with. A step of one level is eased into, and anything bigger shows at once. */
-  private lit (x: number, y: number, width: number, ease: number): number {
-    const place = y * width + x;
-    const level = this.light.get(x, y);
+  private lit (level: number, place: number, ease: number): number {
     const off = level - this.shown[place];
     return this.shown[place] = Math.abs(off) > 1 ? level : this.shown[place] + Math.max(-ease, Math.min(ease, off));
   }

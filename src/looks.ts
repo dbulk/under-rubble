@@ -1,3 +1,4 @@
+import type { CreatureName } from './creatures.ts';
 import { DAWN, DAY, DUSK, NIGHTFALL } from './day.ts';
 import type { ItemName } from './items.ts';
 import { AIR, TILES } from './tiles.ts';
@@ -105,6 +106,27 @@ const looks: Readonly<Record<string, (context: CanvasRenderingContext2D, box: Bo
     part(context, box, 0.25, 0.25, 0.5, 0.5);
   }
 };
+
+const creatures: Readonly<Record<CreatureName, { readonly body: string, readonly eyes: string }>> = {
+  lurker: { body: '#6d5a8c', eyes: '#f4ff7a' }
+};
+
+/** A creature over the tiles, with its body as dark as where it is, and eyes that show in the dark by as much as is asked */
+export function drawCreature (context: CanvasRenderingContext2D, kind: CreatureName, box: Box, dark: number, eyes: number): void {
+  const look = creatures[kind];
+  context.globalAlpha = Math.max(0, 1 - dark);
+  context.fillStyle = look.body;
+  part(context, box, 0.1, 0.4, 0.8, 0.45);
+  part(context, box, 0.25, 0.25, 0.5, 0.15);
+  for (const leg of [0.12, 0.42, 0.72]) {
+    part(context, box, leg, 0.85, 0.16, 0.15);
+  }
+  context.globalAlpha = Math.max(eyes, 1 - dark);
+  context.fillStyle = look.eyes;
+  part(context, box, 0.24, 0.45, 0.18, 0.2);
+  part(context, box, 0.58, 0.45, 0.18, 0.2);
+  context.globalAlpha = 1;
+}
 
 export function skyColor (clock: number): string {
   const time = clock % DAY;

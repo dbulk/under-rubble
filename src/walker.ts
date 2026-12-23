@@ -1,6 +1,14 @@
 import { FALL, WADE, WALK } from './paths.ts';
 import type { Point, World } from './world.ts';
 
+/** Where someone has got to, with any move half made */
+export interface Walk extends Point {
+  readonly from: Point
+  readonly fallen: number
+  readonly seconds: number
+  readonly elapsed: number
+}
+
 /** Someone in the world, who moves a tile at a time. Where to is up to whoever moves them. */
 export class Walker {
   /** The tile they're in, or are moving into */
@@ -11,10 +19,13 @@ export class Walker {
   /** Tiles fallen since there was last something to stand on, or deep water */
   fallen = 0;
   private readonly world: World;
+  private readonly pace: number;
   private move: { readonly seconds: number, elapsed: number } | undefined;
 
-  constructor (world: World, { x, y }: Point) {
+  /** The pace is how many times slower than the digger they walk */
+  constructor (world: World, { x, y }: Point, pace = 1) {
     this.world = world;
+    this.pace = pace;
     this.x = x;
     this.y = y;
     this.from = { x, y };
@@ -51,7 +62,7 @@ export class Walker {
 
   /** Starts on one of the moves there are from here */
   walk (to: Point): void {
-    this.go(to, this.world.water.deep(to.x, to.y) ? WALK * WADE : WALK);
+    this.go(to, this.pace * (this.world.water.deep(to.x, to.y) ? WALK * WADE : WALK));
   }
 
   /** Carries on with a move. Returns whether that finished it. */
@@ -73,6 +84,20 @@ export class Walker {
     this.x = x;
     this.y = y;
     this.stop();
+  }
+
+  save (): Walk {
+    const { x, y, from, fallen, move } = this;
+    return { x, y, from: { ...from }, fallen, seconds: move?.seconds ?? 0, elapsed: move?.elapsed ?? 0 };
+  }
+
+  load ({ x, y, from, fallen, seconds, elapsed }: Walk): void {
+    this.put({ x, y });
+    this.fallen = fallen;
+    if (seconds > 0) {
+      this.from = { ...from };
+      this.move = { seconds, elapsed };
+    }
   }
 
   private stop (): void {
