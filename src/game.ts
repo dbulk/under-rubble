@@ -112,6 +112,11 @@ export class Game {
     this.digger.y = y;
   }
 
+  /** The tile the digger is moving out of, or the same one when still */
+  get from (): Point {
+    return this.digger.from;
+  }
+
   /** Where to draw the digger, between tiles while moving */
   get position (): Point {
     return this.digger.position;
