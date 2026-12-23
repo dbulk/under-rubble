@@ -43,3 +43,16 @@ test('tools are made from the Make button, and play goes on after', async () => 
   look(element).click('Done');
   assert.equal(element.state, 'playing');
 });
+
+test('bringing the relic up says so, and play goes on after', async () => {
+  const element = document.createElement('under-rubble') as Rubble;
+  document.body.replaceChildren(element);
+  await settle();
+  look(element).click('Play');
+  element.game.carried.relic = 1;
+  element.game.y = 0; // it lands on the surface
+  wait(5);
+  assert.equal(look(element).title, 'You Did It');
+  look(element).click('Keep Digging');
+  assert.equal(element.state, 'playing');
+});

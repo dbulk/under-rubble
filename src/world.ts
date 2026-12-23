@@ -1,5 +1,5 @@
 import type { Random } from './random.ts';
-import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, STONE, TILES, TRUNK } from './tiles.ts';
+import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, RELIC, STONE, TILES, TORCH, TRUNK } from './tiles.ts';
 
 export const WIDTH = 256;
 export const HEIGHT = 96;
@@ -9,20 +9,31 @@ export interface Point {
   readonly y: number
 }
 
+/** What it takes to know where someone can go */
+export interface Footing {
+  solid: (x: number, y: number) => boolean
+  climbs: (x: number, y: number) => boolean
+  /** Whether someone here stays up, with ground underfoot or a ladder to hold */
+  stands: (x: number, y: number) => boolean
+}
+
 /** A grid of tiles, with y going down. Outside it everything is solid, and can't be dug. */
-export class World {
+export class World implements Footing {
   readonly width: number;
   readonly height: number;
   readonly tiles: Uint8Array;
   /** Where the ground started in each column, before any digging. Air above it is sky, and below it is a cave. */
   readonly ground: Uint8Array;
+  /** 1 for each tile the player put there, which looks the same as one that was always there */
+  readonly built: Uint8Array;
   /** How many times a tile has been set, to tell when it's different */
   changes = 0;
 
-  constructor (width: number, height: number, tiles = new Uint8Array(width * height), ground?: Uint8Array) {
+  constructor (width: number, height: number, tiles = new Uint8Array(width * height), ground?: Uint8Array, built = new Uint8Array(width * height)) {
     this.width = width;
     this.height = height;
     this.tiles = tiles;
+    this.built = built;
     this.ground = ground ?? Uint8Array.from({ length: width }, (_, x) => this.landing(x, 0).y + 1);
   }
 
@@ -36,7 +47,23 @@ export class World {
 
   set (x: number, y: number, tile: number): void {
     this.tiles[y * this.width + x] = tile;
+    this.built[y * this.width + x] = 0;
     this.changes++;
+  }
+
+  build (x: number, y: number, tile: number): void {
+    this.set(x, y, tile);
+    this.built[y * this.width + x] = 1;
+  }
+
+  /** Marks what must have been built, for a save from before that was kept. Earth and stone put back underground can't be told apart. */
+  guessBuilt (): void {
+    this.tiles.forEach((tile, place) => {
+      const [x, y] = [place % this.width, Math.floor(place / this.width)];
+      if ([PLANKS, LADDER, TORCH].includes(tile) || TILES[tile].solid && !this.underground(x, y)) {
+        this.built[place] = 1;
+      }
+    });
   }
 
   solid (x: number, y: number): boolean {
@@ -51,7 +78,6 @@ export class World {
     return this.has(x, y) && TILES[this.get(x, y)].climbs === true;
   }
 
-  /** Whether someone here stays up, with ground underfoot or a ladder to hold */
   stands (x: number, y: number): boolean {
     return this.solid(x, y + 1) || this.climbs(x, y) || this.climbs(x, y + 1);
   }
@@ -72,6 +98,8 @@ const SMOOTHING = 5;
 const STONY = 0.2; // how far down it turns to stone, from the ground at 0 to the bottom at 1
 const FLOOR = 7; // rows of granite at the bottom, on average
 
+const ASTRAY = 30; // columns the relic can be from the middle, where the digger starts
+
 /** Ores, in veins between two depths, from the ground at 0 to the bottom at 1. The count is for a world of the usual size. */
 const VEINS = [
   { tile: COAL, from: 0.08, to: 0.9, count: 70, size: 9 },
@@ -85,6 +113,7 @@ export function generate (random: Random, width = WIDTH, height = HEIGHT): World
   layer(world, random);
   veins(world, random);
   plant(world, random);
+  bury(world, Math.floor(width / 2 + (random() - 0.5) * 2 * ASTRAY));
   return world;
 }
 
@@ -187,4 +216,17 @@ function plant (world: World, random: Random): void {
       world.set(x, y, TRUNK);
     }
   }
+}
+
+/** Puts the relic near the bottom of a column, shut in with granite so that it takes the best pickaxe */
+export function bury (world: World, x: number): void {
+  const y = world.height - 3;
+  for (let down = y - 1; down <= y + 1; down++) {
+    for (let across = x - 1; across <= x + 1; across++) {
+      if (world.has(across, down)) {
+        world.set(across, down, GRANITE);
+      }
+    }
+  }
+  world.set(x, y, RELIC);
 }

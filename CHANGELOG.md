@@ -6,3 +6,5 @@
 - Stone, granite, ores and trees, and a bar along the bottom to choose what to build with
 - Ladders to climb and take down again, and pickaxes that dig harder things faster, made from what you dig
 - Darkness underground, and torches to light it
+- A relic buried at the bottom, to bring back up to the surface
+- Tap something deep in the ground to dig all the way to it, by the quickest route

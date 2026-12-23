@@ -57,16 +57,21 @@ export class Renderer {
     const size = camera.zoom * scale;
     const line = Math.max(1, size / 12);
     context.lineWidth = line;
-    for (const { kind, x, y, blocked } of game.jobs) {
-      context.strokeStyle = blocked ? '#e2503f' : jobColors[kind];
+    for (const { kind, x, y, blocked, route } of game.jobs) {
+      context.fillStyle = context.strokeStyle = blocked && route === undefined ? '#e2503f' : jobColors[kind];
+      context.globalAlpha = 0.35;
+      for (const dig of route?.slice(0, -1) ?? []) {
+        context.fillRect(left(dig.x), top(dig.y), left(dig.x + 1) - left(dig.x), top(dig.y + 1) - top(dig.y));
+      }
+      context.globalAlpha = 1;
       context.strokeRect(left(x) + line / 2, top(y) + line / 2, size - line, size - line);
     }
     const { work } = game;
     if (work !== undefined) {
-      const { job, done } = work;
+      const { job, at, done } = work;
       context.fillStyle = jobColors[job.kind];
       context.globalAlpha = 0.6;
-      context.fillRect(left(job.x), top(job.y + 1 - done), size, done * size);
+      context.fillRect(left(at.x), top(at.y + 1 - done), size, done * size);
       context.globalAlpha = 1;
     }
 

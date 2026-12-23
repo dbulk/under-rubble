@@ -6,7 +6,9 @@ const VOLUME = 0.08;
 const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
   dug: { pitch: 120, seconds: 0.05 },
   placed: { pitch: 210, seconds: 0.05 },
-  lost: { pitch: 80, seconds: 0.15 }
+  lost: { pitch: 80, seconds: 0.15 },
+  found: { pitch: 520, seconds: 0.3 },
+  won: { pitch: 780, seconds: 0.5 }
 };
 
 export class Sound {
