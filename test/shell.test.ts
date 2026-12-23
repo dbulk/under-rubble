@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { audioState, look, press, settle, wait } from './browser.ts';
-import type { Scores, Tables } from '../src/scores.ts';
 import { Shell, type Content } from '../src/shell.ts';
 
 /** The least a game can be */
@@ -10,14 +9,12 @@ class TestGame extends Shell {
   readonly keys: string[] = [];
   constructor () { super('Test'); }
   now (): string { return this.state; }
-  end (score: number): void { this.finish(score, `You got ${score}`); }
   level (): void { this.interrupt('Level 2', ['Well done'], 'Start'); }
   protected newGame (): void { this.calls.push('new'); }
   protected setPlaying (playing: boolean): void { this.calls.push(playing ? 'go' : 'stop'); }
   protected helpContent (): Content { return ['Press things']; }
   protected creditsContent (): Content { return ['Made by us']; }
   protected pauseContent (): Content { return ['Still here']; }
-  protected formatScore (score: number): string { return `${score} points`; }
   protected keyDown ({ key }: KeyboardEvent): void { this.keys.push(key); }
 }
 customElements.define('test-game', TestGame);
@@ -35,21 +32,6 @@ function playing (): TestGame {
   return game;
 }
 
-/** Keeps public scores, with nobody on them */
-function host (): Scores & { calls: string[] } {
-  const calls: string[] = [];
-  const empty: Tables = { week: [], all: [] };
-  return {
-    calls,
-    start () { calls.push('start'); },
-    async top () { return empty; },
-    async submit (_board, initials, score) {
-      calls.push(`${initials} ${score}`);
-      return { week: [], all: [{ initials, score }] };
-    }
-  };
-}
-
 beforeEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
@@ -62,7 +44,7 @@ test('it opens on its start screen, and Play plays', () => {
   look(game).click('Play');
   assert.equal(game.now(), 'playing');
   assert.equal(look(game).title, '');
-  assert.deepEqual(game.calls, ['stop', 'go']);
+  assert.deepEqual(game.calls, ['stop', 'new', 'go']);
 });
 
 test('a dialog can not be closed in its first moment', () => {
@@ -90,18 +72,14 @@ test('Escape, the button and hiding the page all pause it, and the same game goe
     look(game).click('Resume');
     assert.equal(game.now(), 'playing');
   }
-  assert.ok(!game.calls.includes('new'));
+  assert.equal(game.calls.filter((call) => call === 'new').length, 1);
 });
 
 test('only a game being played can be paused', () => {
   const game = place();
   document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(game.now(), 'title');
   assert.equal(look(game).title, 'Test');
-  look(game).click('Play');
-  game.end(5);
-  document.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(game.now(), 'over');
-  assert.equal(look(game).title, 'You got 5');
 });
 
 test('a game can stop between levels', () => {
@@ -112,7 +90,7 @@ test('a game can stop between levels', () => {
   wait(1);
   look(game).click('Start');
   assert.equal(game.now(), 'playing');
-  assert.ok(!game.calls.includes('new'));
+  assert.equal(game.calls.filter((call) => call === 'new').length, 1);
 });
 
 test('it gets keys only while it is played, and only its own', () => {
@@ -127,19 +105,6 @@ test('it gets keys only while it is played, and only its own', () => {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true }));
   assert.deepEqual(game.keys, ['b']);
   assert.equal(game.now(), 'playing');
-});
-
-test('the end shows how it went against the best before it, and then a new game starts', () => {
-  const game = playing();
-  game.end(50);
-  assert.equal(game.now(), 'over');
-  assert.match(look(game).text, /Your best yet!/);
-  wait(1);
-  look(game).click('Play Again');
-  assert.equal(game.now(), 'playing');
-  assert.deepEqual(game.calls, ['stop', 'go', 'stop', 'new', 'go']);
-  game.end(20);
-  assert.match(look(game).text, /Your best is 50 points\./);
 });
 
 test('its pages open inside the start screen, and Back or Escape closes them', () => {
@@ -158,71 +123,6 @@ test('its pages open inside the start screen, and Back or Escape closes them', (
   press('Escape');
   assert.equal(game.now(), 'title');
   assert.deepEqual(game.calls, ['stop']);
-});
-
-test('high scores open from the start screen', async () => {
-  const game = playing();
-  game.end(70);
-  game.remove();
-
-  const another = place();
-  another.scores = host();
-  look(another).click('High Scores');
-  await settle();
-  assert.equal(another.now(), 'title');
-  assert.match(look(another).text, /All time.*This week.*Mine/);
-  wait(1);
-  look(another).click('Mine');
-  assert.match(look(another).text, /70 points/);
-  look(another).click('Back');
-  look(another).click('Play');
-  assert.equal(another.now(), 'playing');
-});
-
-test('the page hears of each new game, but not of a pause', () => {
-  const game = place();
-  const scores = host();
-  game.scores = scores;
-  look(game).click('Play');
-  press('Escape');
-  wait(1);
-  press('Escape');
-  assert.deepEqual(scores.calls, ['start']);
-  game.end(0);
-  wait(1);
-  press('Escape');
-  assert.deepEqual(scores.calls, ['start', 'start']);
-});
-
-test('Escape does nothing while it asks for initials, and works again after', async () => {
-  const game = place();
-  const scores = host();
-  game.scores = scores;
-  look(game).click('Play');
-  game.end(30);
-  await settle();
-  wait(1);
-  press('Escape');
-  assert.equal(game.now(), 'over');
-
-  const form = game.shadowRoot?.querySelector('form') as HTMLFormElement;
-  (form.querySelector('input') as HTMLInputElement).value = 'ABC';
-  form.dispatchEvent(new Event('submit', { cancelable: true }));
-  await settle();
-  assert.deepEqual(scores.calls, ['start', 'ABC 30']);
-  press('Escape');
-  assert.equal(game.now(), 'playing');
-});
-
-test('initials can be skipped with the button', async () => {
-  const game = place();
-  game.scores = host();
-  look(game).click('Play');
-  game.end(30);
-  await settle();
-  wait(1);
-  look(game).click('Play Again');
-  assert.equal(game.now(), 'playing');
 });
 
 test('taken off the page it pauses, lets go of the audio and hears nothing', () => {
@@ -246,11 +146,6 @@ test('put back on the page it is where it was', () => {
   assert.equal(game.now(), 'playing');
   press('x');
   assert.deepEqual(game.keys, ['x']); // once, not once for each time it was added
-  game.end(5);
-  game.remove();
-  document.body.append(game);
-  assert.equal(look(game).title, 'You got 5');
-  assert.ok(!game.calls.includes('new'));
 });
 
 test('a page that sets the volume replaces the sound button', () => {
@@ -261,4 +156,40 @@ test('a page that sets the volume replaces the sound button', () => {
   assert.equal(button?.hidden, true);
   game.removeAttribute('effects-volume');
   assert.equal(button?.hidden, false);
+});
+
+/** A game that takes its time to find a save */
+class SavingGame extends TestGame {
+  found: (saved: boolean) => void = () => {};
+  protected findSaved (): Promise<boolean> { return new Promise((resolve) => { this.found = resolve; }); }
+}
+customElements.define('saving-game', SavingGame);
+
+test('a saved game is resumed, even when Play is pressed before it was found', async () => {
+  for (const early of [false, true]) {
+    const game = new SavingGame();
+    document.body.replaceChildren(game);
+    if (early) {
+      look(game).click('Play');
+      assert.equal(game.now(), 'title');
+    }
+    game.found(true);
+    await settle();
+    if (!early) {
+      look(game).click('Resume');
+    }
+    assert.equal(game.now(), 'playing');
+    assert.ok(!game.calls.includes('new'));
+  }
+});
+
+test('New Game replaces the saved one only once Play is pressed', async () => {
+  const game = new SavingGame();
+  document.body.append(game);
+  game.found(true);
+  await settle();
+  look(game).click('New Game');
+  assert.ok(!game.calls.includes('new'));
+  look(game).click('Play');
+  assert.deepEqual(game.calls, ['stop', 'new', 'go']);
 });

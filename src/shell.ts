@@ -1,15 +1,12 @@
 import { el } from './dom.ts';
-import { Scoreboard } from './scoreboard.ts';
-import { MyScores, type Scores } from './scores.ts';
 import { Sound } from './sound.ts';
 import { StartScreen, parts, type Backdrop, type Content } from './start.ts';
 import styles from './styles.ts';
 
-const BOARD = 'main'; // the only one
 const DIALOG_DELAY = 400; // ms before it can be closed, as a click or key may have been meant for the game
 
-/** The start screen shows in title. A stop between levels is a pause too. A dialog is open in paused and over. */
-export type State = 'title' | 'playing' | 'paused' | 'over';
+/** The start screen shows in title, and a dialog is open in paused */
+export type State = 'title' | 'playing' | 'paused';
 
 export type { Content };
 
@@ -20,21 +17,15 @@ interface Dialog {
   readonly action: string
   /** What happens once it's closed, by its button or the Escape key */
   readonly onClose: () => void
-  /** Whether Escape closes it at the moment. It always does if this is left out. */
-  readonly canEscape?: () => boolean
 }
 
-/** Everything around the rules that isn't about one game: starting, pausing and ending, dialogs, volume and scores */
+/** Everything around the rules that isn't about one game: starting, resuming, pausing, dialogs and volume */
 export abstract class Shell extends HTMLElement {
   static readonly observedAttributes = ['effects-volume'];
   /** The sounds a page around the game can set the volume of, each with an attribute such as effects-volume */
   readonly channels = ['effects'] as const;
 
-  /** Set by a page that keeps public scores. Without it, there are only the player's own. */
-  scores: Scores | undefined = undefined;
-
   protected state: State = 'title';
-  protected readonly mine = new MyScores();
   protected readonly sound = new Sound();
   /** Starts with the header. The game adds the rest. */
   protected readonly page: HTMLElement;
@@ -42,6 +33,8 @@ export abstract class Shell extends HTMLElement {
   protected readonly logo: string | undefined = undefined;
   protected readonly backdrop: Backdrop | undefined = undefined;
   private start: StartScreen | undefined; // made when the game is first on a page
+  private saved = false; // whether there's a game to resume
+  private finding: Promise<void> | undefined; // while it looks for one
   private readonly heading: string;
   private readonly soundButton = this.button('', () => { this.sound.toggle(); this.showSound(); });
   private readonly pauseButton = this.button('Pause', () => { this.pause(); });
@@ -58,14 +51,15 @@ export abstract class Shell extends HTMLElement {
     this.showSound();
   }
 
-  /** Replaces the one that's over */
+  /** Replaces the one there is */
   protected abstract newGame (): void;
   /** Called with every change of state. Whatever moves should do so only while it's playing. */
   protected abstract setPlaying (playing: boolean): void;
   protected abstract helpContent (): Content;
   protected abstract creditsContent (): Content;
   protected abstract pauseContent (): Content;
-  protected abstract formatScore (score: number): string;
+  /** Loads the saved game, if there is one, and returns whether there was. Only in a game that saves. */
+  protected findSaved? (): Promise<boolean>;
   /** Adds what the game listens to outside itself, with the signal, which removes it when the game leaves the page */
   protected listen? (signal: AbortSignal): void;
   /** Called with keys meant for the game, while it's playing. Escape pauses without it. */
@@ -80,7 +74,10 @@ export abstract class Shell extends HTMLElement {
     if (this.dialog.open) { // it's back, and carries on from where it was
       this.focusAction();
     } else {
-      this.start ??= this.makeStart();
+      if (this.start === undefined) {
+        this.start = this.makeStart();
+        this.find();
+      }
       this.enter('title');
       this.start.focus();
     }
@@ -118,38 +115,39 @@ export abstract class Shell extends HTMLElement {
     this.showDialog({ title, content, action, onClose: () => { this.play(); } });
   }
 
-  /** Ends the game and shows how it went. The note goes before the player's best. */
-  protected finish (score: number, title: string, note = ''): void {
-    this.enter('over');
-    this.mine.refresh();
-    const { best } = this.mine;
-    const board = this.scoreboard(this.mine.add(score, Date.now()));
-    this.showDialog({
-      title,
-      content: [note + (score > best ? 'Your best yet!' : `Your best is ${this.formatScore(best)}.`), board.element],
-      action: 'Play Again',
-      onClose: () => { this.play(); },
-      // Not while it asks for initials, as that would lose the public score. The button still skips them.
-      canEscape: () => board.element.querySelector('form') === null
-    });
-    if (this.scores !== undefined) {
-      void board.connect(this.scores, score);
-    }
-  }
-
   /** Whether the dialog has been open for long enough that a click is meant for it */
   protected get dialogReady (): boolean {
     return performance.now() - this.shownAt > DIALOG_DELAY;
   }
 
-  private play (): void {
-    if (this.state === 'over') {
+  private find (): void {
+    this.finding = this.findSaved?.().then((saved) => {
+      this.finding = undefined;
+      this.saved = saved;
+      if (this.state === 'title') {
+        this.start?.show(saved);
+      }
+    });
+  }
+
+  /** From the start screen */
+  private begin (resume: boolean): void {
+    this.sound.unlock(); // now, while it's a click
+    if (this.finding !== undefined) { // Play was pressed before it could say Resume, and must not replace a saved game
+      void this.finding.then(() => {
+        if (this.state === 'title' && this.isConnected) {
+          this.begin(this.saved);
+        }
+      });
+      return;
+    }
+    if (!resume) {
       this.newGame();
     }
-    if (this.state !== 'paused') {
-      this.mine.refresh(); // a game may show the best during play
-      this.scores?.start();
-    }
+    this.play();
+  }
+
+  private play (): void {
     // Focus is on Play, or on the button that opened the dialog, where Space would press it instead of playing
     (this.shadowRoot?.activeElement as HTMLElement | null)?.blur();
     this.sound.unlock();
@@ -164,7 +162,7 @@ export abstract class Shell extends HTMLElement {
     this.page.classList.toggle('playing', playing);
     this.pauseButton.disabled = !playing;
     if (state === 'title') {
-      this.start?.show();
+      this.start?.show(this.saved);
     } else {
       this.start?.hide();
     }
@@ -187,9 +185,7 @@ export abstract class Shell extends HTMLElement {
     } else if (this.state !== 'playing') {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (this.shown?.canEscape?.() !== false) {
-          this.closeDialog();
-        }
+        this.closeDialog();
       }
     } else if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
@@ -206,28 +202,15 @@ export abstract class Shell extends HTMLElement {
       name: this.heading,
       logo: this.logo,
       backdrop: this.backdrop,
-      onPlay: () => { this.play(); },
+      onPlay: () => { this.begin(false); },
+      onResume: () => { this.begin(true); },
       pages: {
-        'High Scores': () => [this.openScores()],
         'How to Play': () => this.helpContent(),
         Credits: () => this.creditsContent()
       }
     });
     this.shadowRoot?.append(start.element);
     return start;
-  }
-
-  private openScores (): HTMLElement {
-    this.mine.refresh();
-    const board = this.scoreboard(-1);
-    if (this.scores !== undefined) {
-      void board.connect(this.scores);
-    }
-    return board.element;
-  }
-
-  private scoreboard (place: number): Scoreboard {
-    return new Scoreboard({ mine: this.mine.entries, place, format: (score) => this.formatScore(score), board: BOARD });
   }
 
   private showDialog (dialog: Dialog): void {
@@ -252,7 +235,6 @@ export abstract class Shell extends HTMLElement {
     }
   }
 
-  /** Not the first button in the dialog, such as a tab of the scores */
   private focusAction (): void {
     this.dialog.querySelector<HTMLElement>(':scope > .primary')?.focus();
   }
