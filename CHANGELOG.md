@@ -8,3 +8,4 @@
 - Darkness underground, and torches to light it
 - A relic buried at the bottom, to bring back up to the surface
 - Tap something deep in the ground to dig all the way to it, by the quickest route
+- Deep down, a pulse of light and a soft chime that grow stronger as you near the relic

@@ -376,6 +376,56 @@ test('a world saved before there was a relic gets one', () => {
   const tiles = save.tiles.map((tile) => tile === RELIC ? GRANITE : tile);
   const restored = Game.restore({ ...save, tiles, carried });
   assert.equal(restored?.world.tiles.filter((tile) => tile === RELIC).length, 1);
+  const place = restored.world.tiles.indexOf(RELIC);
+  [restored.x, restored.y] = [place % restored.world.width, Math.floor(place / restored.world.width) - 1];
+  assert.equal(restored.hint, 1);
+});
+
+test('there is no sign of the relic from anywhere at the surface', () => {
+  for (let seed = 0; seed < 20; seed++) {
+    const game = Game.create(seed);
+    const { world } = game;
+    for (let x = 0; x < world.width; x++) {
+      for (let y = 0; y <= world.ground[x] + 10; y++) {
+        [game.x, game.y] = [x, y];
+        assert.equal(game.hint, 0, `world ${seed} at ${x}, ${y}`);
+      }
+    }
+  }
+});
+
+test('the sign of the relic rises as the digger gets closer, both down and across', () => {
+  const game = Game.create(3);
+  const place = game.world.tiles.indexOf(RELIC);
+  const [x, y] = [place % game.world.width, Math.floor(place / game.world.width)];
+  const at = (across: number, down: number): number => {
+    [game.x, game.y] = [across, down];
+    return game.hint;
+  };
+  for (const hints of [Array.from({ length: 30 }, (_, i) => at(x, y - 30 + i)), Array.from({ length: 30 }, (_, i) => at(x - 30 + i, y))]) {
+    assert.ok(hints[0] > 0);
+    assert.ok(hints.every((hint, i) => i === 0 || hint > hints[i - 1]), String(hints));
+    assert.equal(hints[hints.length - 1], 1);
+  }
+});
+
+test('the sign of the relic stops once it is dug up, and stays stopped after winning', () => {
+  const game = draw('   ', '@  ', '#H#', '#HR', '###');
+  game.carried.ironPick = 1;
+  assert.ok(game.hint > 0);
+  game.tap(2, 3);
+  run(game, 5);
+  assert.equal(game.hint, 0);
+  game.tap(2, 1);
+  run(game, 5);
+  assert.equal(game.won, true);
+  game.carried.relic = 0;
+  game.world.set(2, 3, RELIC);
+  assert.equal(game.hint, 0);
+  const gone = draw('@R', '##');
+  assert.equal(gone.hint, 1);
+  gone.world.set(1, 0, AIR);
+  assert.equal(gone.hint, 0);
 });
 
 test('one tap from the surface reaches ore 15 tiles down, digging what was shown', () => {

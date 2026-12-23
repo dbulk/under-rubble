@@ -1,7 +1,7 @@
 import type { Camera } from './camera.ts';
 import type { Game } from './game.ts';
 import { BRIGHTEST, Light } from './light.ts';
-import { drawTile } from './looks.ts';
+import { drawTile, itemColors } from './looks.ts';
 
 const DARK = '#0b0908';
 const GLOW = 6; // how far the digger can see in the dark, in tiles
@@ -12,7 +12,8 @@ export class Renderer {
   readonly canvas = document.createElement('canvas');
   private readonly light = new Light();
 
-  draw (game: Game, camera: Camera): void {
+  /** The pulse is how bright the sign of the relic is at this moment, from 0 to 1 */
+  draw (game: Game, camera: Camera, pulse: number): void {
     const { canvas } = this;
     const { clientWidth: width, clientHeight: height } = canvas;
     const context = canvas.getContext('2d');
@@ -78,5 +79,18 @@ export class Renderer {
     const { x, y } = position;
     context.fillStyle = '#d8372c';
     context.fillRect(left(x + 0.2), top(y + 0.15), size * 0.6, size * 0.85);
+
+    const { hint } = game;
+    if (hint > 0) {
+      // Around the edges, the same on every side, so it doesn't point anywhere
+      context.setTransform(across / 2, 0, 0, down / 2, across / 2, down / 2);
+      const edge = context.createRadialGradient(0, 0, 0.8 - 0.3 * hint, 0, 0, 1.3);
+      edge.addColorStop(0, `${itemColors.relic}00`);
+      edge.addColorStop(1, itemColors.relic);
+      context.fillStyle = edge;
+      context.globalAlpha = pulse * (0.3 + 0.35 * hint);
+      context.fillRect(-1, -1, 2, 2);
+      context.globalAlpha = 1;
+    }
   }
 }
