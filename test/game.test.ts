@@ -571,3 +571,120 @@ test('a save from before that loads, with what must have been built marked', () 
   const restored = Game.restore(save) as Game;
   assert.deepEqual([...restored.world.built.keys()].filter((place) => restored.world.built[place] === 1), [1, 14, 15, 16]);
 });
+
+const HOUR = 180; // steps of 20 seconds
+
+function wait (game: Game, times = HOUR): void {
+  for (let i = 0; i < times; i++) {
+    game.step(20);
+  }
+}
+
+function fell (game: Game): void {
+  game.world.tiles.forEach((tile, place) => {
+    if (tile === TRUNK) {
+      game.world.set(place % game.world.width, Math.floor(place / game.world.width), AIR);
+    }
+  });
+}
+
+/** The columns with a tree */
+const trees = ({ world }: Game): number[] =>
+  Array.from({ length: world.width }, (_, x) => x).filter((x) => world.tiles.some((tile, place) => tile === TRUNK && place % world.width === x));
+
+test('a seed gives the numbers it always has, and its state carries on from where it was', () => {
+  const random = seeded(1);
+  assert.deepEqual([random(), random(), random()], [0.6270739405881613, 0.002735721180215478, 0.5274470399599522]);
+  const later = seeded(random.state);
+  assert.equal(later(), random());
+  const now = seeded(1766448000000); // as a new game is seeded, from the time
+  assert.deepEqual([now(), now()], [0.9069944750517607, 0.3361479954328388]);
+});
+
+test('trees grow back on a cleared surface, a few at a time, and only so many', () => {
+  const game = Game.create(5);
+  fell(game);
+  const { changes } = game.world;
+  game.step(19);
+  assert.equal(game.world.changes, changes);
+  wait(game, 9); // three minutes
+  assert.ok(trees(game).length >= 4, `${trees(game).length} trees`);
+  wait(game, 10 * HOUR);
+  const grown = trees(game);
+  assert.ok(grown.length > 20 && grown.length <= Math.ceil(game.world.width / 6), `${grown.length} trees`);
+  assert.ok(grown.every((x, i) => i === 0 || x - grown[i - 1] >= 3));
+  for (const x of grown) {
+    const tiles = Array.from({ length: game.world.height }, (_, y) => game.world.get(x, y));
+    const top = tiles.indexOf(TRUNK);
+    const height = tiles.lastIndexOf(TRUNK) + 1 - top;
+    assert.ok(height >= 3 && height <= 6, `${height} tall`);
+    assert.equal(tiles[top + height], EARTH);
+  }
+});
+
+test('a tree only grows on natural earth under the sky, and never where the digger or a job is', () => {
+  // Columns in fours, each with one kind of thing, so none is too close to a tree to have one
+  const kinds = ['open', 'built', 'planks', 'ladder', 'torch', 'stone', 'roof', 'job', 'digger', 'pit'];
+  const world = new World(kinds.length * 4, 12);
+  const column = (kind: string): number => kinds.indexOf(kind) * 4 + 1;
+  for (let x = 0; x < world.width; x++) {
+    world.set(x, 11, GRANITE);
+  }
+  for (const kind of kinds) {
+    world.set(column(kind), kind === 'pit' ? 10 : 8, EARTH);
+  }
+  world.build(column('built'), 8, EARTH);
+  world.build(column('planks'), 7, PLANKS);
+  world.build(column('ladder'), 7, LADDER);
+  world.build(column('torch'), 7, TORCH);
+  world.set(column('stone'), 8, STONE);
+  world.build(column('roof'), 1, PLANKS);
+  const game = new Game(world, { x: column('digger'), y: 7 });
+  game.jobs = [{ kind: 'place', item: 'wood', x: column('job'), y: 7, blocked: false }]; // with no wood it waits
+  const before = world.tiles.slice();
+  wait(game, 20 * HOUR);
+  assert.deepEqual(trees(game), [column('open'), column('pit')]);
+  assert.ok(before.every((tile, place) => tile === AIR || world.tiles[place] === tile));
+  assert.equal(game.jobs.length, 1);
+});
+
+test('the same seed and steps give the same trees, with a reload on the way or not', () => {
+  const play = (reload: boolean, dt = 0.25): Game => {
+    let game = Game.create(6);
+    fell(game);
+    run(game, 1); // lands
+    for (let i = 0; i < 2000 / dt; i++) {
+      if (reload && i === Math.floor(730 / dt)) {
+        game = Game.restore(structuredClone(game.save())) as Game;
+      }
+      game.step(dt);
+    }
+    return game;
+  };
+  const save = play(false).save();
+  assert.ok(trees(play(false)).length > 20);
+  assert.deepEqual(play(false).save(), save);
+  assert.deepEqual(play(true).save(), save);
+  assert.deepEqual(play(false, 1 / 7).save().tiles, save.tiles);
+});
+
+test('an older save starts the clock, with the same random numbers each time it is loaded', () => {
+  const { clock, random, built, ...old } = Game.create(7).save();
+  assert.equal(clock, 0);
+  assert.notEqual(random, undefined);
+  for (const save of [old, { ...old, built }]) {
+    const load = (): Game => Game.restore(structuredClone(save)) as Game;
+    assert.equal(load().clock, 0);
+    assert.deepEqual(load().save(), load().save());
+    const games = [load(), load()];
+    games.forEach((game) => {
+      fell(game);
+      wait(game);
+    });
+    assert.deepEqual(games[0].save(), games[1].save());
+    assert.ok(trees(games[0]).length > 20);
+  }
+  for (const bad of [{ clock: -1 }, { clock: NaN }, { clock: '1' }, { random: 0.5 }, { random: 2 ** 40 }, { random: '1' }]) {
+    assert.equal(Game.restore({ ...old, ...bad }), undefined, JSON.stringify(bad));
+  }
+});
