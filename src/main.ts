@@ -1,16 +1,19 @@
 import { Bar } from './bar.ts';
 import { bench } from './bench.ts';
 import { Camera } from './camera.ts';
-import { el } from './dom.ts';
+import { el, reducedMotion } from './dom.ts';
 import { Game } from './game.ts';
 import { Touches, keyDirection } from './input.ts';
 import { ITEMS } from './items.ts';
 import { Loop } from './loop.ts';
+import { Pulse } from './pulse.ts';
 import { Renderer } from './renderer.ts';
 import { loadWorld, saveWorld } from './saves.ts';
 import { Shell, type Content } from './shell.ts';
 
 const HELP = `A relic is buried in the granite at the bottom, not far from under where you start. Bring it up to the surface.
+
+Once you are deep and getting near it, the edges of the view pulse with its blue-green light, and a soft chime sounds. The closer you are, the brighter, quicker and louder they are.
 
 Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap something deeper and the way to it is marked, and dug through whatever your pickaxe can manage, but never through what you built. Tap a job again, or anywhere marked on the way to it, to cancel it. A red one can't be reached yet.
 
@@ -30,12 +33,13 @@ class GameElement extends Shell {
   private camera = new Camera(this.game.world);
   private following = true; // until the view is dragged away
   private readonly renderer = new Renderer();
+  private readonly pulse = new Pulse(); // of the sign of the relic
   private readonly bar = new Bar((item) => { this.game.holding = item; });
   private readonly note = el('p', { className: 'note', role: 'status', hidden: true });
   private noteLeft = 0; // seconds
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
-  private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.draw(); });
+  private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.beat(elapsed); this.draw(); });
 
   constructor () {
     super('Under Rubble');
@@ -180,6 +184,13 @@ class GameElement extends Shell {
     }
   }
 
+  private beat (elapsed: number): void {
+    const { hint } = this.game;
+    if (this.pulse.advance(elapsed, hint)) {
+      this.sound.chime(hint);
+    }
+  }
+
   private use (game: Game): void {
     this.game = game;
     this.noteLeft = 0;
@@ -215,7 +226,7 @@ class GameElement extends Shell {
       const { x, y } = game.position;
       camera.center(x + 0.5, y + 0.5);
     }
-    this.renderer.draw(game, camera);
+    this.renderer.draw(game, camera, reducedMotion() ? 0.7 : this.pulse.level);
     this.bar.show(game);
   }
 

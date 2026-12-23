@@ -9,6 +9,7 @@ import { World, bury, generate, type Point } from './world.ts';
 const PLACE = 0.15; // seconds
 const HANDS = { power: 0, speed: 1 };
 const VERSION = 3; // of the save
+const REACH = 40; // how close the relic can be sensed from, in tiles, which is well short of the surface
 
 /** Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface */
 export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won';
@@ -67,6 +68,7 @@ export class Game {
   private from: Point; // the tile being moved out of
   private action: Action | undefined;
   private stuck = false; // no job can be done until something changes
+  private relic: number | undefined; // where it is in the tiles, or -1 for nowhere, once looked for
   private planned = -1; // the world's changes when routes were last worked out, or -1 to do it again
 
   constructor (world: World, start: Point) {
@@ -132,6 +134,20 @@ export class Game {
     const { action, from, x, y } = this;
     const part = action === undefined || action.job !== undefined ? 1 : action.elapsed / action.seconds;
     return { x: from.x + (x - from.x) * part, y: from.y + (y - from.y) * part };
+  }
+
+  /** How strong the sign of the relic is where the digger is: 0 for none, rising to 1 beside it */
+  get hint (): number {
+    if (this.won || this.carried.relic > 0) {
+      return 0;
+    }
+    const { width, tiles } = this.world;
+    const place = this.relic ??= tiles.indexOf(RELIC);
+    if (tiles[place] !== RELIC) {
+      return 0;
+    }
+    const distance = Math.hypot(place % width - this.x, Math.floor(place / width) - this.y);
+    return Math.max(0, Math.min(1, (REACH - distance) / (REACH - 1)));
   }
 
   /** The job being worked on, the tile being dug or built for it, and how much of that is done, from 0 to 1 */
