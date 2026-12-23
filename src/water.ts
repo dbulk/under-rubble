@@ -25,12 +25,6 @@ export class Water {
     this.levels = new Uint8Array(world.tiles.length);
   }
 
-  /** Whether levels from a save could be this world's */
-  static fits (world: World, levels: unknown): levels is Uint8Array {
-    return levels instanceof Uint8Array && levels.length === world.tiles.length &&
-      levels.every((level, place) => level === 0 || level <= FULL && !world.solid(place % world.width, Math.floor(place / world.width)));
-  }
-
   load (levels: Uint8Array): void {
     this.levels.set(levels);
     levels.forEach((_, place) => { this.wake(place); });

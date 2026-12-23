@@ -71,14 +71,12 @@ export class Game {
     }
     const { save, world, random } = unpacked;
     const game = new Game(world, save, random);
-    game.clock = save.clock ?? 0;
+    game.clock = save.clock;
     Object.assign(game.carried, save.carried);
     game.holding = save.holding;
-    game.health = save.health ?? HEALTH;
-    game.digger.fallen = save.fallen ?? 0;
-    if (save.creatures !== undefined) {
-      game.creatures.load(save.creatures);
-    }
+    game.health = save.health;
+    game.digger.fallen = save.fallen;
+    game.creatures.load(save.creatures);
     game.jobs = save.jobs.map((order) => ({ ...order, blocked: false }));
     return game;
   }

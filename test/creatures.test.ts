@@ -240,7 +240,7 @@ test('a save from before there were any starts with none, gets some, and is the 
   assert.deepEqual(load().save(), load().save());
 });
 
-test('creatures that make no sense are refused', () => {
+test('creatures that make no sense are left out or put right, and the rest of the save is kept', () => {
   const game = cave('#@     c#');
   run(game, 0.5);
   const save = game.save();
@@ -248,13 +248,30 @@ test('creatures that make no sense are refused', () => {
   assert.ok(creatures !== undefined && creatures.list[0].walk.seconds > 0);
   assert.deepEqual(Game.restore(structuredClone(save))?.save(), save);
   const [one] = creatures.list;
+  const load = (bad: unknown): NonNullable<typeof creatures> => {
+    const restored = Game.restore({ ...save, creatures: bad }) as Game;
+    const mended = restored.save();
+    assert.deepEqual({ ...mended, creatures }, save, JSON.stringify(bad));
+    assert.deepEqual(Game.restore(structuredClone(mended))?.save(), mended, JSON.stringify(bad));
+    run(restored, 5);
+    return mended.creatures as NonNullable<typeof creatures>;
+  };
+  const walking = (bad: object): object => ({ ...one, walk: { ...one.walk, ...bad } });
   const lists = [
-    null, 'c', [null], [{}], Array.from({ length: MOST + 1 }, () => one), [{ ...one, kind: 'toString' }], [{ ...one, wait: NaN }],
-    [{ ...one, scared: -1 }], [{ ...one, hunting: 1 }], [{ ...one, walk: undefined }],
-    ...[{ x: 0 }, { x: 1.5 }, { y: 99 }, { from: undefined }, { from: { x: 2, y: 1 } }, { from: { x: 6, y: 0 } }, { fallen: -1 }, { seconds: NaN }, { elapsed: 9 }]
-      .map((bad) => [{ ...one, walk: { ...one.walk, ...bad } }])
+    null, 'c', [null], [{}], [{ ...one, kind: 'toString' }], [{ ...one, walk: undefined }],
+    ...[{ x: 0 }, { x: 1.5 }, { y: 99 }, { from: undefined }, { from: { x: 2, y: 1 } }].map((bad) => [walking(bad)])
   ];
-  for (const bad of [null, 3, ...lists.map((list) => ({ ...creatures, list })), { ...creatures, random: 0.5 }, { ...creatures, pause: -1 }]) {
-    assert.equal(Game.restore({ ...save, creatures: bad }), undefined, JSON.stringify(bad));
+  for (const bad of [null, 3, ...lists.map((list) => ({ ...creatures, list }))]) {
+    assert.deepEqual(load(bad).list, [], JSON.stringify(bad));
   }
+  assert.equal(load({ ...creatures, list: Array.from({ length: MOST + 1 }, () => one) }).list.length, MOST);
+  const mend = (bad: object): typeof one => load({ ...creatures, list: [bad] }).list[0];
+  assert.equal(mend({ ...one, wait: NaN }).wait, 0);
+  assert.equal(mend({ ...one, scared: -1 }).scared, 0);
+  assert.equal(mend({ ...one, hunting: 1 }).hunting, false);
+  assert.equal(mend(walking({ fallen: -1 })).walk.fallen, 0);
+  assert.equal(mend(walking({ seconds: NaN })).walk.seconds, 0);
+  assert.equal(mend(walking({ elapsed: 9 })).walk.elapsed, one.walk.seconds);
+  assert.equal(load({ ...creatures, pause: -1 }).pause, 0);
+  assert.ok(Number.isInteger(load({ ...creatures, random: 0.5 }).random));
 });

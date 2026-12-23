@@ -235,7 +235,7 @@ test('water does not change the tiles a seed gives', () => {
   assert.deepEqual(hashes, ['f27cbfe54a2a7f86', 'e329bc9b78a92db0', '9f51ffd3072501a9', 'fd085fe0668d3a1b']);
 });
 
-test('a save from before there was water is dry and stays so, and levels that make no sense are refused', () => {
+test('a save from before there was water is dry and stays so, and levels that make no sense are put right', () => {
   const { water = new Uint8Array(), ...old } = Game.create(3).save();
   assert.ok(water.some((level) => level > 0));
   const game = Game.restore(old) as Game;
@@ -247,8 +247,11 @@ test('a save from before there was water is dry and stays so, and levels that ma
   solid[old.tiles.indexOf(EARTH)] = 1;
   const over = water.slice();
   over[water.indexOf(FULL)] = FULL + 1;
-  for (const bad of [null, [], new Uint8Array(3), [...water], solid, over]) {
-    assert.equal(Game.restore({ ...old, water: bad }), undefined);
+  for (const bad of [null, [], new Uint8Array(3), [...water]]) {
+    assert.equal(amount(Game.restore({ ...old, water: bad }) as Game), 0);
+  }
+  for (const bad of [solid, over]) {
+    assert.deepEqual(Game.restore({ ...old, water: bad })?.world.water.levels, water);
   }
   assert.deepEqual(Game.restore({ ...old, water })?.world.water.levels, water);
 });

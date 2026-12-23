@@ -217,7 +217,7 @@ test('a save has the whole game in it, and one that makes no sense is ignored', 
   assert.equal(restored?.carried.earth, 1);
   assert.equal(restored?.jobs.length, 1);
   for (const bad of [undefined, null, {}, { ...save, version: 0 }, { ...save, width: 5 }, { ...save, x: -1 }, { ...save, ground: undefined }, { ...save, tiles: save.tiles.map(() => 99) }]) {
-    assert.equal(Game.restore(bad), undefined);
+    assert.ok(Game.restore(bad) === undefined); // not equal(), which would print the whole world
   }
 });
 
@@ -516,7 +516,8 @@ test('what is built is remembered and saved, until it is taken away', () => {
   restored.tap(1, 0);
   run(restored);
   assert.equal(restored.world.built[1], 0);
-  assert.equal(Game.restore({ ...game.save(), built: new Uint8Array(2) }), undefined);
+  const guessed = Game.restore({ ...game.save(), built: new Uint8Array(2) });
+  assert.deepEqual(guessed?.world.built, game.world.built); // as for a save without it
 });
 
 test('a save from before that loads, with what must have been built marked', () => {
@@ -641,6 +642,8 @@ test('an older save starts the clock, with the same random numbers each time it 
     assert.ok(trees(games[0]).length > 20);
   }
   for (const bad of [{ clock: -1 }, { clock: NaN }, { clock: '1' }, { random: 0.5 }, { random: 2 ** 40 }, { random: '1' }]) {
-    assert.equal(Game.restore({ ...old, ...bad }), undefined, JSON.stringify(bad));
+    const save = Game.restore({ ...old, ...bad })?.save();
+    assert.equal(save?.clock, 0, JSON.stringify(bad));
+    assert.equal(save.random, (save.random ?? NaN) | 0, JSON.stringify(bad));
   }
 });
