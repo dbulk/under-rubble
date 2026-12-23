@@ -6,9 +6,7 @@
 - Stone, granite, ores and trees, and a bar along the bottom to choose what to build with
 - Ladders to climb and take down again, and pickaxes that dig harder things faster, made from what you dig
 - Darkness underground, and torches to light it
-- A relic buried at the bottom, to bring back up to the surface
 - Tap something deep in the ground to dig all the way to it, by the quickest route
-- Deep down, a pulse of light and a soft chime that grow stronger as you near the relic
 - New trees come up slowly on open ground, so wood doesn't run out for good
 - Days and nights, with a sky that changes color, and dark nights where torches help outside too
 - Pools of water in some caves, which fall and spread when you dig into them, slow you down, and can be walled off

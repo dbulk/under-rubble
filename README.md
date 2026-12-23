@@ -4,7 +4,7 @@ Dig and build in a world under the ground.
 
 ![Under Rubble](screenshot.webp)
 
-The first steps of a game, with materials to dig, build with and make tools from, and a relic at the bottom to bring back up.
+The first steps of a game, with materials to dig, build with and make tools from.
 
 ## Put it on your site
 

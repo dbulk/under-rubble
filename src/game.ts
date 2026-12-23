@@ -9,21 +9,20 @@ import { Light } from './light.ts';
 import { moves } from './paths.ts';
 import { seeded, type Seeded } from './random.ts';
 import type { Recipe } from './recipes.ts';
-import { AIR, RELIC, TILES } from './tiles.ts';
+import { AIR, TILES } from './tiles.ts';
 import { pass } from './time.ts';
 import { Walker } from './walker.ts';
 import { generate, type Point, type World } from './world.ts';
 
 const PLACE = 0.15; // seconds
-const REACH = 40; // how close the relic can be sensed from, in tiles, which is well short of the surface
 const STRIKE = 2.3; // how close a creature has to be to drive it off, in tiles
 
 /**
- * Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface.
+ * Lost is when there's no way to where it was to walk.
  * Hurt is losing health to a fall, and bitten to a creature. Woke is coming to at the surface after losing the last of it.
  * Stirs is a creature setting off for the digger, and drove is driving one off.
  */
-export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won' | 'hurt' | 'bitten' | 'woke' | 'stirs' | 'drove';
+export type GameEvent = 'dug' | 'placed' | 'lost' | 'hurt' | 'bitten' | 'woke' | 'stirs' | 'drove';
 
 interface Task {
   readonly job: Job
@@ -40,11 +39,7 @@ export class Game {
   readonly creatures: Creatures;
   /** What taps build with, or undefined for bare hands, which only dig and walk */
   holding: ItemName | undefined;
-  /** Whether the relic has been brought up. The game goes on after. */
-  won = false;
   health = HEALTH;
-  /** The row the relic has to be taken back down to before bringing it up counts, or 0. Waking with it isn't bringing it up. */
-  relicRow = 0;
   /** Seconds of play so far */
   clock = 0;
   private readonly digger: Walker;
@@ -53,7 +48,6 @@ export class Game {
   private readonly lit = new Light();
   private task: Task | undefined; // never while the digger is moving
   private strike: { readonly creature: Creature, readonly seconds: number, elapsed: number } | undefined; // which any task waits for
-  private relic: number | undefined; // where it is in the tiles, or -1 for nowhere, once looked for
 
   constructor (world: World, start: Point, random = seeded(0)) {
     this.world = world;
@@ -80,10 +74,8 @@ export class Game {
     game.clock = save.clock ?? 0;
     Object.assign(game.carried, save.carried);
     game.holding = save.holding;
-    game.won = save.won === true;
     game.health = save.health ?? HEALTH;
     game.digger.fallen = save.fallen ?? 0;
-    game.relicRow = save.relicRow ?? 0;
     if (save.creatures !== undefined) {
       game.creatures.load(save.creatures);
     }
@@ -144,20 +136,6 @@ export class Game {
   get light (): Light {
     this.lit.update(this.world, this.daylight);
     return this.lit;
-  }
-
-  /** How strong the sign of the relic is where the digger is: 0 for none, rising to 1 beside it */
-  get hint (): number {
-    if (this.won || this.carried.relic > 0) {
-      return 0;
-    }
-    const { width, tiles } = this.world;
-    const place = this.relic ??= tiles.indexOf(RELIC);
-    if (tiles[place] !== RELIC) {
-      return 0;
-    }
-    const distance = Math.hypot(place % width - this.x, Math.floor(place / width) - this.y);
-    return Math.max(0, Math.min(1, (REACH - distance) / (REACH - 1)));
   }
 
   /** The job being worked on, the tile being dug or built for it, and how much of that is done, from 0 to 1 */
@@ -282,26 +260,17 @@ export class Game {
         return happened;
       }
     }
-    const events: GameEvent[] = [];
     const { task } = this;
-    if (task !== undefined) {
-      task.elapsed += dt;
-      if (task.elapsed < task.seconds) {
-        return [];
-      }
-      this.task = undefined;
-      events.push(this.finish(task));
-    } else if (!digger.advance(dt)) {
+    if (task === undefined) {
+      digger.advance(dt);
       return [];
     }
-    if (this.y >= this.relicRow) {
-      this.relicRow = 0;
+    task.elapsed += dt;
+    if (task.elapsed < task.seconds) {
+      return [];
     }
-    if (!this.won && this.relicRow === 0 && this.carried.relic > 0 && !this.world.underground(this.x, this.y)) {
-      this.won = true;
-      events.push('won');
-    }
-    return events;
+    this.task = undefined;
+    return [this.finish(task)];
   }
 
   /** Takes health away for a fall, and wakes the digger at the surface if that was the last of it */
@@ -351,9 +320,6 @@ export class Game {
   /** Everything carried is kept. Jobs aren't, or it could walk back and fall the same way for ever. */
   private wake (): void {
     const { digger } = this;
-    if (!this.won && this.carried.relic > 0) {
-      this.relicRow = Math.max(this.relicRow, this.y);
-    }
     digger.put(wakingSpot(this.world) ?? digger);
     digger.fallen = 0;
     this.task = undefined;
@@ -395,9 +361,8 @@ export class Game {
       orders.remove(job);
     }
     if (kind === 'dig' || item === undefined) {
-      const relics = this.carried.relic;
       orders.follow(() => { this.dig(x, y); });
-      return this.carried.relic > relics ? 'found' : 'dug';
+      return 'dug';
     }
     world.build(x, y, ITEMS[item].places ?? AIR);
     this.carried[item]--;

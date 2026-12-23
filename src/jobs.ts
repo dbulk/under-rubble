@@ -2,7 +2,7 @@ import { bestPick, missing } from './carrying.ts';
 import { Dug, HARM, drop } from './falls.ts';
 import { ITEMS, type Carried, type ItemName } from './items.ts';
 import { Paths } from './paths.ts';
-import { AIR, RELIC, TILES } from './tiles.ts';
+import { AIR, TILES } from './tiles.ts';
 import { tunnels, type Dig } from './tunnel.ts';
 import type { Point, World } from './world.ts';
 
@@ -200,11 +200,11 @@ export class Jobs {
     return job.route;
   }
 
-  /** How long each tile takes to dig on the way to somewhere else. What was built, and the relic, are only dug when asked for. */
+  /** How long each tile takes to dig on the way to somewhere else. What was built is only dug when asked for. */
   private wayTimes (): (x: number, y: number) => number {
     const { world } = this;
     const { power, speed } = bestPick(this.carried);
-    const times = TILES.map(({ hardness, seconds }, tile) => hardness > power || tile === RELIC ? Infinity : seconds / speed);
+    const times = TILES.map(({ hardness, seconds }) => hardness > power ? Infinity : seconds / speed);
     return (x, y) => world.has(x, y) && world.built[y * world.width + x] === 0 ? times[world.get(x, y)] : Infinity;
   }
 

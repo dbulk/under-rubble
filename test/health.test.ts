@@ -72,7 +72,7 @@ test('health comes back with the clock, however long the steps are', () => {
 
 test('with none left the digger wakes at the surface with everything, and does not go back to fall again', () => {
   const game = ledge(SAFE + HEALTH);
-  Object.assign(game.carried, { earth: 3, ironPick: 1 });
+  Object.assign(game.carried, { earth: 3, granite: 2, ironPick: 1 });
   const carried = { ...game.carried };
   game.tap(2, SAFE + HEALTH); // walks off after it
   game.tap(0, SAFE + HEALTH + 1);
@@ -96,31 +96,6 @@ test('the digger wakes on what was built where it started, or beside what was du
   assert.deepEqual(wakingSpot(world), { x: 1, y: 3 });
   game.hurt(HEALTH);
   assert.deepEqual([game.x, game.y], [1, 3]);
-});
-
-test('waking with the relic does not win until it is carried up again from where the fall was', () => {
-  // The surface, then a ledge over a drop underground, with a ladder back up
-  const bottom = SAFE + HEALTH + 2;
-  let game = draw('    ', '###H', ' @ H', ...Array.from({ length: bottom - 3 }, () => '## H'), '## H', '####');
-  game.world.ground.fill(1);
-  game.carried.relic = 1;
-  game.nudge(1, 0);
-  assert.ok(run(game).includes('woke'));
-  assert.deepEqual([game.x, game.y, game.carried.relic, game.relicRow, game.won], [2, 0, 1, bottom, false]);
-  game.nudge(1, 0); // a little way down and up isn't enough
-  run(game);
-  game.nudge(0, 1);
-  run(game);
-  assert.deepEqual([game.x, game.y], [3, 1]);
-  game.tap(2, 0);
-  assert.deepEqual(run(game), []);
-  game = Game.restore(structuredClone(game.save())) as Game;
-  assert.equal(game.relicRow, bottom);
-  game.tap(2, bottom);
-  run(game);
-  assert.deepEqual([game.y, game.relicRow, game.won], [bottom, 0, false]);
-  game.tap(2, 0);
-  assert.deepEqual(run(game), ['won']);
 });
 
 /** A pit straight down from the start, and a ladder a longer way around to the bottom of it */
@@ -196,16 +171,16 @@ test('a reload in mid-fall does not shorten the fall, and the same play gives th
 test('an older save starts at full health, even one made in mid-fall, and health that makes no sense is refused', () => {
   const falling = shaft(SAFE + 4);
   run(falling, 0.3);
-  const { health, fallen, relicRow, ...old } = falling.save();
-  assert.deepEqual([health, relicRow], [HEALTH, 0]);
+  const { health, fallen, ...old } = falling.save();
+  assert.equal(health, HEALTH);
   assert.ok((fallen ?? 0) > 0);
   const restored = Game.restore(structuredClone(old)) as Game;
-  assert.deepEqual([restored.health, restored.fallen, restored.relicRow], [HEALTH, 0, 0]);
+  assert.deepEqual([restored.health, restored.fallen], [HEALTH, 0]);
   run(restored);
   assert.equal(restored.world.stands(restored.x, restored.y), true);
   const hurt = falling.save();
   assert.equal(Game.restore({ ...hurt, health: 3 })?.health, 3);
-  for (const bad of [{ health: 0 }, { health: HEALTH + 1 }, { health: 2.5 }, { health: '3' }, { fallen: -1 }, { fallen: NaN }, { relicRow: -1 }, { relicRow: hurt.height }]) {
+  for (const bad of [{ health: 0 }, { health: HEALTH + 1 }, { health: 2.5 }, { health: '3' }, { fallen: -1 }, { fallen: NaN }]) {
     assert.equal(Game.restore({ ...hurt, ...bad }), undefined, JSON.stringify(bad));
   }
 });

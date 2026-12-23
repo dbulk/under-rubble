@@ -1,8 +1,8 @@
-// A bot that plays from bare hands to the relic and back up, through the orders a player has: tap, nudge, make, holding and step.
+// A bot that plays from bare hands to an iron pickaxe, digs granite at the bottom and comes back up, through the orders a player has: tap, nudge, make, holding and step.
 // node test/bot.ts [how many seeds] [the first] [--seen]
-// It knows more than a player could: it reads the whole world, so it sees ore in the dark, where the relic is and where there's a way.
-// With --seen it only goes for what has been lit or close by, and digs about to find the rest, following hint to the relic.
-// Even then it knows roughly how deep each thing lies, the exact value of hint, and every way that's open on the way up.
+// It knows more than a player could: it reads the whole world, so it sees ore in the dark and where there's a way.
+// With --seen it only goes for what has been lit or close by, and digs about to find the rest.
+// Even then it knows roughly how deep each thing lies, and every way that's open on the way up.
 import { isDeepStrictEqual } from 'node:util';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -13,7 +13,7 @@ import { ITEM_NAMES, type ItemName } from '../src/items.ts';
 import { STEP } from '../src/loop.ts';
 import { Paths } from '../src/paths.ts';
 import { RECIPES } from '../src/recipes.ts';
-import { AIR, COPPER, EARTH, GRANITE, IRON, RELIC, STONE, TRUNK } from '../src/tiles.ts';
+import { AIR, COPPER, EARTH, GRANITE, IRON, STONE, TRUNK } from '../src/tiles.ts';
 import type { Point } from '../src/world.ts';
 
 const LIMIT = 2 * 60 * 60; // seconds of play before giving up on a seed
@@ -23,10 +23,10 @@ const LONGEST = 900; // and the most for any one order
 const SAVES = 30; // seconds between checks that a save restores the same
 const CLOSE = 2.3; // tiles a lurker can be driven off from, as STRIKE in game.ts
 const SIGHT = 5; // tiles around the digger that can be made out in the dark, a little short of GLOW in renderer.ts
-const DEPTHS = { copper: 50, iron: 70, relic: 91 }; // the rows to look about in, with only what has been seen
+const DEPTHS = { copper: 50, iron: 70, granite: 91 }; // the rows to look about in, with only what has been seen
 const BLOCKS: readonly ItemName[] = ['earth', 'stone', 'granite'];
 
-export const STAGES = ['woodPick', 'copperPick', 'ironPick', 'relic', 'won'] as const;
+export const STAGES = ['woodPick', 'copperPick', 'ironPick', 'bottom', 'back'] as const;
 export const COUNTS = ['hurt', 'woke', 'bitten', 'drove', 'unfinished'] as const;
 /** How it got back up: tiles climbed, what was built and dug to do it, and wood cut for it */
 export const CLIMB = ['rows', 'blocks', 'ladders', 'dug', 'wood'] as const;
@@ -37,7 +37,7 @@ export interface Result {
   readonly at: Partial<Record<typeof STAGES[number], number>>
   readonly counts: Record<typeof COUNTS[number], number>
   readonly climb: Record<typeof CLIMB[number], number>
-  /** Why it didn't win, and where it was */
+  /** Why it didn't finish, and where it was */
   readonly stuck?: string
   /** Things the game should never do */
   readonly broken: readonly string[]
@@ -73,14 +73,16 @@ class Bot {
     this.make('copperPick');
     this.mine('iron', [IRON], () => this.game.carried.iron >= 5, DEPTHS.iron);
     this.make('ironPick');
-    this.fetch();
+    this.mine('granite', [GRANITE], () => this.game.carried.granite >= 5, DEPTHS.granite);
+    this.at.bottom = this.game.clock;
     this.up();
+    this.at.back = this.game.clock;
   }
 
   get where (): string {
-    const { x, y, carried, relicRow } = this.game;
+    const { x, y, carried } = this.game;
     const has = ITEM_NAMES.filter((item) => carried[item] > 0).map((item) => `${item} ${carried[item]}`).join(', ');
-    return `${this.doing} at ${x},${y}${relicRow > 0 ? `, relic row ${relicRow}` : ''}, with ${has || 'nothing'}`;
+    return `${this.doing} at ${x},${y}, with ${has || 'nothing'}`;
   }
 
   private make (item: ItemName): void {
@@ -160,52 +162,13 @@ class Bot {
     }
   }
 
-  /** Digs up the relic, getting closer first if there's no way to it from here */
-  private fetch (): void {
-    const { game } = this;
-    const { world, carried } = game;
-    const place = world.tiles.indexOf(RELIC);
-    const relic = { x: place % world.width, y: Math.floor(place / world.width) };
-    // Along the bottom, turning back when the sign gets weaker, until it shows
-    while (this.seen !== undefined && this.seen[place] === 0) {
-      this.doing = 'looking for the relic';
-      const before = game.hint;
-      this.explore(DEPTHS.relic);
-      if (game.hint < before) {
-        this.side = -this.side;
-      }
-    }
-    for (let tries = 0; carried.relic === 0; tries++) {
-      this.doing = 'digging to the relic';
-      if (this.dig(relic)) {
-        continue;
-      }
-      if (tries >= 20) {
-        throw new GaveUp('no way to the relic');
-      }
-      // Somewhere off to one side and above, a different one each time
-      const side = (tries % 2 === 0 ? 1 : -1) * (4 + 3 * Math.floor(tries / 2));
-      const near = this.nearest((tile, x, y) => tile !== AIR && tile !== RELIC && x === relic.x + side && y === relic.y - 3 - tries % 5);
-      if (near !== undefined) {
-        this.dig(near);
-      }
-      this.avoid.delete(place);
-    }
-    this.at.relic = this.game.clock;
-  }
-
   /** Walks where there's a way up, and otherwise builds underfoot and digs overhead */
   private up (): void {
     const { game } = this;
     const { world } = game;
     let row = game.y;
     let tries = 0;
-    while (!game.won) {
-      if (game.relicRow > 0) {
-        this.down(game.relicRow);
-        row = game.y;
-        continue;
-      }
+    while (world.underground(game.x, game.y)) {
       this.doing = 'coming up';
       if (++tries > 2000) {
         throw new GaveUp('going round in circles on the way up');
@@ -268,24 +231,6 @@ class Bot {
       return false;
     }
     return this.finish(() => this.game.jobs.length === 0);
-  }
-
-  /** Back to where it was knocked out */
-  private down (row: number): void {
-    const { game } = this;
-    const { world } = game;
-    this.doing = `taking the relic back down to row ${row}`;
-    const paths = new Paths(world, game);
-    const deep = this.closest(paths, (_, y) => y >= row, (x, y) => paths.distance(x, y));
-    if (deep !== undefined) {
-      this.walk(deep);
-      return;
-    }
-    const tile = this.nearest((kind, _, y) => kind !== AIR && y === row);
-    if (tile === undefined) {
-      throw new GaveUp('no way back down');
-    }
-    this.dig(tile);
   }
 
   /** The reachable tile to stand on that scores least, of those wanted */
@@ -395,8 +340,6 @@ class Bot {
         events.push(event);
         if (event === 'hurt' || event === 'woke' || event === 'bitten' || event === 'drove') {
           this.counts[event]++;
-        } else if (event === 'won') {
-          this.at.won = game.clock;
         }
       }
     }
@@ -494,7 +437,7 @@ function summary (results: Result[]): string {
     });
   const number = (value: number): string => String(value);
   return [
-    `${results.filter((result) => result.stuck === undefined).length} of ${results.length} seeds won, ${results.filter((result) => result.broken.length > 0).length} broke a rule`,
+    `${results.filter((result) => result.stuck === undefined).length} of ${results.length} seeds finished, ${results.filter((result) => result.broken.length > 0).length} broke a rule`,
     '', 'When it was got, in minutes and seconds of play', header,
     ...STAGES.map((stage) => row(stage, pairs(({ at }) => at[stage]), time)),
     '', 'How long each stretch took', header,
@@ -505,7 +448,7 @@ function summary (results: Result[]): string {
     '', 'Times in a game', header,
     ...COUNTS.map((count) => row(count, pairs(({ counts }) => counts[count]), number)),
     '', 'Coming back up', header,
-    ...CLIMB.map((name) => row(name, pairs(({ climb, at }) => at.won === undefined ? undefined : climb[name]), number))
+    ...CLIMB.map((name) => row(name, pairs(({ climb, at }) => at.back === undefined ? undefined : climb[name]), number))
   ].join('\n');
 }
 

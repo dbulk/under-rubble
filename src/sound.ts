@@ -2,14 +2,11 @@ import type { GameEvent } from './game.ts';
 import { load, save } from './storage.ts';
 
 const VOLUME = 0.08;
-const CHIME = { pitch: 660, seconds: 0.8 };
 
 const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
   dug: { pitch: 120, seconds: 0.05 },
   placed: { pitch: 210, seconds: 0.05 },
   lost: { pitch: 80, seconds: 0.15 },
-  found: { pitch: 520, seconds: 0.3 },
-  won: { pitch: 780, seconds: 0.5 },
   hurt: { pitch: 60, seconds: 0.25 },
   bitten: { pitch: 95, seconds: 0.2 },
   stirs: { pitch: 45, seconds: 0.5 },
@@ -41,29 +38,15 @@ export class Sound {
   }
 
   play (event: GameEvent): void {
-    const { pitch, seconds } = tones[event];
-    this.tone('square', pitch, seconds, VOLUME);
-  }
-
-  /** A soft chime for the sign of the relic, louder the stronger it is */
-  chime (strength: number): void {
-    this.tone('sine', CHIME.pitch, CHIME.seconds, VOLUME * (0.3 + 0.7 * strength), true);
-  }
-
-  private tone (type: OscillatorType, pitch: number, seconds: number, loudness: number, fades = false): void {
     const volume = this.hostVolume ?? (this.muted ? 0 : 1);
     if (volume === 0 || this.context === undefined) {
       return;
     }
-    const oscillator = new OscillatorNode(this.context, { type, frequency: pitch });
-    const gain = new GainNode(this.context, { gain: loudness * volume });
-    const end = this.context.currentTime + seconds;
-    if (fades) {
-      gain.gain.setValueAtTime(loudness * volume, this.context.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, end);
-    }
+    const { pitch, seconds } = tones[event];
+    const oscillator = new OscillatorNode(this.context, { type: 'square', frequency: pitch });
+    const gain = new GainNode(this.context, { gain: VOLUME * volume });
     oscillator.connect(gain).connect(this.context.destination);
     oscillator.start();
-    oscillator.stop(end);
+    oscillator.stop(this.context.currentTime + seconds);
   }
 }

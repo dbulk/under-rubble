@@ -4,9 +4,9 @@ import type { Game } from './game.ts';
 import type { Carried, ItemName } from './items.ts';
 import type { Order } from './jobs.ts';
 import { seeded, type Seeded } from './random.ts';
-import { TILES } from './tiles.ts';
+import { GRANITE, TILES, UNUSED } from './tiles.ts';
 import { Water } from './water.ts';
-import { World, bury, type Point } from './world.ts';
+import { World, type Point } from './world.ts';
 
 const VERSION = 3;
 
@@ -25,13 +25,10 @@ export interface Save {
   readonly y: number
   readonly carried: Readonly<Partial<Carried>>
   readonly holding?: ItemName
-  readonly won?: boolean
   /** Not in older saves, which are at full health */
   readonly health?: number
   /** Tiles fallen so far, if it was saved in mid-fall */
   readonly fallen?: number
-  /** See Game.relicRow */
-  readonly relicRow?: number
   /** Seconds of play. This and the next aren't in older saves. */
   readonly clock?: number
   /** Where the random numbers have got to */
@@ -43,7 +40,7 @@ export interface Save {
 
 /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
 export function pack (game: Game, random: Seeded): Save {
-  const { world: { width, height, tiles, ground, built, water }, x, y, carried, holding, won, health, fallen, relicRow, clock, jobs } = game;
+  const { world: { width, height, tiles, ground, built, water }, x, y, carried, holding, health, fallen, clock, jobs } = game;
   return {
     version: VERSION,
     width,
@@ -56,10 +53,8 @@ export function pack (game: Game, random: Seeded): Save {
     y,
     carried: { ...carried },
     holding,
-    won,
     health,
     fallen,
-    relicRow,
     clock,
     random: random.state | 0,
     creatures: game.creatures.save(),
@@ -97,10 +92,14 @@ export function unpack (data: unknown): { save: Save, world: World, random: Seed
     save.built !== undefined && (!(save.built instanceof Uint8Array) || save.built.length !== save.tiles.length) ||
     save.clock !== undefined && !(Number.isFinite(save.clock) && save.clock >= 0) ||
     save.random !== undefined && save.random !== (save.random | 0) ||
-    !optionalWhole(save.health, 1, HEALTH) || !optionalWhole(save.fallen, 0, save.height) || !optionalWhole(save.relicRow, 0, save.height - 1)) {
+    !optionalWhole(save.health, 1, HEALTH) || !optionalWhole(save.fallen, 0, save.height)) {
     return undefined;
   }
-  const world = new World(save.width, save.height, save.tiles.slice(), save.ground.slice(), save.built?.slice());
+  // What's left of the relic in an older save is granite, and none is carried
+  const tiles = save.tiles.map((tile) => tile === UNUSED ? GRANITE : tile);
+  const carried: Record<string, number> = { ...save.carried };
+  delete carried.relic;
+  const world = new World(save.width, save.height, tiles, save.ground.slice(), save.built?.slice());
   if (save.built === undefined) {
     world.guessBuilt();
   }
@@ -111,11 +110,7 @@ export function unpack (data: unknown): { save: Save, world: World, random: Seed
   if (save.water !== undefined) {
     world.water.load(save.water);
   }
-  if (save.carried.relic === undefined) { // from before there was one
-    const middle = Math.floor(world.width / 2);
-    bury(world, Math.abs(save.x - middle) > 2 ? middle : middle + 5);
-  }
   // An older save gets a state made from its tiles, so it's the same each time it's loaded
   const state = save.random ?? save.tiles.reduce((hash, tile) => Math.imul(hash ^ tile, 16777619), save.x);
-  return { save, world, random: seeded(state) };
+  return { save: { ...save, carried }, world, random: seeded(state) };
 }

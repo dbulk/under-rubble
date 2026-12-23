@@ -65,18 +65,16 @@ export class Walker {
     this.go(to, this.pace * (this.world.water.deep(to.x, to.y) ? WALK * WADE : WALK));
   }
 
-  /** Carries on with a move. Returns whether that finished it. */
-  advance (dt: number): boolean {
+  /** Carries on with a move */
+  advance (dt: number): void {
     const { move } = this;
     if (move === undefined) {
-      return false;
+      return;
     }
     move.elapsed += dt;
-    if (move.elapsed < move.seconds) {
-      return false;
+    if (move.elapsed >= move.seconds) {
+      this.stop();
     }
-    this.stop();
-    return true;
   }
 
   /** Puts them somewhere at once */

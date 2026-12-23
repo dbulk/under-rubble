@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { Game } from '../src/game.ts';
 import { seeded } from '../src/random.ts';
-import { AIR, EARTH, LADDER, PLANKS, RELIC, TORCH, TRUNK } from '../src/tiles.ts';
+import { AIR, EARTH, GRANITE, LADDER, PLANKS, TORCH, TRUNK } from '../src/tiles.ts';
 import { sprout } from '../src/trees.ts';
 import { FLOWS, FULL } from '../src/water.ts';
 import { World, generate } from '../src/world.ts';
 
-const KEY: Readonly<Record<string, number>> = { '#': EARTH, H: LADDER, t: TORCH, R: RELIC, p: PLANKS };
+const KEY: Readonly<Record<string, number>> = { '#': EARTH, H: LADDER, t: TORCH, g: GRANITE, p: PLANKS };
 
 /** A world drawn in text: ~ is a tile full of water, # is earth, H is a ladder, @ is the digger */
 function draw (...rows: string[]): Game {
@@ -185,11 +185,11 @@ test('wading is slower, but only when it is deep, and nothing stops the digger u
   const dry = time(`@${' '.repeat(11)}`);
   assert.ok(time('@~~~~~~~~~~~') > dry * 1.6);
   assert.equal(time('@~~~~~~~~~~~', FULL / 10), dry);
-  const under = draw('#~~~#', '#~~~#', '#@~R#', '#####');
+  const under = draw('#~~~#', '#~~~#', '#@~g#', '#####');
   under.carried.ironPick = 1;
   under.tap(3, 2);
   run(under, 60);
-  assert.equal(under.carried.relic, 1);
+  assert.deepEqual([under.carried.granite, under.world.get(3, 2)], [1, AIR]);
 });
 
 test('it flows through ladders and torches, which stay as they are, and a ladder is climbed out of it', () => {
@@ -230,9 +230,9 @@ test('pools are in every world, underground and at rest, away from where the dig
   }
 });
 
-test('a seed gives the tiles it did before there was water', () => {
+test('water does not change the tiles a seed gives', () => {
   const hashes = [1, 2, 3, 1766448000000].map((seed) => createHash('sha256').update(generate(seeded(seed)).tiles).digest('hex').slice(0, 16));
-  assert.deepEqual(hashes, ['1bf17083ac5f022f', 'a7aceb1e57dc695d', '73b34bcd634a86fc', '78d2da546c9921ae']);
+  assert.deepEqual(hashes, ['f27cbfe54a2a7f86', 'e329bc9b78a92db0', '9f51ffd3072501a9', 'fd085fe0668d3a1b']);
 });
 
 test('a save from before there was water is dry and stays so, and levels that make no sense are refused', () => {
