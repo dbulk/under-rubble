@@ -33,7 +33,7 @@ export class Renderer {
     const [first, last] = [camera.toWorld(0, 0), camera.toWorld(width, height)];
     for (let y = Math.max(0, Math.floor(first.y)); y < Math.min(world.height, last.y); y++) {
       for (let x = Math.max(0, Math.floor(first.x)); x < Math.min(world.width, last.x); x++) {
-        drawTile(context, world, x, y, left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y));
+        drawTile(context, world, x, y, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)]);
       }
     }
 

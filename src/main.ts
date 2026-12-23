@@ -1,5 +1,5 @@
+import { Bar } from './bar.ts';
 import { Camera } from './camera.ts';
-import { el } from './dom.ts';
 import { Game } from './game.ts';
 import { Touches, keyDirection } from './input.ts';
 import { Loop } from './loop.ts';
@@ -7,13 +7,13 @@ import { Renderer } from './renderer.ts';
 import { loadWorld, saveWorld } from './saves.ts';
 import { Shell, type Content } from './shell.ts';
 
-const HELP = `Tap earth to walk there and dig it. Tap a gap beside earth to fill it. With nothing to fill it with, you walk there. Tap a job again to cancel it. A red one can't be reached yet.
+const HELP = `Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap a job again to cancel it. A red one can't be reached yet.
 
-Tap yourself to build underfoot and rise.
+Choose something along the bottom to build with, and tap a gap beside something solid to fill it. Tap yourself to build underfoot and rise. Choose Hands to stop building.
 
 Drag to look around, and pinch or scroll to zoom.
 
-Keys: arrows or WASD to walk and dig, with Shift to dig a step instead of climbing it. Up builds underfoot. F finds you, + and - zoom.`;
+Keys: arrows or WASD to walk and dig, with Shift to dig a step instead of climbing it. Up cuts a tree, or builds underfoot. 1 is Hands, and 2 onward what you build with. F finds you, + and - zoom.`;
 
 const ZOOM = 1.25; // for each press of a key
 
@@ -22,7 +22,7 @@ class GameElement extends Shell {
   private camera = new Camera(this.game.world);
   private following = true; // until the view is dragged away
   private readonly renderer = new Renderer();
-  private readonly status = el('p', { className: 'status' });
+  private readonly bar = new Bar((item) => { this.game.holding = item; });
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
   private readonly loop = new Loop((dt) => { this.step(dt); }, () => { this.draw(); });
@@ -31,7 +31,7 @@ class GameElement extends Shell {
     super('Under Rubble');
     const { canvas } = this.renderer;
     canvas.role = 'img';
-    canvas.ariaLabel = 'A world of earth and caves, seen from the side';
+    canvas.ariaLabel = 'A world of earth, stone and caves, seen from the side';
     canvas.addEventListener('pointerdown', (event) => {
       if (event.button === 0) {
         const { x, y } = this.place(event);
@@ -44,7 +44,8 @@ class GameElement extends Shell {
       this.zoom(Math.exp(-event.deltaY * (event.deltaMode === 0 ? 0.002 : 0.05)), x, y);
     }, { passive: false });
     this.page.prepend(canvas);
-    this.page.querySelector('header')?.prepend(this.status, this.button('Find Me', () => { this.following = true; }));
+    this.page.append(this.bar.element);
+    this.page.querySelector('header')?.prepend(this.button('Find Me', () => { this.following = true; }));
   }
 
   protected newGame (): void {
@@ -104,6 +105,8 @@ class GameElement extends Shell {
       this.game.nudge(...direction, event.shiftKey);
     } else if (event.code === 'KeyF') {
       this.following = true;
+    } else if (/^Digit[1-9]$/.test(event.code)) {
+      this.bar.choose(Number(event.code.slice(-1)) - 1);
     } else if (event.code === 'KeyP') {
       this.pause();
     } else if (event.key === '+' || event.key === '=') {
@@ -150,10 +153,7 @@ class GameElement extends Shell {
       camera.center(x + 0.5, y + 0.5);
     }
     this.renderer.draw(game, camera);
-    const status = `Earth: ${game.earth}`;
-    if (this.status.textContent !== status) {
-      this.status.textContent = status;
-    }
+    this.bar.show(game);
   }
 
   private zoom (factor: number, x = this.camera.width / 2, y = this.camera.height / 2): void {

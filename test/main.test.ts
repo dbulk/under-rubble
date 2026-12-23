@@ -15,7 +15,11 @@ test('it plays without storage, takes keys, and stops while paused', async () =>
   assert.equal(element.state, 'playing');
   press('ArrowDown');
   wait(1);
-  assert.equal(element.game.earth, 1);
+  assert.equal(element.game.carried.earth, 1);
+  press('2');
+  assert.equal(element.game.holding, undefined);
+  press('2', 'Digit2');
+  assert.equal(element.game.holding, 'earth');
   press('Escape');
   assert.equal(isRunning(), false);
   assert.equal(look(element).title, 'Paused');

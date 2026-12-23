@@ -1,16 +1,36 @@
+import type { ItemName } from './items.ts';
+
 export interface Tile {
   readonly name: string
   /** Can be stood on, and not walked through */
   readonly solid: boolean
   /** How long it takes to dig */
   readonly seconds: number
+  /** What digging it gives */
+  readonly drops?: ItemName
+  /** Comes down when what's under it is dug, as a tree does */
+  readonly falls?: boolean
 }
 
 /** Every kind of tile. A world, and so a save, holds places in this list: add to the end, and never reorder. */
 export const TILES: readonly Tile[] = [
   { name: 'air', solid: false, seconds: 0 },
-  { name: 'earth', solid: true, seconds: 0.3 }
+  { name: 'earth', solid: true, seconds: 0.3, drops: 'earth' },
+  { name: 'stone', solid: true, seconds: 0.9, drops: 'stone' },
+  { name: 'coal', solid: true, seconds: 0.9, drops: 'coal' },
+  { name: 'copper', solid: true, seconds: 1.2, drops: 'copper' },
+  { name: 'iron', solid: true, seconds: 1.8, drops: 'iron' },
+  { name: 'granite', solid: true, seconds: 3, drops: 'granite' },
+  { name: 'trunk', solid: false, seconds: 0.5, drops: 'wood', falls: true },
+  { name: 'planks', solid: true, seconds: 0.5, drops: 'wood' }
 ];
 
 export const AIR = 0;
 export const EARTH = 1;
+export const STONE = 2;
+export const COAL = 3;
+export const COPPER = 4;
+export const IRON = 5;
+export const GRANITE = 6;
+export const TRUNK = 7;
+export const PLANKS = 8;
