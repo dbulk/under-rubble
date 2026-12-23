@@ -1,5 +1,7 @@
+import { Dug, HARM, drop } from './falls.ts';
 import { FALL, WALK, moves } from './paths.ts';
-import type { Footing, Point, World } from './world.ts';
+import { Queue } from './queue.ts';
+import type { Point, World } from './world.ts';
 
 const NONE = -1;
 
@@ -8,74 +10,19 @@ export interface Dig extends Point {
   readonly from: Point
 }
 
-/** The world as it will be after some digging */
-class Dug implements Footing {
-  private readonly world: World;
-  private readonly gone: readonly number[];
-
-  constructor (world: World, gone: readonly number[]) {
-    this.world = world;
-    this.gone = gone;
-  }
-
-  solid (x: number, y: number): boolean {
-    return this.world.solid(x, y) && !this.gone.includes(y * this.world.width + x);
-  }
-
-  climbs (x: number, y: number): boolean {
-    return this.world.climbs(x, y);
-  }
-
-  stands (x: number, y: number): boolean {
-    return this.solid(x, y + 1) || this.climbs(x, y) || this.climbs(x, y + 1);
-  }
-}
-
-/** Numbers to take out cheapest first */
-class Queue {
-  private readonly heap: [cost: number, value: number][] = [];
-
-  add (cost: number, value: number): void {
-    const { heap } = this;
-    let at = heap.length;
-    while (at > 0) {
-      const parent = (at - 1) >> 1;
-      if (heap[parent][0] <= cost) {
-        break;
-      }
-      heap[at] = heap[parent];
-      at = parent;
-    }
-    heap[at] = [cost, value];
-  }
-
-  take (): [cost: number, value: number] | undefined {
-    const { heap } = this;
-    const first = heap[0] as [number, number] | undefined;
-    const last = heap.pop();
-    if (heap.length > 0 && last !== undefined) {
-      let at = 0;
-      for (let child = 1; child < heap.length; child = at * 2 + 1) {
-        if (child + 1 < heap.length && heap[child + 1][0] < heap[child][0]) {
-          child++;
-        }
-        if (heap[child][0] >= last[0]) {
-          break;
-        }
-        heap[at] = heap[child];
-        at = child;
-      }
-      heap[at] = last;
-    }
-    return first;
-  }
+export interface Way {
+  /** What to dig in order, ending with the target */
+  readonly route: Dig[]
+  /** What falls on the way would take from health */
+  readonly harm: number
 }
 
 /**
- * The quickest way to dig to each target, as what to dig in order, ending with the target. Undefined where there's none.
+ * The quickest way to dig to each target. Undefined where there's none.
  * The seconds a tile takes are Infinity for one that can't be dug on the way.
+ * A way with a fall that hurts, such as through a floor over a cave, is only taken when there's no other.
  */
-export function tunnels (world: World, start: Point, targets: readonly Point[], seconds: (x: number, y: number) => number): (Dig[] | undefined)[] {
+export function tunnels (world: World, start: Point, targets: readonly Point[], seconds: (x: number, y: number) => number): (Way | undefined)[] {
   const { width } = world;
   const size = world.tiles.length;
   const at = (x: number, y: number): number => y * width + x;
@@ -119,9 +66,22 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
     const { x, y } = point(place);
     const near = dugNear(place);
     const view = near.length > 0 ? new Dug(world, near) : world;
+    const stands = view.stands(x, y);
+    /** What it takes from health to have dug these and be at a tile, or here if that leaves nothing to stand on */
+    const harm = (to: Point, dig: readonly Point[]): number => {
+      if (!stands || to.y < y) {
+        return 0; // counted when the fall started, and none starts on the way up
+      }
+      const after = dig.length > 0 ? new Dug(world, [...near, ...dig.map((tile) => at(tile.x, tile.y))]) : view;
+      const from = after.stands(x, y) ? to : { x, y };
+      return drop(after, from.x, from.y);
+    };
     const go = (to: Point, time: number, ...dig: Point[]): void => {
-      const total = dig.reduce((sum, tile) => sum + seconds(tile.x, tile.y), cost + time);
       const into = at(to.x, to.y);
+      let total = dig.reduce((sum, tile) => sum + seconds(tile.x, tile.y), cost + time);
+      if (total < costs[into]) {
+        total += HARM * harm(to, dig); // only looked into if it would otherwise do
+      }
       if (total < costs[into]) {
         costs[into] = total;
         from[into] = place;
@@ -130,7 +90,6 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
         queue.add(total, into);
       }
     };
-    const stands = view.stands(x, y);
     for (const to of moves(view, x, y)) {
       go(to, stands ? WALK : FALL);
     }
@@ -146,7 +105,8 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
       // Around a closed corner, one side of it goes first, but not the floor
       const corners = closed ? [{ x: target.x, y }, ...target.y < y ? [{ x, y: target.y }] : []] : [undefined];
       for (const corner of corners) {
-        const total = cost + (corner === undefined ? 0 : seconds(corner.x, corner.y));
+        const dig = corner === undefined ? [target] : [corner, target];
+        const total = cost + (corner === undefined ? 0 : seconds(corner.x, corner.y)) + HARM * harm({ x, y }, dig);
         if (total < ends[i].cost) {
           ends[i] = { cost: total, place, corner };
         }
@@ -172,7 +132,7 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
   }
 
   return targets.map((target, i) => {
-    const { place, corner } = ends[i];
+    const { cost, place, corner } = ends[i];
     if (place === NONE) {
       return undefined;
     }
@@ -181,6 +141,9 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
       route.unshift(...(digs[step] ?? []).map((tile) => ({ ...tile, from: point(from[step]) })));
     }
     const last = point(place);
-    return [...route, ...corner === undefined ? [] : [{ ...corner, from: last }], { x: target.x, y: target.y, from: last }];
+    return {
+      route: [...route, ...corner === undefined ? [] : [{ ...corner, from: last }], { x: target.x, y: target.y, from: last }],
+      harm: Math.floor(cost / HARM)
+    };
   });
 }

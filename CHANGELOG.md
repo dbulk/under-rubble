@@ -12,3 +12,4 @@
 - New trees come up slowly on open ground, so wood doesn't run out for good
 - Days and nights, with a sky that changes color, and dark nights where torches help outside too
 - Pools of water in some caves, which fall and spread when you dig into them, slow you down, and can be walled off
+- Long falls hurt, and health comes back with time. With none left you wake at the surface, keeping everything, and the way taken goes around drops that would hurt where it can

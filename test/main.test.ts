@@ -56,3 +56,18 @@ test('bringing the relic up says so, and play goes on after', async () => {
   look(element).click('Keep Digging');
   assert.equal(element.state, 'playing');
 });
+
+test('health shows only while some is missing', async () => {
+  const element = document.createElement('under-rubble') as Rubble;
+  document.body.replaceChildren(element);
+  await settle();
+  look(element).click('Play');
+  const health = element.shadowRoot?.querySelector<HTMLElement>('.health');
+  wait(0.1);
+  assert.equal(health?.hidden, true);
+  element.game.hurt(3);
+  wait(0.1);
+  assert.deepEqual([health.hidden, health.textContent], [false, 'Health 7 of 10']);
+  wait(20);
+  assert.equal(health.hidden, true);
+});

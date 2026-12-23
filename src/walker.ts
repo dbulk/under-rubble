@@ -8,6 +8,8 @@ export class Walker {
   y: number;
   /** The tile being moved out of, or the same one when still */
   from: Point;
+  /** Tiles fallen since there was last something to stand on, or deep water */
+  fallen = 0;
   private readonly world: World;
   private move: { readonly seconds: number, elapsed: number } | undefined;
 
@@ -34,9 +36,17 @@ export class Walker {
     const { world, x, y } = this;
     const falls = !world.stands(x, y);
     if (falls) {
+      this.fallen = world.water.deep(x, y + 1) ? 0 : this.fallen + 1;
       this.go({ x, y: y + 1 }, FALL);
     }
     return falls;
+  }
+
+  /** Ends a fall, and returns how far it was */
+  land (): number {
+    const { fallen } = this;
+    this.fallen = 0;
+    return fallen;
   }
 
   /** Starts on one of the moves there are from here */
@@ -54,7 +64,7 @@ export class Walker {
     if (move.elapsed < move.seconds) {
       return false;
     }
-    this.put(this);
+    this.stop();
     return true;
   }
 
@@ -62,7 +72,11 @@ export class Walker {
   put ({ x, y }: Point): void {
     this.x = x;
     this.y = y;
-    this.from = { x, y };
+    this.stop();
+  }
+
+  private stop (): void {
+    this.from = { x: this.x, y: this.y };
     this.move = undefined;
   }
 

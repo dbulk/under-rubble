@@ -1,5 +1,6 @@
 import { bestPick, canMake, make, missing, outdone } from './carrying.ts';
 import { daylight } from './day.ts';
+import { HEAL, HEALTH, damage, wakingSpot } from './falls.ts';
 import { pack, unpack, type Save } from './format.ts';
 import { ITEMS, nothing, type ItemName } from './items.ts';
 import { Jobs, type Job } from './jobs.ts';
@@ -14,8 +15,11 @@ import { generate, type Point, type World } from './world.ts';
 const PLACE = 0.15; // seconds
 const REACH = 40; // how close the relic can be sensed from, in tiles, which is well short of the surface
 
-/** Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface */
-export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won';
+/**
+ * Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface.
+ * Hurt is losing health, and woke is coming to at the surface after losing the last of it.
+ */
+export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won' | 'hurt' | 'woke';
 
 interface Task {
   readonly job: Job
@@ -33,6 +37,9 @@ export class Game {
   holding: ItemName | undefined;
   /** Whether the relic has been brought up. The game goes on after. */
   won = false;
+  health = HEALTH;
+  /** The row the relic has to be taken back down to before bringing it up counts, or 0. Waking with it isn't bringing it up. */
+  relicRow = 0;
   /** Seconds of play so far */
   clock = 0;
   private readonly digger: Walker;
@@ -66,6 +73,9 @@ export class Game {
     Object.assign(game.carried, save.carried);
     game.holding = save.holding;
     game.won = save.won === true;
+    game.health = save.health ?? HEALTH;
+    game.digger.fallen = save.fallen ?? 0;
+    game.relicRow = save.relicRow ?? 0;
     game.jobs = save.jobs.map((order) => ({ ...order, blocked: false }));
     return game;
   }
@@ -94,6 +104,11 @@ export class Game {
   /** Where to draw the digger, between tiles while moving */
   get position (): Point {
     return this.digger.position;
+  }
+
+  /** Tiles fallen so far, while falling */
+  get fallen (): number {
+    return this.digger.fallen;
   }
 
   get jobs (): Job[] {
@@ -211,10 +226,15 @@ export class Game {
     const { digger, orders } = this;
     const now = this.clock;
     this.clock += dt;
+    // By the clock, so it's the same however long the steps are
+    this.health = Math.min(HEALTH, this.health + Math.floor(this.clock / HEAL) - Math.floor(now / HEAL));
     pass(this.world, this.random, now, this.clock, () =>
       [digger, digger.from, ...orders.list.flatMap((job) => [job, ...job.route ?? []])].map(({ x }) => x));
-    if (!digger.moving && this.task === undefined && !this.begin()) {
-      return ['lost'];
+    if (!digger.moving && this.task === undefined) {
+      const happened = this.begin();
+      if (happened.length > 0) {
+        return happened;
+      }
     }
     const events: GameEvent[] = [];
     const { task } = this;
@@ -228,22 +248,54 @@ export class Game {
     } else if (!digger.advance(dt)) {
       return [];
     }
-    if (!this.won && this.carried.relic > 0 && !this.world.underground(this.x, this.y)) {
+    if (this.y >= this.relicRow) {
+      this.relicRow = 0;
+    }
+    if (!this.won && this.relicRow === 0 && this.carried.relic > 0 && !this.world.underground(this.x, this.y)) {
       this.won = true;
       events.push('won');
     }
     return events;
   }
 
-  /** Falls, or takes a step towards the next job, or starts on it. Returns false if it gave up on a walk. */
-  private begin (): boolean {
+  /** Takes health away, and wakes the digger at the surface if that was the last of it */
+  hurt (harm: number): GameEvent[] {
+    this.orders.retry(); // there may be a safer way from where they've ended up
+    this.health = Math.max(0, this.health - harm);
+    if (this.health > 0) {
+      return ['hurt'];
+    }
+    this.wake();
+    return ['hurt', 'woke'];
+  }
+
+  /** Everything carried is kept. Jobs aren't, or it could walk back and fall the same way for ever. */
+  private wake (): void {
+    const { digger } = this;
+    if (!this.won && this.carried.relic > 0) {
+      this.relicRow = Math.max(this.relicRow, this.y);
+    }
+    digger.put(wakingSpot(this.world) ?? digger);
+    digger.fallen = 0;
+    this.task = undefined;
+    this.jobs = [];
+    this.orders.retry();
+    this.health = HEALTH;
+  }
+
+  /** Falls, or lands, or takes a step towards the next job, or starts on it. Returns what happened, if anything did. */
+  private begin (): GameEvent[] {
     const { digger } = this;
     if (digger.fall()) {
-      return true;
+      return [];
+    }
+    const harm = damage(digger.land());
+    if (harm > 0) {
+      return this.hurt(harm);
     }
     const next = this.orders.next(digger);
     if (next === undefined || next === 'lost') {
-      return next === undefined;
+      return next === undefined ? [] : ['lost'];
     }
     const { job, step, at } = next;
     if (step !== undefined) {
@@ -252,7 +304,7 @@ export class Game {
       const seconds = job.kind === 'dig' ? TILES[this.world.get(at.x, at.y)].seconds / this.pick.speed : PLACE;
       this.task = { job, at, seconds, elapsed: 0 };
     }
-    return true;
+    return [];
   }
 
   private finish ({ job, at: { x, y } }: Task): GameEvent {

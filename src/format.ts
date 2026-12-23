@@ -1,3 +1,4 @@
+import { HEALTH } from './falls.ts';
 import type { Game } from './game.ts';
 import type { Carried, ItemName } from './items.ts';
 import type { Order } from './jobs.ts';
@@ -24,6 +25,12 @@ export interface Save {
   readonly carried: Readonly<Partial<Carried>>
   readonly holding?: ItemName
   readonly won?: boolean
+  /** Not in older saves, which are at full health */
+  readonly health?: number
+  /** Tiles fallen so far, if it was saved in mid-fall */
+  readonly fallen?: number
+  /** See Game.relicRow */
+  readonly relicRow?: number
   /** Seconds of play. This and the next aren't in older saves. */
   readonly clock?: number
   /** Where the random numbers have got to */
@@ -33,7 +40,7 @@ export interface Save {
 
 /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
 export function pack (game: Game, random: Seeded): Save {
-  const { world: { width, height, tiles, ground, built, water }, x, y, carried, holding, won, clock, jobs } = game;
+  const { world: { width, height, tiles, ground, built, water }, x, y, carried, holding, won, health, fallen, relicRow, clock, jobs } = game;
   return {
     version: VERSION,
     width,
@@ -47,11 +54,18 @@ export function pack (game: Game, random: Seeded): Save {
     carried: { ...carried },
     holding,
     won,
+    health,
+    fallen,
+    relicRow,
     clock,
     random: random.state | 0,
     jobs: jobs.map(({ kind, item, x, y }) => ({ kind, item, x, y }))
   };
 }
+
+/** Whether it's missing, or a whole number in range */
+const optionalWhole = (value: unknown, least: number, most: number): boolean =>
+  value === undefined || Number.isInteger(value) && (value as number) >= least && (value as number) <= most;
 
 /** A save with its world and random numbers made from it, and what older ones don't have filled in. Undefined if it can't be read. */
 export function unpack (data: unknown): { save: Save, world: World, random: Seeded } | undefined {
@@ -60,7 +74,8 @@ export function unpack (data: unknown): { save: Save, world: World, random: Seed
     save.tiles.some((tile) => tile >= TILES.length) || !(save.ground instanceof Uint8Array) || save.ground.length !== save.width ||
     save.built !== undefined && (!(save.built instanceof Uint8Array) || save.built.length !== save.tiles.length) ||
     save.clock !== undefined && !(Number.isFinite(save.clock) && save.clock >= 0) ||
-    save.random !== undefined && save.random !== (save.random | 0)) {
+    save.random !== undefined && save.random !== (save.random | 0) ||
+    !optionalWhole(save.health, 1, HEALTH) || !optionalWhole(save.fallen, 0, save.height) || !optionalWhole(save.relicRow, 0, save.height - 1)) {
     return undefined;
   }
   const world = new World(save.width, save.height, save.tiles.slice(), save.ground.slice(), save.built?.slice());
