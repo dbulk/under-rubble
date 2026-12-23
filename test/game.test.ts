@@ -271,9 +271,13 @@ test('a ladder is climbed out of a shaft, and back down without falling', () => 
   game.tap(3, 0);
   run(game);
   assert.deepEqual([game.x, game.y], [3, 0]);
-  game.tap(1, 2);
+  game.tap(1, 0);
   run(game);
-  assert.deepEqual([game.x, game.y], [1, 2]);
+  for (const y of [1, 2]) {
+    game.nudge(0, 1);
+    run(game);
+    assert.deepEqual([game.x, game.y], [1, y]);
+  }
   game.nudge(0, -1);
   run(game);
   assert.deepEqual([game.x, game.y], [1, 1]);
@@ -290,17 +294,31 @@ test('up with ladders in hand builds and climbs them', () => {
   assert.deepEqual(look(game), [' @ ', '#H#', '#H#', '#H#', '###']);
 });
 
-test('ladders are walked to with bare hands, and taken down with ladders', () => {
-  const game = draw('@  H', '####');
-  game.tap(3, 0);
+test('a ladder is taken down by a tap, whatever is held, or by a key with shift', () => {
+  for (const holding of [undefined, 'ladder', 'earth'] as const) {
+    const game = draw('@  H', '####');
+    game.carried.earth = 1;
+    game.holding = holding;
+    game.tap(3, 0);
+    run(game);
+    assert.equal(game.carried.ladder, 1);
+    assert.equal(game.world.get(3, 0), AIR);
+  }
+  const keys = draw('@H', '##');
+  keys.nudge(1, 0, true);
+  run(keys);
+  assert.deepEqual([keys.x, keys.carried.ladder], [0, 1]);
+});
+
+test('up builds only with what is held', () => {
+  const game = draw('   ', ' @ ', '###');
+  game.carried.stone = 2;
+  game.nudge(0, -1);
+  assert.deepEqual(game.jobs, []);
+  game.holding = 'stone';
+  game.nudge(0, -1);
   run(game);
-  assert.equal(game.x, 3);
-  game.carried.ladder = 1;
-  game.holding = 'ladder';
-  game.tap(3, 0);
-  run(game);
-  assert.equal(game.carried.ladder, 2);
-  assert.equal(game.world.get(3, 0), AIR);
+  assert.deepEqual([game.y, game.carried.stone], [0, 1]);
 });
 
 test('it says so when there is no way to walk somewhere', () => {
@@ -311,7 +329,7 @@ test('it says so when there is no way to walk somewhere', () => {
   assert.deepEqual(game.jobs, []);
 });
 
-test('up places a torch in hand where it stands, but never picks one to build with', () => {
+test('up places a torch in hand where it stands', () => {
   const game = draw('   ', ' @ ', '###');
   game.carried.torch = 2;
   game.nudge(0, -1);

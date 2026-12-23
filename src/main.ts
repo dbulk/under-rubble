@@ -12,13 +12,13 @@ import { Shell, type Content } from './shell.ts';
 
 const HELP = `Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap a job again to cancel it. A red one can't be reached yet.
 
-Choose something along the bottom to build with, and tap a gap beside something solid to fill it. Tap yourself to build underfoot and rise. Choose Hands to stop building. To take a ladder or torch down, tap it with the same thing chosen.
+Choose something along the bottom to build with, and tap a gap beside something solid to fill it. Tap yourself to build underfoot and rise. Choose Hands to stop building. Tap a ladder or torch to take it down. To climb, tap where you want to go.
 
 Start with wood from a tree. Make turns it into ladders, which you can climb, and a pickaxe, which stone needs. Better pickaxes dig harder things, faster. It's dark further down, and wood and coal make torches.
 
 Drag to look around, and pinch or scroll to zoom.
 
-Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step instead of climbing it. Up cuts a tree, or builds underfoot. 1 is Hands, and 2 onward what you build with. E opens Make, F finds you, + and - zoom.`;
+Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step or a ladder instead of climbing it. Up cuts a tree, or builds underfoot with what you chose. 1 is Hands, and 2 onward what you build with. E opens Make, F finds you, + and - zoom.`;
 
 const ZOOM = 1.25; // for each press of a key
 const NOTE = 4; // seconds that a message shows
@@ -116,6 +116,10 @@ class GameElement extends Shell {
       const { game } = this;
       game.nudge(dx, dy, event.shiftKey);
       this.explain(game.x + dx, game.y + dy, game.jobs.length === 0);
+      const empty = game.holding === undefined || game.carried[game.holding] === 0;
+      if (dy < 0 && empty && game.jobs.length === 0 && game.world.stands(game.x, game.y) && !game.world.solid(game.x, game.y - 1)) {
+        this.say('Choose something you have to build up with');
+      }
     } else if (event.code === 'KeyE') {
       this.openBench();
     } else if (event.code === 'KeyF') {

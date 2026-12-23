@@ -154,7 +154,7 @@ export class Game {
 
   /**
    * Digs what's there, or fills a gap with what's held, or walks there. A tile with a job loses it instead.
-   * What's held is also what's picked up again, so a ladder is only taken down with ladders in hand.
+   * Ladders and torches are dug like anything else.
    */
   tap (x: number, y: number): void {
     if (!this.world.has(x, y)) {
@@ -162,13 +162,11 @@ export class Game {
     }
     const { holding } = this;
     const job = this.jobs.find((job) => job.x === x && job.y === y);
-    const here = this.world.get(x, y);
-    const tile = TILES[here];
     if (job !== undefined) {
       this.remove(job);
-    } else if (tile.solid || tile.falls === true || holding !== undefined && here !== AIR && ITEMS[holding].places === here) {
+    } else if (this.world.get(x, y) !== AIR) {
       this.add('dig', x, y);
-    } else if (holding !== undefined && here === AIR && this.spare(holding) > 0 && this.held(x, y, true)) {
+    } else if (holding !== undefined && this.spare(holding) > 0 && this.held(x, y, true)) {
       this.add('place', x, y, holding);
     } else {
       const { x: across, y: down } = this.world.landing(x, y);
@@ -178,27 +176,27 @@ export class Game {
 
   /**
    * The same orders for the tile beside the digger, for keys: walks, climbs, and digs what's in the way if it can.
-   * Up with nothing overhead cuts the tree there, or builds underfoot. Ignored while there are jobs to do.
+   * Up with nothing overhead cuts the tree there, or builds underfoot with what's held. With dig, ladders and torches are dug too. Ignored while there are jobs to do.
    */
   nudge (dx: number, dy: number, dig = false): void {
     if (this.jobs.some(({ blocked }) => !blocked)) {
       return;
     }
-    const { world, x, y } = this;
+    const { world, x, y, holding } = this;
     const [across, down] = [x + dx, y + dy];
-    const step = dig && world.solid(across, y) ? undefined : moves(world, x, y).find((to) => to.x === across && (dx !== 0 || to.y === down));
+    const digs = dig && world.has(across, down) && world.get(across, down) !== AIR;
+    const step = digs ? undefined : moves(world, x, y).find((to) => to.x === across && (dx !== 0 || to.y === down));
     if (step !== undefined) {
       this.add('walk', step.x, step.y);
-    } else if (world.solid(across, down)) {
+    } else if (digs || world.solid(across, down)) {
       if (world.has(across, down) && this.missing(across, down) === undefined) {
         this.add('dig', across, down);
       }
     } else if (dy < 0 && TILES[world.get(x, y)].falls === true) {
       this.add('dig', x, y);
     } else if (dy < 0 && world.get(x, y) === AIR) {
-      const item = this.footing;
-      if (item !== undefined) {
-        this.add('place', x, y, item);
+      if (holding !== undefined && this.carried[holding] > 0) {
+        this.add('place', x, y, holding);
       }
     }
   }
@@ -218,16 +216,6 @@ export class Game {
     this.action = undefined;
     this.from = { x: this.x, y: this.y };
     return action.job === undefined ? [] : [this.finish(action.job)];
-  }
-
-  /** What to build underfoot with: what's held, or anything else that will do */
-  private get footing (): ItemName | undefined {
-    const { holding, carried } = this;
-    const firm = ITEM_NAMES.filter((item) => {
-      const { solid, climbs } = TILES[ITEMS[item].places ?? AIR];
-      return solid || climbs === true;
-    });
-    return [...holding === undefined ? [] : [holding], ...firm].find((item) => carried[item] > 0);
   }
 
   /** How much of something will be carried once every job is done */
