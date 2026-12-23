@@ -1,8 +1,23 @@
+import { DAWN, DAY, DUSK, NIGHTFALL } from './day.ts';
 import type { ItemName } from './items.ts';
 import { AIR, TILES } from './tiles.ts';
 import type { World } from './world.ts';
 
-const SKY = '#a9c9dd';
+/** The color of the sky at times of day, in seconds from the morning, changing evenly from each to the next */
+const SKIES: ReadonlyArray<readonly [time: number, color: number]> = [
+  [0, 0xc3d6d6], // morning
+  [90, 0xa9c9dd],
+  [150, 0x97c4e8], // noon
+  [DUSK - 60, 0xa9c9dd],
+  [DUSK, 0xd9b48c],
+  [DUSK + 25, 0xc9785f], // dusk
+  [NIGHTFALL, 0x1d2947],
+  [(NIGHTFALL + DAWN) / 2, 0x141d38], // midnight
+  [DAWN, 0x1d2947],
+  [DAWN + 35, 0xb9788a], // dawn
+  [DAY, 0xc3d6d6]
+];
+const DARK = '#0b0908';
 const CAVE = '#33251c';
 const STONE = '#7b7c84';
 
@@ -24,14 +39,28 @@ export const itemColors: Readonly<Record<ItemName, string>> = {
 
 type Box = readonly [left: number, top: number, width: number, height: number];
 
+let shade = 0; // how dark to make each part as it's drawn, to leave what's behind it alone
+
+const fill = (context: CanvasRenderingContext2D, left: number, top: number, width: number, height: number): void => {
+  context.fillRect(left, top, width, height);
+  if (shade > 0) {
+    const color = context.fillStyle;
+    context.globalAlpha = shade;
+    context.fillStyle = DARK;
+    context.fillRect(left, top, width, height);
+    context.globalAlpha = 1;
+    context.fillStyle = color;
+  }
+};
+
 const plain = (color: string) => (context: CanvasRenderingContext2D, [left, top, width, height]: Box): void => {
   context.fillStyle = color;
-  context.fillRect(left, top, width, height);
+  fill(context, left, top, width, height);
 };
 
 /** Part of a tile, in fractions of it */
 const part = (context: CanvasRenderingContext2D, [left, top, width, height]: Box, x: number, y: number, across: number, down: number): void => {
-  context.fillRect(left + x * width, top + y * height, across * width, down * height);
+  fill(context, left + x * width, top + y * height, across * width, down * height);
 };
 
 const ore = (color: string) => (context: CanvasRenderingContext2D, box: Box): void => {
@@ -74,13 +103,40 @@ const looks: Readonly<Record<string, (context: CanvasRenderingContext2D, box: Bo
   }
 };
 
-/** What a tile looks like. The only place that knows, so that art can replace the colors. */
-export function drawTile (context: CanvasRenderingContext2D, world: World, x: number, y: number, box: Box): void {
+export function skyColor (clock: number): string {
+  const time = clock % DAY;
+  const next = SKIES.findIndex(([at]) => at > time);
+  const [[from, before], [to, after]] = [SKIES[next - 1], SKIES[next]];
+  const part = (time - from) / (to - from);
+  const mix = (shift: number): number => Math.round(((before >> shift) & 255) * (1 - part) + ((after >> shift) & 255) * part) << shift;
+  return `#${(mix(16) | mix(8) | mix(0)).toString(16).padStart(6, '0')}`;
+}
+
+/**
+ * What a tile looks like, from 0 for fully lit to 1 for black. The only place that knows, so that art can replace the colors.
+ * The sky isn't darkened, as its color already goes by the time, but what stands in front of it is.
+ */
+export function drawTile (context: CanvasRenderingContext2D, world: World, x: number, y: number, box: Box, sky: string, dark: number): void {
   const tile = world.get(x, y);
-  if (!TILES[tile].solid) { // something may be behind it
-    plain(world.underground(x, y) ? CAVE : SKY)(context, box);
+  const { solid, name } = TILES[tile];
+  const open = !solid && !world.underground(x, y);
+  if (dark >= 1 && !open) {
+    context.fillStyle = DARK;
+    context.fillRect(...box);
+    return;
   }
+  if (!solid) { // something may be behind it
+    plain(open ? sky : CAVE)(context, box);
+  }
+  shade = open ? dark : 0;
   if (tile !== AIR) {
-    looks[TILES[tile].name](context, box);
+    looks[name](context, box);
+  }
+  shade = 0;
+  if (!open && dark > 0) {
+    context.globalAlpha = dark;
+    context.fillStyle = DARK;
+    context.fillRect(...box);
+    context.globalAlpha = 1;
   }
 }

@@ -1,16 +1,18 @@
 import type { Camera } from './camera.ts';
 import type { Game } from './game.ts';
 import { BRIGHTEST, Light } from './light.ts';
-import { drawTile, itemColors } from './looks.ts';
+import { drawTile, itemColors, skyColor } from './looks.ts';
 
-const DARK = '#0b0908';
 const GLOW = 6; // how far the digger can see in the dark, in tiles
 const GLOW_LEVEL = 9; // and how brightly, close by
+const EASE = 1; // levels of light a second
 const jobColors = { dig: '#ffd75e', place: '#ffffff', walk: '#ffffff' };
 
 export class Renderer {
   readonly canvas = document.createElement('canvas');
   private readonly light = new Light();
+  private shown = new Float32Array(); // the light as drawn, which eases to each new level so the sky doesn't step
+  private drawn: { world: Game['world'], clock: number } | undefined; // the last time
 
   /** The pulse is how bright the sign of the relic is at this moment, from 0 to 1 */
   draw (game: Game, camera: Camera, pulse: number): void {
@@ -34,24 +36,22 @@ export class Renderer {
 
     // Whole pixels of the screen, so there are no seams between tiles
     const { world, position } = game;
-    this.light.update(world);
+    this.light.update(world, game.daylight);
+    const sky = skyColor(game.clock);
+    if (this.drawn?.world !== world) {
+      this.shown = new Float32Array(world.tiles.length).fill(-BRIGHTEST);
+      this.drawn = { world, clock: game.clock };
+    }
+    const ease = EASE * (game.clock - this.drawn.clock);
+    this.drawn.clock = game.clock;
     const left = (x: number): number => Math.round(camera.toScreen(x, 0).x * scale);
     const top = (y: number): number => Math.round(camera.toScreen(0, y).y * scale);
     const [first, last] = [camera.toWorld(0, 0), camera.toWorld(width, height)];
     for (let y = Math.max(0, Math.floor(first.y)); y < Math.min(world.height, last.y); y++) {
       for (let x = Math.max(0, Math.floor(first.x)); x < Math.min(world.width, last.x); x++) {
         const glow = GLOW_LEVEL * (1 - Math.hypot(x - position.x, y - position.y) / GLOW);
-        const dark = (1 - Math.max(0, glow, this.light.get(x, y)) / BRIGHTEST) ** 1.5; // the eye gets used to a little less
-        const box = [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)] as const;
-        if (dark < 1) {
-          drawTile(context, world, x, y, box);
-        }
-        if (dark > 0) {
-          context.globalAlpha = dark;
-          context.fillStyle = DARK;
-          context.fillRect(...box);
-          context.globalAlpha = 1;
-        }
+        const dark = (1 - Math.max(0, glow, this.lit(x, y, world.width, ease)) / BRIGHTEST) ** 1.5; // the eye gets used to a little less
+        drawTile(context, world, x, y, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)], sky, dark);
       }
     }
 
@@ -92,5 +92,13 @@ export class Renderer {
       context.fillRect(-1, -1, 2, 2);
       context.globalAlpha = 1;
     }
+  }
+
+  /** The light to draw a tile with. A step of one level is eased into, and anything bigger shows at once. */
+  private lit (x: number, y: number, width: number, ease: number): number {
+    const place = y * width + x;
+    const level = this.light.get(x, y);
+    const off = level - this.shown[place];
+    return this.shown[place] = Math.abs(off) > 1 ? level : this.shown[place] + Math.max(-ease, Math.min(ease, off));
   }
 }

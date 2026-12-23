@@ -21,6 +21,8 @@ Choose something along the bottom to build with, and tap a gap beside something 
 
 Start with wood from a tree. Make turns it into ladders, which you can climb, and a pickaxe, which stone needs. Better pickaxes dig harder things, faster. It's dark further down, and wood and coal make torches. New trees come up slowly on open earth under the sky.
 
+Day turns to night and back every ten minutes of play. It's dark outside at night, so torches help up there too.
+
 Drag to look around, and pinch or scroll to zoom.
 
 Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step or a ladder instead of climbing it. Up cuts a tree, or builds underfoot with what you chose. 1 is Hands, and 2 onward what you build with. E opens Make, F finds you, + and - zoom.`;
