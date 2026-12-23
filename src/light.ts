@@ -5,17 +5,19 @@ export const BRIGHTEST = 15;
 const FADE = 1; // for each open tile it passes into
 const SOLID_FADE = 4; // so only the faces of walls are lit
 
-/** How bright each tile is, from 0 to BRIGHTEST. It comes from the world alone, so it isn't saved. */
+/** How bright each tile is, from 0 to BRIGHTEST. It comes from the world and the sky, so it isn't saved. */
 export class Light {
   private levels = new Uint8Array();
   private world: World | undefined;
   private changes = -1; // to the world, when last worked out
+  private sky = 0; // and how bright open sky was
 
-  /** Works it out again if the world has changed */
-  update (world: World): void {
-    if (this.world === world && this.changes === world.changes) {
+  /** Works it out again if the world or the sky has changed */
+  update (world: World, sky = BRIGHTEST): void {
+    if (this.world === world && this.changes === world.changes && this.sky === sky) {
       return;
     }
+    this.sky = sky;
     this.world = world;
     this.changes = world.changes;
     const { width, height, tiles } = world;
@@ -31,7 +33,7 @@ export class Light {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const { solid, glow = 0 } = TILES[world.get(x, y)];
-        reach(x, y, solid || world.underground(x, y) ? glow : BRIGHTEST);
+        reach(x, y, solid || world.underground(x, y) ? glow : Math.max(glow, sky));
       }
     }
     // Brightest first, so each tile is spread from once

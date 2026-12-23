@@ -1,3 +1,4 @@
+import { daylight } from './day.ts';
 import { ITEMS, ITEM_NAMES, nothing, type Carried, type ItemName } from './items.ts';
 import { FALL, Paths, WALK, moves } from './paths.ts';
 import { seeded, type Seeded } from './random.ts';
@@ -153,6 +154,11 @@ export class Game {
     const { action, from, x, y } = this;
     const part = action === undefined || action.job !== undefined ? 1 : action.elapsed / action.seconds;
     return { x: from.x + (x - from.x) * part, y: from.y + (y - from.y) * part };
+  }
+
+  /** How bright the sky is now, as a level of light */
+  get daylight (): number {
+    return daylight(this.clock);
   }
 
   /** How strong the sign of the relic is where the digger is: 0 for none, rising to 1 beside it */
