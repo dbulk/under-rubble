@@ -14,3 +14,4 @@
 - Pools of water in some caves, which fall and spread when you dig into them, slow you down, and can be walled off
 - Long falls hurt, and health comes back with time. With none left you wake at the surface, keeping everything, and the way taken goes around drops that would hurt where it can
 - Lurkers in dark caves, which hurt when they touch you. Torches keep them away, and a tap or a key toward one drives it off
+- Earth, stone, granite, ores and planks have textures, open sides have edges, and grass grows on earth under the sky

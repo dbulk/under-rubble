@@ -14,8 +14,10 @@ const jobColors = { dig: '#ffd75e', place: '#ffffff', walk: '#ffffff' };
 
 /** From 0 for fully lit to 1 for black, with what the digger can see close by. The eye gets used to a little less light. */
 function darkness (level: number, x: number, y: number, digger: Point): number {
-  const glow = GLOW_LEVEL * (1 - Math.hypot(x - digger.x, y - digger.y) / GLOW);
-  return (1 - Math.max(0, glow, level) / BRIGHTEST) ** 1.5;
+  const [across, down] = [x - digger.x, y - digger.y];
+  const near = across * across + down * down; // the root is slow, and most tiles are too far to need it
+  const glow = near < GLOW * GLOW ? GLOW_LEVEL * (1 - Math.sqrt(near) / GLOW) : 0;
+  return (1 - Math.max(glow, level) / BRIGHTEST) ** 1.5;
 }
 
 export class Renderer {
@@ -59,7 +61,7 @@ export class Renderer {
     for (let y = Math.max(0, Math.floor(first.y)); y < Math.min(world.height, last.y); y++) {
       for (let x = Math.max(0, Math.floor(first.x)); x < Math.min(world.width, last.x); x++) {
         const dark = darkness(this.lit(light.get(x, y), y * world.width + x, ease), x, y, position);
-        drawTile(context, world, x, y, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)], sky, dark);
+        drawTile(context, world, x, y, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)], sky, dark, camera.zoom);
       }
     }
 
