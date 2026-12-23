@@ -6,6 +6,7 @@ import { drawTile, itemColors, skyColor } from './looks.ts';
 const GLOW = 6; // how far the digger can see in the dark, in tiles
 const GLOW_LEVEL = 9; // and how brightly, close by
 const EASE = 1; // levels of light a second
+const HURT = '#e2503f'; // and for a job that can't be done
 const jobColors = { dig: '#ffd75e', place: '#ffffff', walk: '#ffffff' };
 
 export class Renderer {
@@ -14,8 +15,8 @@ export class Renderer {
   private shown = new Float32Array(); // the light as drawn, which eases to each new level so the sky doesn't step
   private drawn: { world: Game['world'], clock: number } | undefined; // the last time
 
-  /** The pulse is how bright the sign of the relic is at this moment, from 0 to 1 */
-  draw (game: Game, camera: Camera, pulse: number): void {
+  /** The pulse is how bright the sign of the relic is at this moment, and hurt how fresh an injury is, both from 0 to 1 */
+  draw (game: Game, camera: Camera, pulse: number, hurt = 0): void {
     const { canvas } = this;
     const { clientWidth: width, clientHeight: height } = canvas;
     const context = canvas.getContext('2d');
@@ -59,7 +60,7 @@ export class Renderer {
     const line = Math.max(1, size / 12);
     context.lineWidth = line;
     for (const { kind, x, y, blocked, route } of game.jobs) {
-      context.fillStyle = context.strokeStyle = blocked && route === undefined ? '#e2503f' : jobColors[kind];
+      context.fillStyle = context.strokeStyle = blocked && route === undefined ? HURT : jobColors[kind];
       context.globalAlpha = 0.35;
       for (const dig of route?.slice(0, -1) ?? []) {
         context.fillRect(left(dig.x), top(dig.y), left(dig.x + 1) - left(dig.x), top(dig.y + 1) - top(dig.y));
@@ -83,15 +84,24 @@ export class Renderer {
     const { hint } = game;
     if (hint > 0) {
       // Around the edges, the same on every side, so it doesn't point anywhere
-      context.setTransform(across / 2, 0, 0, down / 2, across / 2, down / 2);
-      const edge = context.createRadialGradient(0, 0, 0.8 - 0.3 * hint, 0, 0, 1.3);
-      edge.addColorStop(0, `${itemColors.relic}00`);
-      edge.addColorStop(1, itemColors.relic);
-      context.fillStyle = edge;
-      context.globalAlpha = pulse * (0.3 + 0.35 * hint);
-      context.fillRect(-1, -1, 2, 2);
-      context.globalAlpha = 1;
+      this.edges(context, itemColors.relic, 0.8 - 0.3 * hint, pulse * (0.3 + 0.35 * hint));
     }
+    if (hurt > 0) {
+      this.edges(context, HURT, 0.4, 0.8 * hurt);
+    }
+  }
+
+  /** Colors the edges of the view, clear from the middle out to a part of the way */
+  private edges (context: CanvasRenderingContext2D, color: string, from: number, alpha: number): void {
+    const { width, height } = this.canvas;
+    context.setTransform(width / 2, 0, 0, height / 2, width / 2, height / 2);
+    const edge = context.createRadialGradient(0, 0, from, 0, 0, 1.3);
+    edge.addColorStop(0, `${color}00`);
+    edge.addColorStop(1, color);
+    context.fillStyle = edge;
+    context.globalAlpha = alpha;
+    context.fillRect(-1, -1, 2, 2);
+    context.globalAlpha = 1;
   }
 
   /** The light to draw a tile with. A step of one level is eased into, and anything bigger shows at once. */

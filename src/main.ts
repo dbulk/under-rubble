@@ -2,6 +2,7 @@ import { Bar } from './bar.ts';
 import { bench } from './bench.ts';
 import { Camera } from './camera.ts';
 import { el, reducedMotion } from './dom.ts';
+import { HEALTH } from './falls.ts';
 import { Game } from './game.ts';
 import { Touches, keyDirection } from './input.ts';
 import { ITEMS } from './items.ts';
@@ -21,6 +22,8 @@ Choose something along the bottom to build with, and tap a gap beside something 
 
 Start with wood from a tree. Make turns it into ladders, which you can climb, and a pickaxe, which stone needs. Better pickaxes dig harder things, faster. It's dark further down, and wood and coal make torches. New trees come up slowly on open earth under the sky.
 
+Falling more than four tiles hurts, and more the further it is. A ladder on the way down ends the fall there, so only the tiles above it count, and deep water breaks a fall of any height. Health comes back with time. With none left you wake at the surface with everything you had, and your jobs are forgotten. The way taken only includes a fall that hurts when there's no other way to walk. If you wake with the relic, take it back down to where you fell before bringing it up.
+
 Some caves have water in them. It falls and spreads when you dig into it. Wading is slow, but you can't drown, and you can build in it to hold it back.
 
 Day turns to night and back every ten minutes of play. It's dark outside at night, so torches help up there too.
@@ -31,6 +34,7 @@ Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step or a ladde
 
 const ZOOM = 1.25; // for each press of a key
 const NOTE = 4; // seconds that a message shows
+const FLASH = 0.8; // seconds that an injury shows
 
 class GameElement extends Shell {
   private game = Game.create(Date.now());
@@ -41,6 +45,8 @@ class GameElement extends Shell {
   private readonly bar = new Bar((item) => { this.game.holding = item; });
   private readonly note = el('p', { className: 'note', role: 'status', hidden: true });
   private noteLeft = 0; // seconds
+  private readonly health = el('p', { className: 'health', hidden: true }); // not announced as it changes
+  private hurtLeft = 0; // seconds
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
   private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.beat(elapsed); this.draw(); });
@@ -62,7 +68,7 @@ class GameElement extends Shell {
       this.zoom(Math.exp(-event.deltaY * (event.deltaMode === 0 ? 0.002 : 0.05)), x, y);
     }, { passive: false });
     this.page.prepend(canvas);
-    this.page.append(this.note, this.bar.element);
+    this.page.append(this.health, this.note, this.bar.element);
     this.page.querySelector('header')?.prepend(this.button('Make', () => { this.openBench(); }), this.button('Find Me', () => { this.following = true; }));
   }
 
@@ -175,13 +181,14 @@ class GameElement extends Shell {
     }
   }
 
-  private say (text: string): void {
+  private say (text: string, seconds = NOTE): void {
     this.note.textContent = text;
     this.note.hidden = false;
-    this.noteLeft = NOTE;
+    this.noteLeft = seconds;
   }
 
   private fade (elapsed: number): void {
+    this.hurtLeft = Math.max(0, this.hurtLeft - elapsed);
     if (this.noteLeft > 0) {
       this.noteLeft -= elapsed;
       this.note.hidden = this.noteLeft <= 0;
@@ -199,6 +206,7 @@ class GameElement extends Shell {
     this.game = game;
     this.noteLeft = 0;
     this.note.hidden = true;
+    this.hurtLeft = 0;
     this.camera = new Camera(game.world);
     this.following = true;
   }
@@ -215,6 +223,15 @@ class GameElement extends Shell {
     if (events.includes('found')) {
       this.say('You have the relic! Take it up to the surface');
     }
+    if (events.includes('hurt')) {
+      this.hurtLeft = FLASH;
+      this.say('That fall hurt');
+    }
+    if (events.includes('woke')) {
+      this.following = true;
+      const relic = this.game.relicRow > 0 ? '. Take the relic back down to where you fell, then bring it up' : '';
+      this.say(`You were knocked out, and woke at the surface with everything you had${relic}`, relic === '' ? NOTE : 2 * NOTE);
+    }
     if (events.length > 0) {
       events.forEach((event) => { this.sound.play(event); });
       this.save(); // every time, as there may be no warning before the page goes
@@ -230,8 +247,19 @@ class GameElement extends Shell {
       const { x, y } = game.position;
       camera.center(x + 0.5, y + 0.5);
     }
-    this.renderer.draw(game, camera, reducedMotion() ? 0.7 : this.pulse.level);
+    this.renderer.draw(game, camera, reducedMotion() ? 0.7 : this.pulse.level, this.hurtLeft / FLASH);
     this.bar.show(game);
+    this.showHealth();
+  }
+
+  /** Only while some is missing */
+  private showHealth (): void {
+    const { health } = this.game;
+    const text = `Health ${health} of ${HEALTH}`;
+    if (this.health.textContent !== text) {
+      this.health.textContent = text;
+      this.health.hidden = health === HEALTH;
+    }
   }
 
   private zoom (factor: number, x = this.camera.width / 2, y = this.camera.height / 2): void {

@@ -1,4 +1,5 @@
 import { bestPick, missing } from './carrying.ts';
+import { Dug, HARM, drop } from './falls.ts';
 import { ITEMS, type Carried, type ItemName } from './items.ts';
 import { Paths } from './paths.ts';
 import { AIR, RELIC, TILES } from './tiles.ts';
@@ -160,7 +161,7 @@ export class Jobs {
     return (x, y) => world.has(x, y) && world.built[y * world.width + x] === 0 ? times[world.get(x, y)] : Infinity;
   }
 
-  /** The closest place to do a job from */
+  /** The closest place to do a job from, where neither getting there nor digging from there means a fall that hurts, if there's one */
   private nearest (job: Job, paths: Paths): Point | undefined {
     if (job.kind === 'walk') {
       return paths.distance(job.x, job.y) < Infinity ? job : undefined;
@@ -177,12 +178,21 @@ export class Jobs {
       for (let x = job.x - 1; x <= job.x + 1; x++) {
         const distance = paths.distance(x, y);
         if (distance < least && this.reaches(x, y, job)) {
-          nearest = { x, y };
-          least = distance;
+          const cost = distance + (job.kind === 'dig' ? HARM * this.undercut(x, y, job) : 0);
+          if (cost < least) {
+            nearest = { x, y };
+            least = cost;
+          }
         }
       }
     }
     return nearest;
+  }
+
+  /** What it takes from health to dig a tile from here, if that's what was holding them up */
+  private undercut (x: number, y: number, dig: Point): number {
+    const after = new Dug(this.world, [dig.y * this.world.width + dig.x]);
+    return drop(after, x, y);
   }
 
   /** Whether a job next to this tile can be done standing in it. Not around a corner that's closed on both sides. */

@@ -1,3 +1,5 @@
+import { HARM, drop } from './falls.ts';
+import { Queue } from './queue.ts';
 import type { Footing, Point, World } from './world.ts';
 
 export const WALK = 0.13; // seconds a tile
@@ -6,7 +8,10 @@ export const WADE = 2; // times as long, into deep water
 
 const UNSEEN = -1;
 
-/** Everywhere that can be walked to from one tile, and the shortest way there */
+/**
+ * Everywhere that can be walked to from one tile, and the shortest way there.
+ * A way with a fall that hurts is only taken when there's no other, and then the one that hurts least.
+ */
 export class Paths {
   private readonly world: World;
   private readonly start: number;
@@ -20,19 +25,58 @@ export class Paths {
     this.steps = new Int32Array(world.tiles.length);
     this.from[this.start] = this.start;
     const queue = [this.start];
+    const falls: [place: number, to: number, harm: number][] = []; // moves that start a fall that hurts
     for (const place of queue) { // it grows as it goes
-      for (const next of moves(world, place % world.width, Math.floor(place / world.width))) {
+      const x = place % world.width;
+      const y = Math.floor(place / world.width);
+      for (const next of moves(world, x, y)) {
         const to = next.y * world.width + next.x;
         if (this.from[to] === UNSEEN) {
-          this.from[to] = place;
-          this.steps[to] = this.steps[place] + 1;
-          queue.push(to);
+          // A fall is only counted where it starts, and none starts on the way up
+          const harm = next.y < y ? 0 : drop(world, next.x, next.y);
+          if (harm > 0 && world.stands(x, y)) {
+            falls.push([place, to, harm]);
+          } else {
+            this.from[to] = place;
+            this.steps[to] = this.steps[place] + 1;
+            queue.push(to);
+          }
         }
+      }
+    }
+    if (falls.length > 0) {
+      this.fallFrom(falls);
+    }
+  }
+
+  /** Carries on to what takes a fall to get to, cheapest first. What's been found already needs none, so it stays. */
+  private fallFrom (falls: ReadonlyArray<readonly [place: number, to: number, harm: number]>): void {
+    const { world, from, steps } = this;
+    const queue = new Queue();
+    const offer = (place: number, to: number, harm: number): void => {
+      const cost = steps[place] + 1 + HARM * harm;
+      if (from[to] === UNSEEN || cost < steps[to]) {
+        from[to] = place;
+        steps[to] = cost;
+        queue.add(cost, to);
+      }
+    };
+    falls.forEach((fall) => { offer(...fall); });
+    for (let next = queue.take(); next !== undefined; next = queue.take()) {
+      const [cost, place] = next;
+      if (cost > steps[place]) {
+        continue; // a cheaper way there turned up
+      }
+      const x = place % world.width;
+      const y = Math.floor(place / world.width);
+      const stands = world.stands(x, y);
+      for (const to of moves(world, x, y)) {
+        offer(place, to.y * world.width + to.x, stands ? drop(world, to.x, to.y) : 0);
       }
     }
   }
 
-  /** How many moves away it is, or Infinity */
+  /** How many moves away it is, with far more added for each point of health a fall on the way takes, or Infinity */
   distance (x: number, y: number): number {
     const place = y * this.world.width + x;
     return this.world.has(x, y) && this.from[place] !== UNSEEN ? this.steps[place] : Infinity;

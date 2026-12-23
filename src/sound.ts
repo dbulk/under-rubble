@@ -9,7 +9,9 @@ const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
   placed: { pitch: 210, seconds: 0.05 },
   lost: { pitch: 80, seconds: 0.15 },
   found: { pitch: 520, seconds: 0.3 },
-  won: { pitch: 780, seconds: 0.5 }
+  won: { pitch: 780, seconds: 0.5 },
+  hurt: { pitch: 60, seconds: 0.25 },
+  woke: { pitch: 330, seconds: 0.4 }
 };
 
 export class Sound {

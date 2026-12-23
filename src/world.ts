@@ -16,6 +16,8 @@ export interface Footing {
   climbs: (x: number, y: number) => boolean
   /** Whether someone here stays up, with ground underfoot or a ladder to hold */
   stands: (x: number, y: number) => boolean
+  /** Deep water breaks a fall */
+  readonly water: { deep: (x: number, y: number) => boolean }
 }
 
 /** A grid of tiles, with y going down. Outside it everything is solid, and can't be dug. */

@@ -166,6 +166,7 @@ header button { pointer-events: auto; }
 .page h1 { display: none; }
 header { justify-content: flex-end; }
 .note { position: relative; width: fit-content; max-width: calc(100% - 16px); margin: 0 auto; padding: 8px 12px; border-radius: 6px; background: var(--bg); font-weight: 600; pointer-events: none; }
+.health { position: relative; width: fit-content; margin: 0 8px 8px auto; padding: 6px 10px; border-radius: 6px; background: var(--bg); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
 .bench { margin: 0 0 18px; padding: 0; list-style: none; text-align: left; }
 .bench li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
 .bench small { display: block; opacity: .8; }
