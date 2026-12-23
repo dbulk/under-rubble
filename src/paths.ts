@@ -2,6 +2,7 @@ import type { Footing, Point, World } from './world.ts';
 
 export const WALK = 0.13; // seconds a tile
 export const FALL = 0.05;
+export const WADE = 2; // times as long, into deep water
 
 const UNSEEN = -1;
 

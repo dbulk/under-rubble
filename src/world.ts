@@ -1,5 +1,6 @@
 import type { Random } from './random.ts';
 import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, RELIC, STONE, TILES, TORCH, TRUNK } from './tiles.ts';
+import { Water, pools } from './water.ts';
 
 export const WIDTH = 256;
 export const HEIGHT = 96;
@@ -26,6 +27,8 @@ export class World implements Footing {
   readonly ground: Uint8Array;
   /** 1 for each tile the player put there, which looks the same as one that was always there */
   readonly built: Uint8Array;
+  /** It moves without counting as a change, as neither light nor the way anywhere depends on it */
+  readonly water: Water;
   /** How many times a tile has been set, to tell when it's different */
   changes = 0;
 
@@ -34,6 +37,7 @@ export class World implements Footing {
     this.height = height;
     this.tiles = tiles;
     this.built = built;
+    this.water = new Water(this);
     this.ground = ground ?? Uint8Array.from({ length: width }, (_, x) => this.landing(x, 0).y + 1);
   }
 
@@ -49,6 +53,7 @@ export class World implements Footing {
     this.tiles[y * this.width + x] = tile;
     this.built[y * this.width + x] = 0;
     this.changes++;
+    this.water.disturb(x, y);
   }
 
   build (x: number, y: number, tile: number): void {
@@ -107,13 +112,14 @@ const VEINS = [
   { tile: IRON, from: 0.45, to: 0.95, count: 55, size: 6 }
 ];
 
-/** Hills with trees on them, over earth, then stone, then granite, with caves and ores in it */
+/** Hills with trees on them, over earth, then stone, then granite, with caves, ores and pools in it */
 export function generate (random: Random, width = WIDTH, height = HEIGHT): World {
   const world = hollow(random, width, height);
   layer(world, random);
   veins(world, random);
   plant(world, random);
   bury(world, Math.floor(width / 2 + (random() - 0.5) * 2 * ASTRAY));
+  pools(world, random); // last, so a seed's tiles are what they were before there was water
   return world;
 }
 

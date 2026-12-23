@@ -21,6 +21,8 @@ Choose something along the bottom to build with, and tap a gap beside something 
 
 Start with wood from a tree. Make turns it into ladders, which you can climb, and a pickaxe, which stone needs. Better pickaxes dig harder things, faster. It's dark further down, and wood and coal make torches. New trees come up slowly on open earth under the sky.
 
+Some caves have water in them. It falls and spreads when you dig into it. Wading is slow, but you can't drown, and you can build in it to hold it back.
+
 Day turns to night and back every ten minutes of play. It's dark outside at night, so torches help up there too.
 
 Drag to look around, and pinch or scroll to zoom.
