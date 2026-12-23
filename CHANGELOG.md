@@ -3,3 +3,6 @@
 ## Unreleased
 
 - A world of hills and caves to dig and build in, a tile at a time, kept for when you come back
+- Stone, granite, ores and trees, and a bar along the bottom to choose what to build with
+- Ladders to climb and take down again, and pickaxes that dig harder things faster, made from what you dig
+- Darkness underground, and torches to light it

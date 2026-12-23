@@ -1,37 +1,45 @@
+import { Bar } from './bar.ts';
+import { bench } from './bench.ts';
 import { Camera } from './camera.ts';
 import { el } from './dom.ts';
 import { Game } from './game.ts';
 import { Touches, keyDirection } from './input.ts';
+import { ITEMS } from './items.ts';
 import { Loop } from './loop.ts';
 import { Renderer } from './renderer.ts';
 import { loadWorld, saveWorld } from './saves.ts';
 import { Shell, type Content } from './shell.ts';
 
-const HELP = `Tap earth to walk there and dig it. Tap a gap beside earth to fill it. With nothing to fill it with, you walk there. Tap a job again to cancel it. A red one can't be reached yet.
+const HELP = `Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap a job again to cancel it. A red one can't be reached yet.
 
-Tap yourself to build underfoot and rise.
+Choose something along the bottom to build with, and tap a gap beside something solid to fill it. Tap yourself to build underfoot and rise. Choose Hands to stop building. Tap a ladder or torch to take it down. To climb, tap where you want to go.
+
+Start with wood from a tree. Make turns it into ladders, which you can climb, and a pickaxe, which stone needs. Better pickaxes dig harder things, faster. It's dark further down, and wood and coal make torches.
 
 Drag to look around, and pinch or scroll to zoom.
 
-Keys: arrows or WASD to walk and dig, with Shift to dig a step instead of climbing it. Up builds underfoot. F finds you, + and - zoom.`;
+Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step or a ladder instead of climbing it. Up cuts a tree, or builds underfoot with what you chose. 1 is Hands, and 2 onward what you build with. E opens Make, F finds you, + and - zoom.`;
 
 const ZOOM = 1.25; // for each press of a key
+const NOTE = 4; // seconds that a message shows
 
 class GameElement extends Shell {
   private game = Game.create(Date.now());
   private camera = new Camera(this.game.world);
   private following = true; // until the view is dragged away
   private readonly renderer = new Renderer();
-  private readonly status = el('p', { className: 'status' });
+  private readonly bar = new Bar((item) => { this.game.holding = item; });
+  private readonly note = el('p', { className: 'note', role: 'status', hidden: true });
+  private noteLeft = 0; // seconds
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
-  private readonly loop = new Loop((dt) => { this.step(dt); }, () => { this.draw(); });
+  private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.draw(); });
 
   constructor () {
     super('Under Rubble');
     const { canvas } = this.renderer;
     canvas.role = 'img';
-    canvas.ariaLabel = 'A world of earth and caves, seen from the side';
+    canvas.ariaLabel = 'A world of earth, stone and caves, seen from the side';
     canvas.addEventListener('pointerdown', (event) => {
       if (event.button === 0) {
         const { x, y } = this.place(event);
@@ -44,7 +52,8 @@ class GameElement extends Shell {
       this.zoom(Math.exp(-event.deltaY * (event.deltaMode === 0 ? 0.002 : 0.05)), x, y);
     }, { passive: false });
     this.page.prepend(canvas);
-    this.page.querySelector('header')?.prepend(this.status, this.button('Find Me', () => { this.following = true; }));
+    this.page.append(this.note, this.bar.element);
+    this.page.querySelector('header')?.prepend(this.button('Make', () => { this.openBench(); }), this.button('Find Me', () => { this.following = true; }));
   }
 
   protected newGame (): void {
@@ -88,7 +97,9 @@ class GameElement extends Shell {
         const { x, y } = this.place(event);
         const place = this.camera.toWorld(x, y);
         this.sound.unlock();
-        this.game.tap(Math.floor(place.x), Math.floor(place.y));
+        const [column, row] = [Math.floor(place.x), Math.floor(place.y)];
+        this.game.tap(column, row);
+        this.explain(column, row, this.game.jobs.some((job) => job.kind === 'dig' && job.x === column && job.y === row));
       }
     }, { signal });
     window.addEventListener('pointercancel', () => { this.touches.cancel(); }, { signal });
@@ -101,9 +112,20 @@ class GameElement extends Shell {
     if (direction !== undefined) {
       event.preventDefault(); // no scrolling
       this.following = true;
-      this.game.nudge(...direction, event.shiftKey);
+      const [dx, dy] = direction;
+      const { game } = this;
+      game.nudge(dx, dy, event.shiftKey);
+      this.explain(game.x + dx, game.y + dy, game.jobs.length === 0);
+      const empty = game.holding === undefined || game.carried[game.holding] === 0;
+      if (dy < 0 && empty && game.jobs.length === 0 && game.world.stands(game.x, game.y) && !game.world.solid(game.x, game.y - 1)) {
+        this.say('Choose something you have to build up with');
+      }
+    } else if (event.code === 'KeyE') {
+      this.openBench();
     } else if (event.code === 'KeyF') {
       this.following = true;
+    } else if (/^Digit[1-9]$/.test(event.code)) {
+      this.bar.choose(Number(event.code.slice(-1)) - 1);
     } else if (event.code === 'KeyP') {
       this.pause();
     } else if (event.key === '+' || event.key === '=') {
@@ -125,8 +147,41 @@ class GameElement extends Shell {
     return this.helpContent();
   }
 
+  private openBench (): void {
+    if (this.state === 'playing') {
+      this.interrupt('Make', [bench(this.game, (recipe) => {
+        this.game.make(recipe);
+        this.sound.play('placed');
+        this.save();
+      })], 'Done');
+    }
+  }
+
+  /** Says what it would take to dig there, if it's too hard and that was asked for */
+  private explain (x: number, y: number, asked: boolean): void {
+    const pick = this.game.missing(x, y);
+    if (asked && pick !== undefined) {
+      this.say(`You need a better tool for that: ${ITEMS[pick].label.toLowerCase()}`);
+    }
+  }
+
+  private say (text: string): void {
+    this.note.textContent = text;
+    this.note.hidden = false;
+    this.noteLeft = NOTE;
+  }
+
+  private fade (elapsed: number): void {
+    if (this.noteLeft > 0) {
+      this.noteLeft -= elapsed;
+      this.note.hidden = this.noteLeft <= 0;
+    }
+  }
+
   private use (game: Game): void {
     this.game = game;
+    this.noteLeft = 0;
+    this.note.hidden = true;
     this.camera = new Camera(game.world);
     this.following = true;
   }
@@ -137,6 +192,9 @@ class GameElement extends Shell {
 
   private step (dt: number): void {
     const events = this.game.step(dt);
+    if (events.includes('lost')) {
+      this.say('There\'s no way there yet');
+    }
     if (events.length > 0) {
       events.forEach((event) => { this.sound.play(event); });
       this.save(); // every time, as there may be no warning before the page goes
@@ -150,10 +208,7 @@ class GameElement extends Shell {
       camera.center(x + 0.5, y + 0.5);
     }
     this.renderer.draw(game, camera);
-    const status = `Earth: ${game.earth}`;
-    if (this.status.textContent !== status) {
-      this.status.textContent = status;
-    }
+    this.bar.show(game);
   }
 
   private zoom (factor: number, x = this.camera.width / 2, y = this.camera.height / 2): void {

@@ -1,5 +1,5 @@
 import type { Random } from './random.ts';
-import { AIR, EARTH, TILES } from './tiles.ts';
+import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, STONE, TILES, TRUNK } from './tiles.ts';
 
 export const WIDTH = 256;
 export const HEIGHT = 96;
@@ -16,6 +16,8 @@ export class World {
   readonly tiles: Uint8Array;
   /** Where the ground started in each column, before any digging. Air above it is sky, and below it is a cave. */
   readonly ground: Uint8Array;
+  /** How many times a tile has been set, to tell when it's different */
+  changes = 0;
 
   constructor (width: number, height: number, tiles = new Uint8Array(width * height), ground?: Uint8Array) {
     this.width = width;
@@ -34,6 +36,7 @@ export class World {
 
   set (x: number, y: number, tile: number): void {
     this.tiles[y * this.width + x] = tile;
+    this.changes++;
   }
 
   solid (x: number, y: number): boolean {
@@ -44,9 +47,18 @@ export class World {
     return y >= this.ground[x];
   }
 
-  /** Where something dropped from here would land */
+  climbs (x: number, y: number): boolean {
+    return this.has(x, y) && TILES[this.get(x, y)].climbs === true;
+  }
+
+  /** Whether someone here stays up, with ground underfoot or a ladder to hold */
+  stands (x: number, y: number): boolean {
+    return this.solid(x, y + 1) || this.climbs(x, y) || this.climbs(x, y + 1);
+  }
+
+  /** Where someone dropped from here would stop */
   landing (x: number, y: number): Point {
-    while (!this.solid(x, y + 1)) {
+    while (!this.stands(x, y)) {
       y++;
     }
     return { x, y };
@@ -57,9 +69,27 @@ const SURFACE = 24; // how far down the ground is, on average
 const CRUST = 4; // earth left over the highest caves
 const CAVE = 0.44; // how much is open before smoothing
 const SMOOTHING = 5;
+const STONY = 0.2; // how far down it turns to stone, from the ground at 0 to the bottom at 1
+const FLOOR = 7; // rows of granite at the bottom, on average
+
+/** Ores, in veins between two depths, from the ground at 0 to the bottom at 1. The count is for a world of the usual size. */
+const VEINS = [
+  { tile: COAL, from: 0.08, to: 0.9, count: 70, size: 9 },
+  { tile: COPPER, from: 0.12, to: 0.7, count: 60, size: 7 },
+  { tile: IRON, from: 0.45, to: 0.95, count: 55, size: 6 }
+];
+
+/** Hills with trees on them, over earth, then stone, then granite, with caves and ores in it */
+export function generate (random: Random, width = WIDTH, height = HEIGHT): World {
+  const world = hollow(random, width, height);
+  layer(world, random);
+  veins(world, random);
+  plant(world, random);
+  return world;
+}
 
 /** Hills over earth with caves in it */
-export function generate (random: Random, width = WIDTH, height = HEIGHT): World {
+function hollow (random: Random, width: number, height: number): World {
   const world = new World(width, height);
   const waves = [[6, 90], [3, 37], [1.2, 13]].map(([size, length]) => ({ size, length, phase: random() * Math.PI * 2 }));
   for (let x = 0; x < width; x++) {
@@ -91,4 +121,70 @@ export function generate (random: Random, width = WIDTH, height = HEIGHT): World
     }
   }
   return world;
+}
+
+/** Smoothly changing numbers from 0 to 1, about this many tiles from high to low */
+function noise (random: Random, width: number, height: number, size: number): (x: number, y: number) => number {
+  const across = Math.ceil(width / size) + 1;
+  const points = Array.from({ length: across * (Math.ceil(height / size) + 1) }, () => random());
+  const ease = (part: number): number => part * part * (3 - 2 * part);
+  return (x, y) => {
+    const [column, row] = [Math.floor(x / size), Math.floor(y / size)];
+    const [right, down] = [ease(x / size - column), ease(y / size - row)];
+    const along = (corner: number): number => points[corner] * (1 - right) + points[corner + 1] * right;
+    const corner = row * across + column;
+    return along(corner) * (1 - down) + along(corner + across) * down;
+  };
+}
+
+/** Turns earth to stone further down, and to granite at the bottom */
+function layer (world: World, random: Random): void {
+  const { width, height, ground } = world;
+  const wobble = noise(random, width, height, 9);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (world.get(x, y) !== EARTH) {
+        continue;
+      }
+      const off = wobble(x, y) - 0.5;
+      const depth = (y - ground[x]) / (height - ground[x]);
+      if (y >= height - FLOOR + off * 6) {
+        world.set(x, y, GRANITE);
+      } else if (y > ground[x] + CRUST && depth + off * 0.5 > STONY) {
+        world.set(x, y, STONE);
+      }
+    }
+  }
+}
+
+/** Each vein wanders from where it starts, and doesn't fill caves */
+function veins (world: World, random: Random): void {
+  const { width, height, ground } = world;
+  for (const { tile, from, to, count, size } of VEINS) {
+    for (let i = Math.round(count * width * height / (WIDTH * HEIGHT)); i > 0; i--) {
+      let x = Math.floor(random() * width);
+      let y = Math.floor(ground[x] + (from + random() * (to - from)) * (height - ground[x]));
+      for (let j = 0; j < size; j++) {
+        if (world.has(x, y) && [EARTH, STONE].includes(world.get(x, y))) {
+          world.set(x, y, tile);
+        }
+        const way = random() < 0.5 ? -1 : 1;
+        if (random() < 0.5) {
+          x += way;
+        } else {
+          y += way;
+        }
+      }
+    }
+  }
+}
+
+function plant (world: World, random: Random): void {
+  const between = (least: number, most: number): number => least + Math.floor(random() * (most - least + 1));
+  for (let x = between(2, 6); x < world.width; x += between(3, 10)) {
+    const top = world.ground[x] - between(3, 6);
+    for (let y = world.ground[x] - 1; y >= Math.max(0, top); y--) {
+      world.set(x, y, TRUNK);
+    }
+  }
 }

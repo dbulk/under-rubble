@@ -2,21 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Game } from '../src/game.ts';
 import { seeded } from '../src/random.ts';
-import { AIR, EARTH } from '../src/tiles.ts';
+import { RECIPES } from '../src/recipes.ts';
+import { AIR, COAL, COPPER, GRANITE, IRON, LADDER, STONE, TORCH, TRUNK } from '../src/tiles.ts';
 import { World, generate } from '../src/world.ts';
 
-/** A world drawn in text: # is earth, @ is the digger */
+const KEY = [' ', '#', 's', 'c', 'u', 'i', 'g', '|', 'p', 'H']; // each tile, by its number
+
+/** A world drawn in text: # is earth, | is a trunk, H is a ladder, @ is the digger */
 function draw (...rows: string[]): Game {
   const text = rows.join('');
   const width = rows[0].length;
-  const world = new World(width, rows.length, Uint8Array.from(text, (tile) => tile === '#' ? EARTH : AIR));
+  const world = new World(width, rows.length, Uint8Array.from(text, (tile) => Math.max(AIR, KEY.indexOf(tile))));
   const start = text.indexOf('@');
   return new Game(world, { x: start % width, y: Math.floor(start / width) });
 }
 
 function look ({ world, x, y }: Game): string[] {
   return Array.from({ length: world.height }, (_, row) => Array.from({ length: world.width }, (_, column) =>
-    column === x && row === y ? '@' : world.get(column, row) === EARTH ? '#' : ' ').join(''));
+    column === x && row === y ? '@' : KEY[world.get(column, row)]).join(''));
 }
 
 function run (game: Game, seconds = 10): void {
@@ -35,6 +38,69 @@ test('a seed always gives the same world, with sky, earth and caves', () => {
   assert.ok(open > 0.1 && open < 0.6, `${open} of it is open`);
 });
 
+test('every world has all the ores and wood in it, with granite at the bottom', () => {
+  for (let seed = 0; seed < 20; seed++) {
+    const { tiles, width, height } = generate(seeded(seed));
+    const count = (kind: number): number => tiles.filter((tile) => tile === kind).length;
+    for (const kind of [STONE, COAL, COPPER, IRON, TRUNK]) {
+      assert.ok(count(kind) > 60, `${count(kind)} of ${kind} in world ${seed}`);
+    }
+    assert.ok(tiles.subarray(width * (height - 1)).every((tile) => tile === GRANITE || tile === AIR));
+  }
+});
+
+test('digging gives what was there, and stone takes longer than earth', () => {
+  const game = draw('@   ', '#suc');
+  game.carried.woodPick = 1;
+  game.tap(1, 1);
+  run(game, 0.4);
+  assert.equal(game.carried.stone, 0);
+  run(game);
+  game.tap(2, 1);
+  game.tap(3, 1);
+  run(game);
+  assert.deepEqual([game.carried.stone, game.carried.copper, game.carried.coal], [1, 1, 1]);
+});
+
+test('a tree comes down when it is cut, or when the ground under it is dug', () => {
+  const cut = draw('  | ', '  | ', '@ | ', '####');
+  cut.tap(2, 1);
+  cut.tap(2, 2);
+  run(cut);
+  assert.deepEqual(cut.jobs, []);
+  assert.equal(cut.carried.wood, 3);
+  const dug = draw('  | ', '@ | ', '####', '####');
+  dug.tap(2, 2);
+  run(dug);
+  assert.deepEqual([dug.carried.wood, dug.carried.earth], [2, 1]);
+  const keys = draw(' | ', '@| ', '###');
+  keys.nudge(1, 0);
+  run(keys);
+  keys.nudge(0, -1);
+  run(keys);
+  assert.equal(keys.carried.wood, 2);
+});
+
+test('a bridge can be ordered all at once', () => {
+  const game = draw('@    ', '#   #', '#   #');
+  game.carried.stone = 3;
+  game.holding = 'stone';
+  for (const x of [1, 2, 3]) {
+    game.tap(x, 1);
+  }
+  run(game);
+  assert.deepEqual(look(game).slice(1), ['#sss#', '#   #']);
+  assert.equal(game.carried.stone, 0);
+});
+
+test('bare hands walk to a gap instead of filling it', () => {
+  const game = draw('@  ', '###');
+  game.carried.earth = 5;
+  game.tap(2, 0);
+  run(game);
+  assert.deepEqual(look(game), ['  @', '###']);
+});
+
 test('what is dug is underground, and what is above the hills is sky', () => {
   const game = draw('@  ', '###', '###');
   game.tap(1, 1);
@@ -49,7 +115,7 @@ test('it walks to earth and digs it, and falls into the hole when it stood on it
   game.tap(4, 1);
   run(game);
   assert.deepEqual(look(game), ['   @ ', '#### ', '#####']);
-  assert.equal(game.earth, 1);
+  assert.equal(game.carried.earth, 1);
   game.tap(3, 1);
   run(game);
   assert.deepEqual(look(game), ['     ', '###@ ', '#####']);
@@ -64,7 +130,7 @@ test('jobs are done in order, and one that is out of reach waits for the others'
   run(game);
   assert.deepEqual(game.jobs, []);
   assert.equal(game.world.solid(2, 2), false);
-  assert.equal(game.earth, 2);
+  assert.equal(game.carried.earth, 2);
 });
 
 test('tapping a job again cancels it', () => {
@@ -83,15 +149,17 @@ test('a gap is filled with what was dug, and walked to with nothing to fill it',
   run(game);
   assert.deepEqual(look(game), ['  @  ', '#####']);
   game.tap(3, 1);
+  game.holding = 'earth';
   game.tap(1, 0);
   run(game);
   assert.deepEqual(look(game), [' #@  ', '### #']);
-  assert.equal(game.earth, 0);
+  assert.equal(game.carried.earth, 0);
 });
 
 test('it can build its way out of a shaft', () => {
   const game = draw('   ', '# #', '# #', '#@#');
-  game.earth = 2;
+  game.carried.earth = 2;
+  game.holding = 'earth';
   for (let i = 0; i < 2; i++) {
     game.tap(game.x, game.y);
     run(game, 1);
@@ -109,6 +177,7 @@ test('it can dig steps out of a shaft with nothing to build with', () => {
   game.nudge(1, 0);
   run(game);
   assert.deepEqual(look(game), ['    ', '# ##', '# @#']);
+  game.holding = 'earth';
   game.tap(1, 2);
   run(game);
   assert.equal(game.world.solid(1, 2), true);
@@ -144,9 +213,130 @@ test('a save has the whole game in it, and one that makes no sense is ignored', 
   const save = structuredClone(game.save());
   const restored = Game.restore(save);
   assert.deepEqual(restored?.save(), save);
-  assert.equal(restored?.earth, 1);
+  assert.equal(restored?.carried.earth, 1);
   assert.equal(restored?.jobs.length, 1);
   for (const bad of [undefined, null, {}, { ...save, version: 0 }, { ...save, width: 5 }, { ...save, x: -1 }, { ...save, ground: undefined }, { ...save, tiles: save.tiles.map(() => 99) }]) {
     assert.equal(Game.restore(bad), undefined);
   }
+});
+
+const recipe = (item: string): typeof RECIPES[number] => RECIPES.find(({ makes }) => makes === item) as typeof RECIPES[number];
+
+test('making something takes what it needs, and a pickaxe is only made once', () => {
+  const game = draw('@', '#');
+  game.make(recipe('woodPick'));
+  assert.equal(game.pick.power, 0);
+  game.carried.wood = 9;
+  game.make(recipe('ladder'));
+  game.make(recipe('woodPick'));
+  game.make(recipe('woodPick'));
+  assert.deepEqual([game.carried.wood, game.carried.ladder, game.carried.woodPick], [4, 3, 1]);
+  assert.equal(game.pick.power, 1);
+});
+
+test('what is too hard waits for a pickaxe, and is then dug', () => {
+  const game = draw('@  ', '#s#');
+  game.tap(1, 1);
+  run(game);
+  assert.equal(game.missing(1, 1), 'woodPick');
+  assert.equal(game.jobs[0].blocked, true);
+  game.carried.wood = 4;
+  game.make(recipe('woodPick'));
+  run(game);
+  assert.equal(game.missing(1, 1), undefined);
+  assert.equal(game.carried.stone, 1);
+  const keys = draw('@s', '##');
+  keys.nudge(1, 0);
+  assert.deepEqual(keys.jobs, []);
+});
+
+test('every pickaxe can be made with what the one before it digs', () => {
+  const game = draw(' @ ', '###');
+  for (const [item, power] of [['woodPick', 1], ['copperPick', 2], ['ironPick', 3]] as const) {
+    const { needs } = recipe(item);
+    for (const [need, count] of needs) {
+      const tile = { wood: TRUNK, copper: COPPER, iron: IRON }[need as 'wood' | 'copper' | 'iron'];
+      game.world.set(0, 1, tile);
+      assert.equal(game.missing(0, 1), undefined, `${need} for ${item}`);
+      game.carried[need] += count;
+    }
+    game.make(recipe(item));
+    assert.equal(game.pick.power, power);
+  }
+});
+
+test('a ladder is climbed out of a shaft, and back down without falling', () => {
+  const game = draw('    ', '#H##', '#H##', '#@##', '####');
+  game.world.set(1, 3, LADDER);
+  game.tap(3, 0);
+  run(game);
+  assert.deepEqual([game.x, game.y], [3, 0]);
+  game.tap(1, 0);
+  run(game);
+  for (const y of [1, 2]) {
+    game.nudge(0, 1);
+    run(game);
+    assert.deepEqual([game.x, game.y], [1, y]);
+  }
+  game.nudge(0, -1);
+  run(game);
+  assert.deepEqual([game.x, game.y], [1, 1]);
+});
+
+test('up with ladders in hand builds and climbs them', () => {
+  const game = draw('   ', '# #', '# #', '#@#', '###');
+  game.carried.ladder = 3;
+  game.holding = 'ladder';
+  for (let i = 0; i < 6; i++) {
+    game.nudge(0, -1);
+    run(game, 1);
+  }
+  assert.deepEqual(look(game), [' @ ', '#H#', '#H#', '#H#', '###']);
+});
+
+test('a ladder is taken down by a tap, whatever is held, or by a key with shift', () => {
+  for (const holding of [undefined, 'ladder', 'earth'] as const) {
+    const game = draw('@  H', '####');
+    game.carried.earth = 1;
+    game.holding = holding;
+    game.tap(3, 0);
+    run(game);
+    assert.equal(game.carried.ladder, 1);
+    assert.equal(game.world.get(3, 0), AIR);
+  }
+  const keys = draw('@H', '##');
+  keys.nudge(1, 0, true);
+  run(keys);
+  assert.deepEqual([keys.x, keys.carried.ladder], [0, 1]);
+});
+
+test('up builds only with what is held', () => {
+  const game = draw('   ', ' @ ', '###');
+  game.carried.stone = 2;
+  game.nudge(0, -1);
+  assert.deepEqual(game.jobs, []);
+  game.holding = 'stone';
+  game.nudge(0, -1);
+  run(game);
+  assert.deepEqual([game.y, game.carried.stone], [0, 1]);
+});
+
+test('it says so when there is no way to walk somewhere', () => {
+  const game = draw('@# ', ' # ', '###');
+  game.tap(2, 1);
+  const events = Array.from({ length: 60 }, () => game.step(1 / 60)).flat();
+  assert.deepEqual(events, ['lost']);
+  assert.deepEqual(game.jobs, []);
+});
+
+test('up places a torch in hand where it stands', () => {
+  const game = draw('   ', ' @ ', '###');
+  game.carried.torch = 2;
+  game.nudge(0, -1);
+  assert.deepEqual(game.jobs, []);
+  game.holding = 'torch';
+  game.nudge(0, -1);
+  run(game);
+  assert.equal(game.world.get(1, 1), TORCH);
+  assert.deepEqual([game.x, game.y, game.carried.torch], [1, 1, 1]);
 });
