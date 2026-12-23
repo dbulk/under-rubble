@@ -12,7 +12,7 @@ import { Shell, type Content } from './shell.ts';
 
 const HELP = `A relic is buried in the granite at the bottom, not far from under where you start. Bring it up to the surface.
 
-Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap a job again to cancel it. A red one can't be reached yet.
+Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap something deeper and the way to it is marked, and dug through whatever your pickaxe can manage, but never through what you built. Tap a job again, or anywhere marked on the way to it, to cancel it. A red one can't be reached yet.
 
 Choose something along the bottom to build with, and tap a gap beside something solid to fill it. Tap yourself to build underfoot and rise. Choose Hands to stop building. Tap a ladder or torch to take it down. To climb, tap where you want to go.
 

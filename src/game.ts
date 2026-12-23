@@ -1,13 +1,12 @@
 import { ITEMS, ITEM_NAMES, nothing, type Carried, type ItemName } from './items.ts';
-import { Paths, moves } from './paths.ts';
+import { FALL, Paths, WALK, moves } from './paths.ts';
 import { seeded } from './random.ts';
 import type { Recipe } from './recipes.ts';
-import { AIR, TILES } from './tiles.ts';
+import { AIR, RELIC, TILES } from './tiles.ts';
+import { tunnels, type Dig } from './tunnel.ts';
 import { World, bury, generate, type Point } from './world.ts';
 
-const WALK = 0.13; // seconds a tile
-const FALL = 0.05;
-const PLACE = 0.15;
+const PLACE = 0.15; // seconds
 const HANDS = { power: 0, speed: 1 };
 const VERSION = 3; // of the save
 
@@ -22,13 +21,17 @@ interface Order extends Point {
 }
 
 export interface Job extends Order {
-  /** Whether there was no way to do it when last tried. It waits for the world to change. */
+  /** Whether there was no way to walk to it when last tried. Without a route either, it waits for the world to change. */
   blocked: boolean
+  /** For a dig that can't be walked to: what's left to dig on the way, in order, and then the job itself */
+  route?: readonly Dig[]
 }
 
 interface Action {
   /** The job being worked on, or undefined for a move */
   readonly job?: Job
+  /** The tile being worked on, which may be on the way to the job */
+  readonly at?: Point
   readonly seconds: number
   elapsed: number
 }
@@ -39,6 +42,8 @@ export interface Save {
   readonly height: number
   readonly tiles: Uint8Array
   readonly ground: Uint8Array
+  /** Not in the oldest saves */
+  readonly built?: Uint8Array
   readonly x: number
   readonly y: number
   readonly carried: Readonly<Partial<Carried>>
@@ -62,6 +67,7 @@ export class Game {
   private from: Point; // the tile being moved out of
   private action: Action | undefined;
   private stuck = false; // no job can be done until something changes
+  private planned = -1; // the world's changes when routes were last worked out, or -1 to do it again
 
   constructor (world: World, start: Point) {
     this.world = world;
@@ -79,10 +85,14 @@ export class Game {
   static restore (data: unknown): Game | undefined {
     const save = data as Save | null | undefined;
     if (save?.version !== VERSION || !(save.tiles instanceof Uint8Array) || save.tiles.length !== save.width * save.height ||
-      save.tiles.some((tile) => tile >= TILES.length) || !(save.ground instanceof Uint8Array) || save.ground.length !== save.width) {
+      save.tiles.some((tile) => tile >= TILES.length) || !(save.ground instanceof Uint8Array) || save.ground.length !== save.width ||
+      save.built !== undefined && (!(save.built instanceof Uint8Array) || save.built.length !== save.tiles.length)) {
       return undefined;
     }
-    const world = new World(save.width, save.height, save.tiles.slice(), save.ground.slice());
+    const world = new World(save.width, save.height, save.tiles.slice(), save.ground.slice(), save.built?.slice());
+    if (save.built === undefined) {
+      world.guessBuilt();
+    }
     if (world.solid(save.x, save.y)) {
       return undefined;
     }
@@ -100,13 +110,14 @@ export class Game {
 
   /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
   save (): Save {
-    const { world: { width, height, tiles, ground }, x, y, carried, holding, won } = this;
+    const { world: { width, height, tiles, ground, built }, x, y, carried, holding, won } = this;
     return {
       version: VERSION,
       width,
       height,
       tiles: tiles.slice(),
       ground: ground.slice(),
+      built: built.slice(),
       x,
       y,
       carried: { ...carried },
@@ -123,10 +134,10 @@ export class Game {
     return { x: from.x + (x - from.x) * part, y: from.y + (y - from.y) * part };
   }
 
-  /** The job being worked on, and how much of it is done, from 0 to 1 */
-  get work (): { job: Job, done: number } | undefined {
+  /** The job being worked on, the tile being dug or built for it, and how much of that is done, from 0 to 1 */
+  get work (): { job: Job, at: Point, done: number } | undefined {
     const { action } = this;
-    return action?.job && { job: action.job, done: action.elapsed / action.seconds };
+    return action?.job && { job: action.job, at: action.at ?? action.job, done: action.elapsed / action.seconds };
   }
 
   /** What the best pickaxe carried can do */
@@ -158,11 +169,12 @@ export class Game {
       recipe.needs.forEach(([item, count]) => { this.carried[item] -= count; });
       this.carried[recipe.makes] += recipe.count;
       this.stuck = false; // it may be what a job was waiting for
+      this.planned = -1;
     }
   }
 
   /**
-   * Digs what's there, or fills a gap with what's held, or walks there. A tile with a job loses it instead.
+   * Digs what's there, or fills a gap with what's held, or walks there. A tile with a job, or on the route to one, loses it instead.
    * Ladders and torches are dug like anything else.
    */
   tap (x: number, y: number): void {
@@ -170,7 +182,8 @@ export class Game {
       return;
     }
     const { holding } = this;
-    const job = this.jobs.find((job) => job.x === x && job.y === y);
+    const job = this.jobs.find((job) => job.x === x && job.y === y) ??
+      this.jobs.find(({ route }) => route?.some((dig) => dig.x === x && dig.y === y));
     if (job !== undefined) {
       this.remove(job);
     } else if (this.world.get(x, y) !== AIR) {
@@ -188,7 +201,7 @@ export class Game {
    * Up with nothing overhead cuts the tree there, or builds underfoot with what's held. With dig, ladders and torches are dug too. Ignored while there are jobs to do.
    */
   nudge (dx: number, dy: number, dig = false): void {
-    if (this.jobs.some(({ blocked }) => !blocked)) {
+    if (this.jobs.some(({ blocked, route }) => !blocked || route !== undefined)) {
       return;
     }
     const { world, x, y, holding } = this;
@@ -224,7 +237,7 @@ export class Game {
     }
     this.action = undefined;
     this.from = { x: this.x, y: this.y };
-    const events = action.job === undefined ? [] : [this.finish(action.job)];
+    const events = action.job === undefined ? [] : [this.finish(action.job, action.at ?? action.job)];
     if (!this.won && this.carried.relic > 0 && !this.world.underground(this.x, this.y)) {
       this.won = true;
       events.push('won');
@@ -242,16 +255,21 @@ export class Game {
     const others = this.jobs.filter((job) => job.x !== x || job.y !== y);
     this.jobs = [...others, { kind, x, y, item, blocked: false }];
     this.stuck = false;
+    this.planned = -1;
   }
 
   private remove (job: Job): void {
     this.jobs = this.jobs.filter((other) => other !== job);
+    this.planned = -1; // it may have led somewhere else
     if (this.action?.job === job) {
       this.action = undefined;
     }
   }
 
-  /** Falls, or starts on the first job that can be done, or takes a step towards it. Returns false if it gave up on a walk. */
+  /**
+   * Falls, or starts on the first job that can be done, or takes a step towards it. Returns false if it gave up on a walk.
+   * Jobs that take digging to get to wait for those that don't.
+   */
   private begin (): boolean {
     const { world, x, y } = this;
     if (!world.stands(x, y)) {
@@ -262,31 +280,67 @@ export class Game {
       return true;
     }
     const paths = new Paths(world, { x, y });
-    for (const job of [...this.jobs]) {
-      const place = this.nearest(job, paths);
+    let ready: Job | undefined;
+    let place: Point | undefined;
+    for (const job of this.jobs) {
+      if (job.route !== undefined) {
+        continue; // it keeps digging, even if that opens a long way around
+      }
+      place = this.nearest(job, paths);
       job.blocked = place === undefined;
-      if (place === undefined) {
-        if (job.kind === 'walk') {
-          this.remove(job);
-          return false;
-        }
-        continue;
+      if (place !== undefined) {
+        ready = job;
+        break;
       }
-      const next = paths.first(place.x, place.y);
-      if (job.kind === 'walk' && (next === undefined || next.x === place.x && next.y === place.y)) {
-        this.remove(job); // as good as there, so the next key counts
-      }
-      if (next !== undefined) {
-        this.move(next, WALK);
-        return true;
-      }
-      if (job.kind !== 'walk') {
-        this.action = { job, seconds: job.kind === 'dig' ? TILES[world.get(job.x, job.y)].seconds / this.pick.speed : PLACE, elapsed: 0 };
-        return true;
+      if (job.kind === 'walk') {
+        this.remove(job);
+        return false;
       }
     }
-    this.stuck = true;
+    this.plan();
+    const job = ready ?? this.jobs.find(({ route }) => route !== undefined);
+    const dig = job?.route?.[0];
+    place ??= dig?.from;
+    if (job === undefined || place === undefined || paths.distance(place.x, place.y) === Infinity) {
+      this.stuck = true;
+      return true;
+    }
+    const next = paths.first(place.x, place.y);
+    if (job.kind === 'walk' && (next === undefined || next.x === place.x && next.y === place.y)) {
+      this.remove(job); // as good as there, so the next key counts
+    }
+    if (next !== undefined) {
+      this.move(next, WALK);
+    } else if (job.kind !== 'walk') {
+      const at = dig ?? job;
+      this.action = { job, at, seconds: job.kind === 'dig' ? this.digTime(at.x, at.y) : PLACE, elapsed: 0 };
+    }
     return true;
+  }
+
+  /** Works out how to dig to what can't be walked to, if anything has changed since it last did */
+  private plan (): void {
+    const { world, x, y } = this;
+    if (this.planned === world.changes) {
+      return;
+    }
+    this.planned = world.changes;
+    const jobs = this.jobs.filter((job) => job.kind === 'dig' && job.blocked && this.missing(job.x, job.y) === undefined);
+    if (jobs.length > 0) {
+      const routes = tunnels(world, { x, y }, jobs, this.wayTimes());
+      jobs.forEach((job, i) => { job.route = routes[i]; });
+    }
+  }
+
+  /** How long each tile takes to dig on the way to somewhere else. What was built, and the relic, are only dug when asked for. */
+  private wayTimes (): (x: number, y: number) => number {
+    const { world, pick: { power, speed } } = this;
+    const times = TILES.map(({ hardness, seconds }, tile) => hardness > power || tile === RELIC ? Infinity : seconds / speed);
+    return (x, y) => world.has(x, y) && world.built[y * world.width + x] === 0 ? times[world.get(x, y)] : Infinity;
+  }
+
+  private digTime (x: number, y: number): number {
+    return TILES[this.world.get(x, y)].seconds / this.pick.speed;
   }
 
   private move (to: Point, seconds: number): void {
@@ -296,10 +350,14 @@ export class Game {
     this.action = { seconds, elapsed: 0 };
   }
 
-  private finish (job: Job): GameEvent {
+  private finish (job: Job, { x, y }: Point): GameEvent {
     const { world } = this;
-    const { kind, x, y, item } = job;
-    this.remove(job);
+    const { kind, item } = job;
+    const onTheWay = x !== job.x || y !== job.y;
+    const followed = onTheWay && this.planned === world.changes;
+    if (!onTheWay) {
+      this.remove(job);
+    }
     this.stuck = false;
     if (kind === 'dig' || item === undefined) {
       const relics = this.carried.relic;
@@ -307,9 +365,12 @@ export class Game {
       for (let above = y - 1; world.has(x, above) && TILES[world.get(x, above)].falls === true; above--) {
         this.take(x, above);
       }
+      if (followed) {
+        this.planned = world.changes; // as the route expected
+      }
       return this.carried.relic > relics ? 'found' : 'dug';
     }
-    world.set(x, y, ITEMS[item].places ?? AIR);
+    world.build(x, y, ITEMS[item].places ?? AIR);
     this.carried[item]--;
     if (x === this.x && y === this.y && world.solid(x, y)) { // built underfoot
       this.y--;
@@ -326,6 +387,9 @@ export class Game {
       this.carried[drops]++;
     }
     this.jobs = this.jobs.filter((job) => job.kind !== 'dig' || job.x !== x || job.y !== y); // it may have come down with a tree
+    for (const job of this.jobs) {
+      job.route = job.route?.filter((dig) => dig.x !== x || dig.y !== y);
+    }
   }
 
   /** The closest place to do a job from */

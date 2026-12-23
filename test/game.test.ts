@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Game } from '../src/game.ts';
 import { seeded } from '../src/random.ts';
 import { RECIPES } from '../src/recipes.ts';
-import { AIR, COAL, COPPER, GRANITE, IRON, LADDER, RELIC, STONE, TORCH, TRUNK } from '../src/tiles.ts';
+import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, RELIC, STONE, TILES, TORCH, TRUNK } from '../src/tiles.ts';
 import { World, generate } from '../src/world.ts';
 
 const KEY = [' ', '#', 's', 'c', 'u', 'i', 'g', '|', 'p', 'H', 't', 'R']; // each tile, by its number
@@ -376,4 +376,148 @@ test('a world saved before there was a relic gets one', () => {
   const tiles = save.tiles.map((tile) => tile === RELIC ? GRANITE : tile);
   const restored = Game.restore({ ...save, tiles, carried });
   assert.equal(restored?.world.tiles.filter((tile) => tile === RELIC).length, 1);
+});
+
+test('one tap from the surface reaches ore 15 tiles down, digging what was shown', () => {
+  for (let seed = 0; seed < 10; seed++) {
+    const game = Game.create(seed);
+    const { world } = game;
+    game.carried.woodPick = 1;
+    const y = game.y + 16;
+    world.set(game.x + 3, y, COPPER);
+    game.tap(game.x + 3, y);
+    run(game, 1 / 60);
+    const [{ route = [] }] = game.jobs;
+    assert.ok(route.length > 1);
+    const before = world.tiles.slice();
+    run(game, 60);
+    assert.deepEqual(game.jobs, [], `world ${seed}`);
+    assert.equal(game.carried.copper >= 1, true);
+    const dug = [...before.keys()].filter((place) => TILES[before[place]].solid && world.tiles[place] === AIR);
+    assert.deepEqual(dug, route.map((dig) => dig.y * world.width + dig.x).sort((a, b) => a - b), `world ${seed}`);
+  }
+});
+
+test('the way dug is the quickest, by how long each tile takes', () => {
+  const game = draw('@    ', '#s###', '#ss##', '#su##', '#####'); // around the stone, through earth
+  game.carried.woodPick = 1;
+  game.tap(2, 3);
+  run(game, 20);
+  assert.deepEqual([game.carried.copper, game.carried.stone], [1, 0]);
+  const short = draw('@  ', 'ss#', 'c##', '###'); // and through one stone, as around it is slower
+  short.carried.woodPick = 1;
+  short.tap(0, 2);
+  run(short, 20);
+  assert.deepEqual([short.carried.stone, short.carried.earth], [1, 0]);
+});
+
+test('the way never goes through what is built or too hard, and with no other way the job waits', () => {
+  for (const [item, tile] of [['earth', EARTH], ['stone', STONE], ['wood', PLANKS]] as const) {
+    const game = draw('@  ', '   ', '###', '###', '###');
+    game.carried.woodPick = 1;
+    for (const x of [0, 1, 2]) {
+      game.world.build(x, 2, tile);
+    }
+    game.tap(1, 4);
+    run(game);
+    assert.equal(game.jobs[0].blocked, true);
+    assert.equal(game.jobs[0].route, undefined);
+    assert.equal(game.carried[item], 0);
+    game.tap(2, 2); // asked for, it is dug, and that makes a way
+    run(game);
+    assert.deepEqual(game.jobs, []);
+    assert.equal(game.world.get(0, 2), tile);
+  }
+  const hard = draw('@  ', 'sss', '###', '###');
+  hard.tap(1, 3);
+  run(hard);
+  assert.deepEqual([hard.jobs[0].blocked, hard.jobs[0].route], [true, undefined]);
+  hard.carried.wood = 4;
+  hard.make(recipe('woodPick'));
+  run(hard);
+  assert.deepEqual(hard.jobs, []);
+});
+
+test('the way never goes through the relic', () => {
+  const game = draw('@', 'R', '#', '#');
+  game.carried.ironPick = 1;
+  game.tap(0, 3);
+  run(game);
+  assert.equal(game.carried.relic, 0);
+  assert.equal(game.jobs[0].blocked, true);
+});
+
+test('a tap on the job, or on the way to it, cancels all of it', () => {
+  for (const y of [2, 5]) {
+    const game = draw('@', '#', '#', '#', '#', '#', '#');
+    game.tap(0, 5);
+    run(game, 0.1);
+    assert.equal(game.jobs[0].route?.length, 5);
+    game.tap(0, y);
+    assert.deepEqual([game.jobs, game.work], [[], undefined]);
+    run(game);
+    assert.equal(game.carried.earth, 0);
+  }
+});
+
+test('a way that is built over on the way is worked out again', () => {
+  const game = draw('@  ', '###', '###', '###', '###', '###');
+  game.tap(0, 5);
+  run(game, 0.4);
+  const built = game.jobs[0].route?.[1] ?? { x: 0, y: 0 };
+  game.world.build(built.x, built.y, STONE);
+  run(game);
+  assert.deepEqual(game.jobs, []);
+  assert.equal(game.world.get(built.x, built.y), STONE);
+});
+
+test('it does not count on ground that it dug away', () => {
+  // Straight overhead with rock all around, any stairs would have to double back over themselves
+  const game = draw('#####', '#####', '#####', '#####', '#####', '##@##', '#####');
+  game.tap(2, 1);
+  run(game, 30);
+  assert.deepEqual([game.jobs.length, game.jobs[0].route, game.carried.earth], [1, undefined, 0]);
+});
+
+test('a tunnel goes on after a reload, and the same taps give the same game', () => {
+  const play = (reload: boolean): Game => {
+    let game = Game.create(4);
+    game.carried.woodPick = 1;
+    game.world.set(game.x, game.y + 14, COAL);
+    game.tap(game.x, game.y + 14);
+    run(game, 1);
+    assert.equal(game.jobs.length, 1);
+    if (reload) {
+      game = Game.restore(structuredClone(game.save())) as Game;
+    }
+    run(game, 60);
+    assert.deepEqual(game.jobs, []);
+    return game;
+  };
+  assert.deepEqual(play(false).save(), play(false).save());
+  assert.ok(play(true).carried.coal >= 1);
+});
+
+test('what is built is remembered and saved, until it is taken away', () => {
+  const game = draw('@  ', '###');
+  game.carried.earth = 1;
+  game.holding = 'earth';
+  game.tap(1, 0);
+  run(game);
+  assert.equal(game.world.built[1], 1);
+  const restored = Game.restore(structuredClone(game.save())) as Game;
+  assert.deepEqual(restored.world.built, game.world.built);
+  restored.tap(1, 0);
+  run(restored);
+  assert.equal(restored.world.built[1], 0);
+  assert.equal(Game.restore({ ...game.save(), built: new Uint8Array(2) }), undefined);
+});
+
+test('a save from before that loads, with what must have been built marked', () => {
+  const game = draw('@  |  ', '######', '# pHt#', '######');
+  const { built, ...save } = game.save();
+  assert.equal(built?.length, 24);
+  save.tiles[1] = EARTH; // above the ground
+  const restored = Game.restore(save) as Game;
+  assert.deepEqual([...restored.world.built.keys()].filter((place) => restored.world.built[place] === 1), [1, 14, 15, 16]);
 });

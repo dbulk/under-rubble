@@ -1,4 +1,7 @@
-import type { Point, World } from './world.ts';
+import type { Footing, Point, World } from './world.ts';
+
+export const WALK = 0.13; // seconds a tile
+export const FALL = 0.05;
 
 const UNSEEN = -1;
 
@@ -48,7 +51,7 @@ export class Paths {
 }
 
 /** One move: along, up a step, or up or down a ladder. With nothing to stand on, the only way is down. */
-export function moves (world: World, x: number, y: number): Point[] {
+export function moves (world: Footing, x: number, y: number): Point[] {
   const below = { x, y: y + 1 };
   if (!world.stands(x, y)) {
     return [below];
