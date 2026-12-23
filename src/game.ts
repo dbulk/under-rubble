@@ -1,8 +1,9 @@
 import { ITEMS, ITEM_NAMES, nothing, type Carried, type ItemName } from './items.ts';
 import { FALL, Paths, WALK, moves } from './paths.ts';
-import { seeded } from './random.ts';
+import { seeded, type Seeded } from './random.ts';
 import type { Recipe } from './recipes.ts';
 import { AIR, RELIC, TILES } from './tiles.ts';
+import { sprout } from './trees.ts';
 import { tunnels, type Dig } from './tunnel.ts';
 import { World, bury, generate, type Point } from './world.ts';
 
@@ -10,6 +11,7 @@ const PLACE = 0.15; // seconds
 const HANDS = { power: 0, speed: 1 };
 const VERSION = 3; // of the save
 const REACH = 40; // how close the relic can be sensed from, in tiles, which is well short of the surface
+const SPROUT = 20; // seconds between tries at growing a tree
 
 /** Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface */
 export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won';
@@ -50,6 +52,10 @@ export interface Save {
   readonly carried: Readonly<Partial<Carried>>
   readonly holding?: ItemName
   readonly won?: boolean
+  /** Seconds of play. This and the next aren't in older saves. */
+  readonly clock?: number
+  /** Where the random numbers have got to */
+  readonly random?: number
   readonly jobs: readonly Order[]
 }
 
@@ -64,6 +70,8 @@ export class Game {
   holding: ItemName | undefined;
   /** Whether the relic has been brought up. The game goes on after. */
   won = false;
+  /** Seconds of play so far */
+  clock = 0;
   jobs: Job[] = [];
   private from: Point; // the tile being moved out of
   private action: Action | undefined;
@@ -71,16 +79,20 @@ export class Game {
   private relic: number | undefined; // where it is in the tiles, or -1 for nowhere, once looked for
   private planned = -1; // the world's changes when routes were last worked out, or -1 to do it again
 
-  constructor (world: World, start: Point) {
+  private readonly random: Seeded;
+
+  constructor (world: World, start: Point, random = seeded(0)) {
     this.world = world;
+    this.random = random;
     this.x = start.x;
     this.y = start.y;
     this.from = start;
   }
 
   static create (seed: number): Game {
-    const world = generate(seeded(seed));
-    return new Game(world, world.landing(Math.floor(world.width / 2), 0));
+    const random = seeded(seed);
+    const world = generate(random);
+    return new Game(world, world.landing(Math.floor(world.width / 2), 0), random);
   }
 
   /** The game in a save, or undefined if it can't be read */
@@ -88,7 +100,9 @@ export class Game {
     const save = data as Save | null | undefined;
     if (save?.version !== VERSION || !(save.tiles instanceof Uint8Array) || save.tiles.length !== save.width * save.height ||
       save.tiles.some((tile) => tile >= TILES.length) || !(save.ground instanceof Uint8Array) || save.ground.length !== save.width ||
-      save.built !== undefined && (!(save.built instanceof Uint8Array) || save.built.length !== save.tiles.length)) {
+      save.built !== undefined && (!(save.built instanceof Uint8Array) || save.built.length !== save.tiles.length) ||
+      save.clock !== undefined && !(Number.isFinite(save.clock) && save.clock >= 0) ||
+      save.random !== undefined && save.random !== (save.random | 0)) {
       return undefined;
     }
     const world = new World(save.width, save.height, save.tiles.slice(), save.ground.slice(), save.built?.slice());
@@ -98,7 +112,10 @@ export class Game {
     if (world.solid(save.x, save.y)) {
       return undefined;
     }
-    const game = new Game(world, { x: save.x, y: save.y });
+    // An older save gets a state made from its tiles, so it's the same each time it's loaded
+    const state = save.random ?? save.tiles.reduce((hash, tile) => Math.imul(hash ^ tile, 16777619), save.x);
+    const game = new Game(world, { x: save.x, y: save.y }, seeded(state));
+    game.clock = save.clock ?? 0;
     Object.assign(game.carried, save.carried);
     game.holding = save.holding;
     game.won = save.won === true;
@@ -112,7 +129,7 @@ export class Game {
 
   /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
   save (): Save {
-    const { world: { width, height, tiles, ground, built }, x, y, carried, holding, won } = this;
+    const { world: { width, height, tiles, ground, built }, x, y, carried, holding, won, clock, random } = this;
     return {
       version: VERSION,
       width,
@@ -125,6 +142,8 @@ export class Game {
       carried: { ...carried },
       holding,
       won,
+      clock,
+      random: random.state | 0,
       jobs: this.jobs.map(({ kind, item, x, y }) => ({ kind, item, x, y }))
     };
   }
@@ -240,6 +259,7 @@ export class Game {
   }
 
   step (dt: number): GameEvent[] {
+    this.pass(dt);
     if (this.action === undefined && !this.begin()) {
       return ['lost'];
     }
@@ -259,6 +279,16 @@ export class Game {
       events.push('won');
     }
     return events;
+  }
+
+  /** Moves the clock on, and tries for a tree each time one is due */
+  private pass (dt: number): void {
+    const before = Math.floor(this.clock / SPROUT);
+    this.clock += dt;
+    for (let due = Math.floor(this.clock / SPROUT) - before; due > 0; due--) {
+      const used = [this, this.from, ...this.jobs.flatMap((job) => [job, ...job.route ?? []])];
+      sprout(this.world, this.random, used.map(({ x }) => x));
+    }
   }
 
   /** How much of something will be carried once every job is done */
