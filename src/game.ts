@@ -6,7 +6,7 @@ import { World, generate, type Point } from './world.ts';
 const WALK = 0.13; // seconds a tile
 const FALL = 0.05;
 const PLACE = 0.15;
-const VERSION = 1; // of the save
+const VERSION = 2; // of the save
 
 export type GameEvent = 'dug' | 'placed';
 type Kind = 'dig' | 'place' | 'walk';
@@ -29,6 +29,7 @@ export interface Save {
   readonly width: number
   readonly height: number
   readonly tiles: Uint8Array
+  readonly ground: Uint8Array
   readonly x: number
   readonly y: number
   readonly earth: number
@@ -64,10 +65,10 @@ export class Game {
   static restore (data: unknown): Game | undefined {
     const save = data as Save | null | undefined;
     if (save?.version !== VERSION || !(save.tiles instanceof Uint8Array) || save.tiles.length !== save.width * save.height ||
-      save.tiles.some((tile) => tile >= TILES.length)) {
+      save.tiles.some((tile) => tile >= TILES.length) || !(save.ground instanceof Uint8Array) || save.ground.length !== save.width) {
       return undefined;
     }
-    const world = new World(save.width, save.height, save.tiles.slice());
+    const world = new World(save.width, save.height, save.tiles.slice(), save.ground.slice());
     if (world.solid(save.x, save.y)) {
       return undefined;
     }
@@ -79,8 +80,8 @@ export class Game {
 
   /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
   save (): Save {
-    const { world: { width, height, tiles }, x, y, earth } = this;
-    return { version: VERSION, width, height, tiles: tiles.slice(), x, y, earth, jobs: this.jobs.map(({ kind, x, y }) => ({ kind, x, y })) };
+    const { world: { width, height, tiles, ground }, x, y, earth } = this;
+    return { version: VERSION, width, height, tiles: tiles.slice(), ground: ground.slice(), x, y, earth, jobs: this.jobs.map(({ kind, x, y }) => ({ kind, x, y })) };
   }
 
   /** Where to draw the digger, between tiles while moving */

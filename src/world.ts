@@ -14,11 +14,14 @@ export class World {
   readonly width: number;
   readonly height: number;
   readonly tiles: Uint8Array;
+  /** Where the ground started in each column, before any digging. Air above it is sky, and below it is a cave. */
+  readonly ground: Uint8Array;
 
-  constructor (width: number, height: number, tiles = new Uint8Array(width * height)) {
+  constructor (width: number, height: number, tiles = new Uint8Array(width * height), ground?: Uint8Array) {
     this.width = width;
     this.height = height;
     this.tiles = tiles;
+    this.ground = ground ?? Uint8Array.from({ length: width }, (_, x) => this.landing(x, 0).y + 1);
   }
 
   has (x: number, y: number): boolean {
@@ -35,6 +38,10 @@ export class World {
 
   solid (x: number, y: number): boolean {
     return !this.has(x, y) || TILES[this.get(x, y)].solid;
+  }
+
+  underground (x: number, y: number): boolean {
+    return y >= this.ground[x];
   }
 
   /** Where something dropped from here would land */
@@ -58,6 +65,7 @@ export function generate (random: Random, width = WIDTH, height = HEIGHT): World
   for (let x = 0; x < width; x++) {
     const hill = waves.reduce((sum, { size, length, phase }) => sum + size * Math.sin(x / length * Math.PI * 2 + phase), 0);
     const surface = Math.round(SURFACE + hill);
+    world.ground[x] = surface;
     for (let y = surface; y < height; y++) {
       world.set(x, y, y > surface + CRUST && random() < CAVE ? AIR : EARTH);
     }

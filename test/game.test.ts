@@ -35,6 +35,15 @@ test('a seed always gives the same world, with sky, earth and caves', () => {
   assert.ok(open > 0.1 && open < 0.6, `${open} of it is open`);
 });
 
+test('what is dug is underground, and what is above the hills is sky', () => {
+  const game = draw('@  ', '###', '###');
+  game.tap(1, 1);
+  run(game);
+  assert.equal(game.world.get(1, 1), AIR);
+  assert.equal(game.world.underground(1, 1), true);
+  assert.equal(game.world.underground(1, 0), false);
+});
+
 test('it walks to earth and digs it, and falls into the hole when it stood on it', () => {
   const game = draw('@    ', '#####', '#####');
   game.tap(4, 1);
@@ -137,7 +146,7 @@ test('a save has the whole game in it, and one that makes no sense is ignored', 
   assert.deepEqual(restored?.save(), save);
   assert.equal(restored?.earth, 1);
   assert.equal(restored?.jobs.length, 1);
-  for (const bad of [undefined, null, {}, { ...save, version: 0 }, { ...save, width: 5 }, { ...save, x: -1 }, { ...save, tiles: save.tiles.map(() => 99) }]) {
+  for (const bad of [undefined, null, {}, { ...save, version: 0 }, { ...save, width: 5 }, { ...save, x: -1 }, { ...save, ground: undefined }, { ...save, tiles: save.tiles.map(() => 99) }]) {
     assert.equal(Game.restore(bad), undefined);
   }
 });

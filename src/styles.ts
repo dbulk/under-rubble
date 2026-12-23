@@ -164,5 +164,6 @@ dialog h2 { font-size: 30px; }
 header { position: relative; flex-wrap: wrap; padding: 8px; pointer-events: none; }
 header button { pointer-events: auto; }
 .page h1 { display: none; }
-.status { flex: 1; margin: 0; color: #1b1b1b; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* On a panel of its own, as there may be sky, earth or nothing behind it */
+.status { margin: 0 auto 0 0; padding: 8px 12px; border-radius: 6px; background: var(--bg); font-weight: 600; font-variant-numeric: tabular-nums; }
 `;
