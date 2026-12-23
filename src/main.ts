@@ -26,14 +26,18 @@ Falling more than four tiles hurts, and more the further it is. A ladder on the 
 
 Some caves have water in them. It falls and spreads when you dig into it. Wading is slow, but you can't drown, and you can build in it to hold it back.
 
+Lurkers live in the dark underground. Watch for their eyes, and listen for a growl when one is coming. They hurt when they touch you, but keep out of the light, so torches along your way keep them off. Tap one that is close to drive it away for a while.
+
 Day turns to night and back every ten minutes of play. It's dark outside at night, so torches help up there too.
 
 Drag to look around, and pinch or scroll to zoom.
 
-Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step or a ladder instead of climbing it. Up cuts a tree, or builds underfoot with what you chose. 1 is Hands, and 2 onward what you build with. E opens Make, F finds you, + and - zoom.`;
+Keys: arrows or WASD to walk, climb and dig, with Shift to dig a step or a ladder instead of climbing it. Up cuts a tree, or builds underfoot with what you chose. A key toward a lurker that is close drives it off. 1 is Hands, and 2 onward what you build with. E opens Make, F finds you, + and - zoom.`;
 
 const ZOOM = 1.25; // for each press of a key
 const NOTE = 4; // seconds that a message shows
+const AGAIN = 60; // seconds before saying again what to do about a creature
+const GROWL = 8; // seconds from one to the next, at least
 const FLASH = 0.8; // seconds that an injury shows
 
 class GameElement extends Shell {
@@ -47,6 +51,8 @@ class GameElement extends Shell {
   private noteLeft = 0; // seconds
   private readonly health = el('p', { className: 'health', hidden: true }); // not announced as it changes
   private hurtLeft = 0; // seconds
+  private warned = -AGAIN; // when, by the game's clock
+  private growled = -GROWL;
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
   private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.beat(elapsed); this.draw(); });
@@ -132,7 +138,7 @@ class GameElement extends Shell {
       const { game } = this;
       game.nudge(dx, dy, event.shiftKey);
       this.explain(game.x + dx, game.y + dy, game.jobs.length === 0);
-      const empty = game.holding === undefined || game.carried[game.holding] === 0;
+      const empty = game.driving === undefined && (game.holding === undefined || game.carried[game.holding] === 0);
       if (dy < 0 && empty && game.jobs.length === 0 && game.world.stands(game.x, game.y) && !game.world.solid(game.x, game.y - 1)) {
         this.say('Choose something you have to build up with');
       }
@@ -207,6 +213,8 @@ class GameElement extends Shell {
     this.noteLeft = 0;
     this.note.hidden = true;
     this.hurtLeft = 0;
+    this.warned = -AGAIN;
+    this.growled = -GROWL;
     this.camera = new Camera(game.world);
     this.following = true;
   }
@@ -216,7 +224,13 @@ class GameElement extends Shell {
   }
 
   private step (dt: number): void {
-    const events = this.game.step(dt);
+    const { clock } = this.game;
+    const happened = this.game.step(dt);
+    if (happened.includes('stirs') && clock - this.growled >= GROWL) {
+      this.growled = clock;
+      this.sound.play('stirs');
+    }
+    const events = happened.filter((event) => event !== 'stirs');
     if (events.includes('lost')) {
       this.say('There\'s no way there yet');
     }
@@ -226,6 +240,13 @@ class GameElement extends Shell {
     if (events.includes('hurt')) {
       this.hurtLeft = FLASH;
       this.say('That fall hurt');
+    }
+    if (events.includes('bitten')) {
+      this.hurtLeft = FLASH;
+      if (clock - this.warned >= AGAIN) {
+        this.warned = clock;
+        this.say('A lurker hurt you! Tap it to drive it off, or light a torch');
+      }
     }
     if (events.includes('woke')) {
       this.following = true;

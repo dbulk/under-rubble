@@ -1,9 +1,11 @@
 import { bestPick, canMake, make, missing, outdone } from './carrying.ts';
+import { CREATURES, Creatures, clear, type Creature } from './creatures.ts';
 import { daylight } from './day.ts';
 import { HEAL, HEALTH, damage, wakingSpot } from './falls.ts';
 import { pack, unpack, type Save } from './format.ts';
 import { ITEMS, nothing, type ItemName } from './items.ts';
 import { Jobs, type Job } from './jobs.ts';
+import { Light } from './light.ts';
 import { moves } from './paths.ts';
 import { seeded, type Seeded } from './random.ts';
 import type { Recipe } from './recipes.ts';
@@ -14,12 +16,14 @@ import { generate, type Point, type World } from './world.ts';
 
 const PLACE = 0.15; // seconds
 const REACH = 40; // how close the relic can be sensed from, in tiles, which is well short of the surface
+const STRIKE = 2.3; // how close a creature has to be to drive it off, in tiles
 
 /**
  * Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface.
- * Hurt is losing health, and woke is coming to at the surface after losing the last of it.
+ * Hurt is losing health to a fall, and bitten to a creature. Woke is coming to at the surface after losing the last of it.
+ * Stirs is a creature setting off for the digger, and drove is driving one off.
  */
-export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won' | 'hurt' | 'woke';
+export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won' | 'hurt' | 'bitten' | 'woke' | 'stirs' | 'drove';
 
 interface Task {
   readonly job: Job
@@ -33,6 +37,7 @@ interface Task {
 export class Game {
   readonly world: World;
   readonly carried = nothing();
+  readonly creatures: Creatures;
   /** What taps build with, or undefined for bare hands, which only dig and walk */
   holding: ItemName | undefined;
   /** Whether the relic has been brought up. The game goes on after. */
@@ -45,7 +50,9 @@ export class Game {
   private readonly digger: Walker;
   private readonly orders: Jobs;
   private readonly random: Seeded;
+  private readonly lit = new Light();
   private task: Task | undefined; // never while the digger is moving
+  private strike: { readonly creature: Creature, readonly seconds: number, elapsed: number } | undefined; // which any task waits for
   private relic: number | undefined; // where it is in the tiles, or -1 for nowhere, once looked for
 
   constructor (world: World, start: Point, random = seeded(0)) {
@@ -53,6 +60,7 @@ export class Game {
     this.random = random;
     this.digger = new Walker(world, start);
     this.orders = new Jobs(world, this.carried);
+    this.creatures = new Creatures(world, seeded(~random.state), () => this.light);
   }
 
   static create (seed: number): Game {
@@ -76,6 +84,9 @@ export class Game {
     game.health = save.health ?? HEALTH;
     game.digger.fallen = save.fallen ?? 0;
     game.relicRow = save.relicRow ?? 0;
+    if (save.creatures !== undefined) {
+      game.creatures.load(save.creatures);
+    }
     game.jobs = save.jobs.map((order) => ({ ...order, blocked: false }));
     return game;
   }
@@ -124,6 +135,12 @@ export class Game {
     return daylight(this.clock);
   }
 
+  /** How bright each tile is now. What the digger can see by isn't in it, so creatures don't mind that. */
+  get light (): Light {
+    this.lit.update(this.world, this.daylight);
+    return this.lit;
+  }
+
   /** How strong the sign of the relic is where the digger is: 0 for none, rising to 1 beside it */
   get hint (): number {
     if (this.won || this.carried.relic > 0) {
@@ -142,6 +159,12 @@ export class Game {
   get work (): { job: Job, at: Point, done: number } | undefined {
     const { task } = this;
     return task && { job: task.job, at: task.at, done: task.elapsed / task.seconds };
+  }
+
+  /** The creature being driven off, and how much of that is done, from 0 to 1 */
+  get driving (): { creature: Creature, done: number } | undefined {
+    const { strike } = this;
+    return strike && { creature: strike.creature, done: strike.elapsed / strike.seconds };
   }
 
   /** What the best pickaxe carried can do */
@@ -172,10 +195,10 @@ export class Game {
 
   /**
    * Digs what's there, or fills a gap with what's held, or walks there. A tile with a job, or on the route to one, loses it instead.
-   * Ladders and torches are dug like anything else.
+   * Ladders and torches are dug like anything else. A creature there, if it's close, is driven off instead.
    */
   tap (x: number, y: number): void {
-    if (!this.world.has(x, y)) {
+    if (!this.world.has(x, y) || this.drive(({ walker }) => [walker, walker.from].some((at) => at.x === x && at.y === y))) {
       return;
     }
     const { holding } = this;
@@ -198,9 +221,13 @@ export class Game {
   /**
    * The same orders for the tile beside the digger, for keys: walks, climbs, and digs what's in the way if it can.
    * Up with nothing overhead cuts the tree there, or builds underfoot with what's held. With dig, ladders and torches are dug too. Ignored while there are jobs to do.
+   * A creature that way, or on top of the digger, is driven off instead, even then.
    */
   nudge (dx: number, dy: number, dig = false): void {
-    if (this.orders.busy) {
+    if (this.drive(({ walker }) => {
+      const [across, down] = [walker.x - this.x, walker.y - this.y];
+      return across === 0 && down === 0 || (dx === 0 ? across === 0 && down * dy > 0 : across * dx > 0);
+    }) || this.orders.busy) {
       return;
     }
     const { world, x, y, holding } = this;
@@ -223,6 +250,17 @@ export class Game {
   }
 
   step (dt: number): GameEvent[] {
+    const from = this.clock;
+    const events = this.act(dt);
+    const { stirs, harm } = this.creatures.step(from, this.clock, this.digger, this.strike?.creature);
+    if (stirs) {
+      events.push('stirs');
+    }
+    return harm > 0 ? [...events, 'bitten', ...this.lose(harm)] : events;
+  }
+
+  /** Everything but the creatures */
+  private act (dt: number): GameEvent[] {
     const { digger, orders } = this;
     const now = this.clock;
     this.clock += dt;
@@ -230,6 +268,9 @@ export class Game {
     this.health = Math.min(HEALTH, this.health + Math.floor(this.clock / HEAL) - Math.floor(now / HEAL));
     pass(this.world, this.random, now, this.clock, () =>
       [digger, digger.from, ...orders.list.flatMap((job) => [job, ...job.route ?? []])].map(({ x }) => x));
+    if (this.strike !== undefined && !digger.moving && digger.fallen === 0 && this.world.stands(this.x, this.y)) {
+      return this.hit(this.strike, dt);
+    }
     if (!digger.moving && this.task === undefined) {
       const happened = this.begin();
       if (happened.length > 0) {
@@ -258,15 +299,48 @@ export class Game {
     return events;
   }
 
-  /** Takes health away, and wakes the digger at the surface if that was the last of it */
+  /** Takes health away for a fall, and wakes the digger at the surface if that was the last of it */
   hurt (harm: number): GameEvent[] {
     this.orders.retry(); // there may be a safer way from where they've ended up
+    return ['hurt', ...this.lose(harm)];
+  }
+
+  private lose (harm: number): GameEvent[] {
     this.health = Math.max(0, this.health - harm);
     if (this.health > 0) {
-      return ['hurt'];
+      return [];
     }
     this.wake();
-    return ['hurt', 'woke'];
+    return ['woke'];
+  }
+
+  /** Starts to drive off a creature like this, if one is close. Returns whether there was one. */
+  private drive (wanted: (creature: Creature) => boolean): boolean {
+    const creature = this.creatures.list.find((other) => other.scared === 0 && this.near(other, STRIKE) && wanted(other));
+    if (creature !== undefined && this.strike?.creature !== creature) {
+      this.strike = { creature, seconds: CREATURES[creature.kind].seconds / this.pick.speed, elapsed: 0 };
+    }
+    return creature !== undefined;
+  }
+
+  private near ({ walker }: Creature, tiles: number): boolean {
+    return Math.hypot(walker.x - this.x, walker.y - this.y) <= tiles && clear(this.world, this.digger, walker);
+  }
+
+  /** Carries on driving one off, unless it has got away by itself */
+  private hit (strike: NonNullable<Game['strike']>, dt: number): GameEvent[] {
+    const { creature, seconds } = strike;
+    strike.elapsed += dt;
+    const there = this.creatures.list.includes(creature) && this.near(creature, 2 * STRIKE);
+    if (there && strike.elapsed < seconds) {
+      return [];
+    }
+    this.strike = undefined;
+    if (!there) {
+      return [];
+    }
+    this.creatures.scare(creature);
+    return ['drove'];
   }
 
   /** Everything carried is kept. Jobs aren't, or it could walk back and fall the same way for ever. */
@@ -278,6 +352,8 @@ export class Game {
     digger.put(wakingSpot(this.world) ?? digger);
     digger.fallen = 0;
     this.task = undefined;
+    this.strike = undefined;
+    this.creatures.list = []; // none are close when they come to
     this.jobs = [];
     this.orders.retry();
     this.health = HEALTH;

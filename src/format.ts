@@ -1,3 +1,4 @@
+import { CREATURES, MOST, PAUSE, SCARED, type SavedCreatures } from './creatures.ts';
 import { HEALTH } from './falls.ts';
 import type { Game } from './game.ts';
 import type { Carried, ItemName } from './items.ts';
@@ -5,7 +6,7 @@ import type { Order } from './jobs.ts';
 import { seeded, type Seeded } from './random.ts';
 import { TILES } from './tiles.ts';
 import { Water } from './water.ts';
-import { World, bury } from './world.ts';
+import { World, bury, type Point } from './world.ts';
 
 const VERSION = 3;
 
@@ -35,6 +36,8 @@ export interface Save {
   readonly clock?: number
   /** Where the random numbers have got to */
   readonly random?: number
+  /** Not in older saves, which start with none */
+  readonly creatures?: SavedCreatures
   readonly jobs: readonly Order[]
 }
 
@@ -59,6 +62,7 @@ export function pack (game: Game, random: Seeded): Save {
     relicRow,
     clock,
     random: random.state | 0,
+    creatures: game.creatures.save(),
     jobs: jobs.map(({ kind, item, x, y }) => ({ kind, item, x, y }))
   };
 }
@@ -66,6 +70,24 @@ export function pack (game: Game, random: Seeded): Save {
 /** Whether it's missing, or a whole number in range */
 const optionalWhole = (value: unknown, least: number, most: number): boolean =>
   value === undefined || Number.isInteger(value) && (value as number) >= least && (value as number) <= most;
+
+const between = (value: unknown, least: number, most: number): boolean => typeof value === 'number' && value >= least && value <= most;
+
+/** Whether they could be this world's, and none is inside anything */
+function creaturesFit (world: World, saved: SavedCreatures): boolean {
+  const creatures = saved as Partial<SavedCreatures> | null;
+  const open = (at: Point | null | undefined): at is Point =>
+    Number.isInteger(at?.x) && Number.isInteger(at?.y) && !world.solid(at?.x as number, at?.y as number);
+  return Number.isInteger(creatures?.random) && between(creatures?.pause, 0, PAUSE) &&
+    Array.isArray(creatures?.list) && creatures.list.length <= MOST &&
+    (creatures.list as Array<Partial<SavedCreatures['list'][number]> | null>).every((creature) => {
+      const walk = creature?.walk;
+      return Object.keys(CREATURES).includes(creature?.kind as string) && typeof creature?.hunting === 'boolean' &&
+        Number.isFinite(creature.wait) && between(creature.scared, 0, SCARED) &&
+        open(walk) && open(walk.from) && Math.abs(walk.x - walk.from.x) <= 1 && Math.abs(walk.y - walk.from.y) <= 1 &&
+        Number.isInteger(walk.fallen) && between(walk.fallen, 0, world.height) && between(walk.seconds, 0, 10) && between(walk.elapsed, 0, walk.seconds);
+    });
+}
 
 /** A save with its world and random numbers made from it, and what older ones don't have filled in. Undefined if it can't be read. */
 export function unpack (data: unknown): { save: Save, world: World, random: Seeded } | undefined {
@@ -82,7 +104,8 @@ export function unpack (data: unknown): { save: Save, world: World, random: Seed
   if (save.built === undefined) {
     world.guessBuilt();
   }
-  if (world.solid(save.x, save.y) || save.water !== undefined && !Water.fits(world, save.water)) {
+  if (world.solid(save.x, save.y) || save.water !== undefined && !Water.fits(world, save.water) ||
+    save.creatures !== undefined && !creaturesFit(world, save.creatures)) {
     return undefined;
   }
   if (save.water !== undefined) {
