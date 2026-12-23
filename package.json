@@ -1,7 +1,7 @@
 {
-  "name": "game-template",
+  "name": "under-rubble",
   "version": "0.0.0",
-  "description": "Tap 1 to 9 in order, as fast as you can",
+  "description": "Dig and build in a world under the ground",
   "scripts": {
     "start": "vite",
     "typecheck": "tsc --noEmit",

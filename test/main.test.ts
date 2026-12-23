@@ -1,44 +1,60 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isRunning, look, press, wait } from './browser.ts';
-import { COUNT, type Game } from '../src/game.ts';
+import { isRunning, look, press, settle, wait } from './browser.ts';
+import type { Game } from '../src/game.ts';
 
 await import('../src/main.ts'); // once there's a browser for it
 
-type Template = HTMLElement & { game: Game, state: string };
+type Rubble = HTMLElement & { game: Game, state: string };
 
-function play (): Template {
-  const element = document.createElement('template-game') as Template;
+test('it plays without storage, takes keys, and stops while paused', async () => {
+  const element = document.createElement('under-rubble') as Rubble;
   document.body.replaceChildren(element);
-  wait(1);
+  await settle();
   look(element).click('Play');
-  return element;
-}
-
-test('the clock runs only while it is played', () => {
-  const element = play();
+  assert.equal(element.state, 'playing');
+  press('ArrowDown');
   wait(1);
-  const { time } = element.game;
-  assert.ok(Math.abs(time - 1) < 0.1);
+  assert.equal(element.game.carried.earth, 1);
+  press('2');
+  assert.equal(element.game.holding, undefined);
+  press('2', 'Digit2');
+  assert.equal(element.game.holding, 'earth');
   press('Escape');
   assert.equal(isRunning(), false);
-  wait(5);
-  press('Escape');
-  assert.equal(element.game.time, time);
+  assert.equal(look(element).title, 'Paused');
 });
 
-test('the last number ends the game, and the next one starts afresh', () => {
-  const element = play();
-  const { game } = element;
+test('tools are made from the Make button, and play goes on after', async () => {
+  const element = document.createElement('under-rubble') as Rubble;
+  document.body.replaceChildren(element);
+  await settle();
+  look(element).click('Play');
+  element.game.carried.wood = 5;
+  press('e', 'KeyE');
+  assert.equal(look(element).title, 'Make');
+  const makes = [...element.shadowRoot?.querySelectorAll<HTMLButtonElement>('.bench button') ?? []];
+  makes[2].click();
+  makes[2].click();
+  makes[0].click();
+  makes[0].click();
+  assert.deepEqual([element.game.carried.woodPick, element.game.carried.ladder, element.game.carried.wood], [1, 3, 0]);
   wait(1);
-  for (let number = 1; number <= COUNT; number++) {
-    assert.equal(element.state, 'playing');
-    look(element).click(String(number));
-  }
-  assert.equal(element.state, 'over');
-  assert.match(look(element).title, /You scored/);
-  wait(1);
-  look(element).click('Play Again');
-  assert.notEqual(element.game, game);
-  assert.equal(element.game.next, 1);
+  look(element).click('Done');
+  assert.equal(element.state, 'playing');
+});
+
+test('health shows only while some is missing', async () => {
+  const element = document.createElement('under-rubble') as Rubble;
+  document.body.replaceChildren(element);
+  await settle();
+  look(element).click('Play');
+  const health = element.shadowRoot?.querySelector<HTMLElement>('.health');
+  wait(0.1);
+  assert.equal(health?.hidden, true);
+  element.game.hurt(3);
+  wait(0.1);
+  assert.deepEqual([health.hidden, health.textContent], [false, 'Health 7 of 10']);
+  wait(20);
+  assert.equal(health.hidden, true);
 });

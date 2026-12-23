@@ -2,11 +2,16 @@
 
 ## Unreleased
 
-- A start screen, with high scores, how to play and credits inside it
-- Tap 1 to 9 in order, as fast as you can
-- High scores: your own ten best are kept, with the day you got them. See them from the opening screen or after a game
-- On a site that keeps public scores, make this week's or the all-time top ten and put your initials on it
-- For sites: set the element's `scores` property to keep public scores
-- The game has its own icon for browser tabs and home screens
-- For sites: removing the game from the page also stops its audio
-- For sites: a game that is moved, or taken off the page and put back, is paused where it was
+- A world of hills and caves to dig and build in, a tile at a time, kept for when you come back
+- Stone, granite, ores and trees, and a bar along the bottom to choose what to build with
+- Ladders to climb and take down again, and pickaxes that dig harder things faster, made from what you dig
+- Darkness underground, and torches to light it
+- Tap something deep in the ground to dig all the way to it, by the quickest route
+- New trees come up slowly on open ground, so wood doesn't run out for good
+- Days and nights, with a sky that changes color, and dark nights where torches help outside too
+- Pools of water in some caves, which fall and spread when you dig into them, slow you down, and can be walled off
+- Long falls hurt, and health comes back with time. With none left you wake at the surface, keeping everything, and the way taken goes around drops that would hurt where it can
+- Lurkers in dark caves, which hurt when they touch you. Torches keep them away, and a tap or a key toward one drives it off
+- Earth, stone, granite, ores and planks have textures, open sides have edges, and grass grows on earth under the sky
+- The digger is now someone with a helmet and a pickaxe, who walks, climbs, falls, digs and builds
+- A damaged save is repaired where it can be, and one that can't be used is kept as a copy instead of being written over

@@ -27,8 +27,6 @@ export default `
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-/* As wide as its height leaves room for */
-.page { width: min(100%, max(200px, 100cqh - 100px), 560px); margin: 0 auto; padding: 10px; }
 header { display: flex; align-items: center; gap: 8px; }
 h1 { flex: 1; margin: 0; font-size: 22px; }
 
@@ -69,8 +67,8 @@ dialog {
 }
 h2 { margin: 4px 0 8px; font-size: 20px; }
 dialog p { margin: 0 0 18px; line-height: 1.5; white-space: pre-line; }
-/* No panel but the game's own dimmed screen, unless there's something to read closely or type into */
-dialog:not(:has(form)) {
+/* No panel but the game's own dimmed screen */
+dialog {
   --fg: #fff;
   --key: rgb(255 255 255 / .2);
   border: 0;
@@ -78,7 +76,7 @@ dialog:not(:has(form)) {
   background: rgb(0 0 0 / .7);
   box-shadow: 0 0 0 100vmax rgb(0 0 0 / .7);
 }
-dialog:not(:has(form)) h2 { font-size: 30px; }
+dialog h2 { font-size: 30px; }
 
 /* The start screen. Every measure is of the box, so Play is in the same place in every game. */
 .start {
@@ -149,7 +147,6 @@ dialog:not(:has(form)) h2 { font-size: 30px; }
 /* In the middle, or from the top if it's too long to fit */
 .sub h2 { margin: auto 0 12px; font-size: 26px; }
 .sub > p { max-width: 420px; margin: 0 0 16px; line-height: 1.5; white-space: pre-line; }
-.sub .scores { width: min(288px, 100%); }
 .sub > button { flex: none; min-height: 44px; margin-bottom: auto; padding: 0 14px; }
 @container (max-height: 400px) {
   .links { bottom: 4px; }
@@ -161,41 +158,28 @@ dialog:not(:has(form)) h2 { font-size: 30px; }
   .links button { padding: 0 7px; font-size: 14px; }
 }
 
-/* High scores */
-.scores { margin-bottom: 16px; }
-.scores p { margin-bottom: 10px; }
-.scores form { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
-.slots { --slot: 38px; width: calc(var(--slot) * 3); overflow: clip; border-radius: 6px; }
-.slots:focus-within { outline: 3px solid #4b8fe2; outline-offset: 2px; }
-.scores input {
-  /* A letter in each slot. One slot wider than what shows, or the space after the last letter scrolls the first out of view. */
-  display: block;
-  width: calc(var(--slot) * 4);
-  height: 44px;
-  padding: 0 0 0 calc((var(--slot) - 4px - 1ch) / 2);
-  border: 0;
-  border-radius: 0;
-  outline: none;
-  background: linear-gradient(90deg, var(--key) calc(100% - 4px), transparent 0) 0 0 / var(--slot) 100%;
-  color: var(--fg);
-  font: 700 26px ui-monospace, monospace;
-  letter-spacing: calc(var(--slot) - 1ch);
-  text-transform: uppercase;
+/* This game: the world fills the box, with the header over it */
+.page { position: absolute; inset: 0; width: auto; padding: 0; user-select: none; -webkit-user-select: none; }
+.page canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+header { position: relative; flex-wrap: wrap; padding: 8px; pointer-events: none; }
+header button { pointer-events: auto; }
+.page h1 { display: none; }
+header { justify-content: flex-end; }
+.note { position: relative; width: fit-content; max-width: calc(100% - 16px); margin: 0 auto; padding: 8px 12px; border-radius: 6px; background: var(--bg); font-weight: 600; pointer-events: none; }
+.health { position: relative; width: fit-content; margin: 0 8px 8px auto; padding: 6px 10px; border-radius: 6px; background: var(--bg); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.bench { margin: 0 0 18px; padding: 0; list-style: none; text-align: left; }
+.bench li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.bench small { display: block; opacity: .8; }
+/* On panels of their own, as there may be sky, earth or nothing behind them */
+.bar { position: absolute; inset: auto 8px 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
+.bar > * { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 6px; font: 600 15px system-ui, sans-serif; }
+.bar > span { background: var(--bg); }
+.bar button { pointer-events: auto; }
+.bar [aria-pressed=true] { background: var(--accent); color: #fff; }
+.bar i { width: 14px; height: 14px; border: 1px solid rgb(0 0 0 / .4); border-radius: 3px; }
+@container (max-width: 500px) {
+  .bar { gap: 4px; }
+  .bar > * { gap: 4px; min-height: 40px; padding: 0 8px; font-size: 13px; }
 }
-.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
-.tabs button { flex: 1; min-height: 32px; padding: 0 4px; font-size: 13px; background: none; }
-.tabs [aria-pressed=true] { background: var(--key); }
-.scores ol { margin: 0; padding: 0; list-style: none; counter-reset: place; font-variant-numeric: tabular-nums; }
-.scores li { display: flex; gap: 10px; padding: 3px 8px; border-radius: 4px; counter-increment: place; }
-.scores li::before { content: counter(place); width: 2ch; text-align: right; opacity: .6; }
-.scores li span { flex: 1; text-align: left; }
-.scores .new { background: var(--accent); color: #fff; }
-.scores .none { justify-content: center; opacity: .6; }
-.scores .none::before { content: none; }
-
-/* This game */
-.time { margin: 8px 0; font-variant-numeric: tabular-nums; }
-.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.board button { aspect-ratio: 1; padding: 0; font-size: 32px; }
-.covered button { color: transparent; }
+.bar b { font-variant-numeric: tabular-nums; }
 `;

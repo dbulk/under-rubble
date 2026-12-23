@@ -1,5 +1,0 @@
-{
-  "boards": {
-    "main": { "most": 10000, "perSecond": 5000 }
-  }
-}

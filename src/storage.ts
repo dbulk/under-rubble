@@ -1,5 +1,5 @@
 // Games on one site share storage, so every key starts with the game's name
-const PREFIX = 'game-template:';
+const PREFIX = 'under-rubble:';
 
 // Storage can be blocked (private browsing, cookie settings) or full. The game
 // still plays then; it just won't remember anything.
