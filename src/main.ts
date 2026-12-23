@@ -78,7 +78,7 @@ class GameElement extends Shell {
   }
 
   protected async findSaved (): Promise<boolean> {
-    const game = Game.restore(await loadWorld());
+    const game = await loadWorld((data) => Game.restore(data));
     if (game !== undefined) {
       this.use(game);
     }

@@ -168,7 +168,7 @@ test('a reload in mid-fall does not shorten the fall, and the same play gives th
   assert.deepEqual(play(true).save(), play(false).save());
 });
 
-test('an older save starts at full health, even one made in mid-fall, and health that makes no sense is refused', () => {
+test('an older save starts at full health, even one made in mid-fall, and health that makes no sense is brought into range', () => {
   const falling = shaft(SAFE + 4);
   run(falling, 0.3);
   const { health, fallen, ...old } = falling.save();
@@ -180,8 +180,11 @@ test('an older save starts at full health, even one made in mid-fall, and health
   assert.equal(restored.world.stands(restored.x, restored.y), true);
   const hurt = falling.save();
   assert.equal(Game.restore({ ...hurt, health: 3 })?.health, 3);
-  for (const bad of [{ health: 0 }, { health: HEALTH + 1 }, { health: 2.5 }, { health: '3' }, { fallen: -1 }, { fallen: NaN }]) {
-    assert.equal(Game.restore({ ...hurt, ...bad }), undefined, JSON.stringify(bad));
+  for (const [bad, mended] of [[0, 1], [HEALTH + 1, HEALTH], [2.5, 3], ['3', HEALTH]]) {
+    assert.equal(Game.restore({ ...hurt, health: bad })?.health, mended);
+  }
+  for (const bad of [-1, NaN]) {
+    assert.equal(Game.restore({ ...hurt, fallen: bad })?.fallen, 0);
   }
 });
 

@@ -14,3 +14,4 @@
 - Lurkers in dark caves, which hurt when they touch you. Torches keep them away, and a tap or a key toward one drives it off
 - Earth, stone, granite, ores and planks have textures, open sides have edges, and grass grows on earth under the sky
 - The digger is now someone with a helmet and a pickaxe, who walks, climbs, falls, digs and builds
+- A damaged save is repaired where it can be, and one that can't be used is kept as a copy instead of being written over

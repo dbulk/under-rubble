@@ -32,7 +32,7 @@ const NEAREST = 14; // tiles from the digger that one can turn up
 const FARTHEST = 24;
 const LEAVES = 36; // and that it's forgotten at
 const SEARCH = 400; // tiles looked at to find a way, at most
-const REST = 1.5; // seconds, at most
+export const REST = 1.5; // seconds, at most
 
 export interface Creature {
   readonly kind: CreatureName

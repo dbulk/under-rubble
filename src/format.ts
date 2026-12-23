@@ -1,11 +1,12 @@
-import { CREATURES, MOST, PAUSE, SCARED, type SavedCreatures } from './creatures.ts';
+import { CREATURES, MOST, PAUSE, REST, SCARED, type SavedCreatures } from './creatures.ts';
 import { HEALTH } from './falls.ts';
 import type { Game } from './game.ts';
-import type { Carried, ItemName } from './items.ts';
+import { ITEMS, ITEM_NAMES, type Carried, type ItemName } from './items.ts';
 import type { Order } from './jobs.ts';
 import { seeded, type Seeded } from './random.ts';
 import { GRANITE, TILES, UNUSED } from './tiles.ts';
-import { Water } from './water.ts';
+import type { Walk } from './walker.ts';
+import { FULL } from './water.ts';
 import { World, type Point } from './world.ts';
 
 const VERSION = 3;
@@ -38,6 +39,10 @@ export interface Save {
   readonly jobs: readonly Order[]
 }
 
+/** A save as unpack() leaves it, with all that goes into a game */
+type Unpacked = Required<Pick<Save, 'x' | 'y' | 'health' | 'fallen' | 'clock' | 'creatures' | 'jobs'>> &
+  { readonly carried: Carried, readonly holding: ItemName | undefined };
+
 /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
 export function pack (game: Game, random: Seeded): Save {
   const { world: { width, height, tiles, ground, built, water }, x, y, carried, holding, health, fallen, clock, jobs } = game;
@@ -62,55 +67,115 @@ export function pack (game: Game, random: Seeded): Save {
   };
 }
 
-/** Whether it's missing, or a whole number in range */
-const optionalWhole = (value: unknown, least: number, most: number): boolean =>
-  value === undefined || Number.isInteger(value) && (value as number) >= least && (value as number) <= most;
+const LATEST = 1e9; // seconds of play, which is decades, and still counts exactly
+const WALKING = 10; // seconds that one move can take, at most
 
-const between = (value: unknown, least: number, most: number): boolean => typeof value === 'number' && value >= least && value <= most;
+// A save can have anything in it. What the world can't do without is refused, and the rest is repaired or dropped.
 
-/** Whether they could be this world's, and none is inside anything */
-function creaturesFit (world: World, saved: SavedCreatures): boolean {
-  const creatures = saved as Partial<SavedCreatures> | null;
-  const open = (at: Point | null | undefined): at is Point =>
-    Number.isInteger(at?.x) && Number.isInteger(at?.y) && !world.solid(at?.x as number, at?.y as number);
-  return Number.isInteger(creatures?.random) && between(creatures?.pause, 0, PAUSE) &&
-    Array.isArray(creatures?.list) && creatures.list.length <= MOST &&
-    (creatures.list as Array<Partial<SavedCreatures['list'][number]> | null>).every((creature) => {
-      const walk = creature?.walk;
-      return Object.keys(CREATURES).includes(creature?.kind as string) && typeof creature?.hunting === 'boolean' &&
-        Number.isFinite(creature.wait) && between(creature.scared, 0, SCARED) &&
-        open(walk) && open(walk.from) && Math.abs(walk.x - walk.from.x) <= 1 && Math.abs(walk.y - walk.from.y) <= 1 &&
-        Number.isInteger(walk.fallen) && between(walk.fallen, 0, world.height) && between(walk.seconds, 0, 10) && between(walk.elapsed, 0, walk.seconds);
-    });
+/** The fields of something that may not have any */
+const fields = <T>(value: unknown): Partial<Record<keyof T, unknown>> => value ?? {};
+
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+
+/** A number brought into range, or what a new or older save gets for what isn't a number */
+const within = (value: unknown, least: number, most: number, otherwise: number): number =>
+  typeof value === 'number' && !Number.isNaN(value) ? Math.min(most, Math.max(least, value)) : otherwise;
+
+const whole = (value: unknown, least: number, most: number, otherwise: number): number => Math.round(within(value, least, most, otherwise));
+
+const named = <T extends string>(table: Readonly<Record<T, unknown>>, name: unknown): name is T => Object.keys(table).includes(name as string);
+
+const places = (item: unknown): item is ItemName => named(ITEMS, item) && ITEMS[item].places !== undefined;
+
+/** A place in the world, or undefined */
+function inside (world: World, value: unknown): Point | undefined {
+  const { x, y } = fields<Point>(value);
+  return Number.isInteger(x) && Number.isInteger(y) && world.has(x as number, y as number) ? { x: x as number, y: y as number } : undefined;
 }
 
-/** A save with its world and random numbers made from it, and what older ones don't have filled in. Undefined if it can't be read. */
-export function unpack (data: unknown): { save: Save, world: World, random: Seeded } | undefined {
-  const save = data as Save | null | undefined;
-  if (save?.version !== VERSION || !(save.tiles instanceof Uint8Array) || save.tiles.length !== save.width * save.height ||
-    save.tiles.some((tile) => tile >= TILES.length) || !(save.ground instanceof Uint8Array) || save.ground.length !== save.width ||
-    save.built !== undefined && (!(save.built instanceof Uint8Array) || save.built.length !== save.tiles.length) ||
-    save.clock !== undefined && !(Number.isFinite(save.clock) && save.clock >= 0) ||
-    save.random !== undefined && save.random !== (save.random | 0) ||
-    !optionalWhole(save.health, 1, HEALTH) || !optionalWhole(save.fallen, 0, save.height)) {
+/** A place with room for someone, or undefined */
+function open (world: World, value: unknown): Point | undefined {
+  const at = inside(world, value);
+  return at && !world.solid(at.x, at.y) ? at : undefined;
+}
+
+/** The job, or none if it makes no sense */
+function order (world: World, saved: unknown): Order[] {
+  const { kind, item } = fields<Order>(saved);
+  const at = inside(world, saved);
+  if (at === undefined) {
+    return [];
+  }
+  if (kind === 'place') {
+    return places(item) ? [{ kind, item, ...at }] : [];
+  }
+  return kind === 'dig' || kind === 'walk' ? [{ kind, ...at }] : [];
+}
+
+/** The creature, or none if it's of no known kind or couldn't be where it is */
+function creature (world: World, saved: unknown): SavedCreatures['list'][number][] {
+  const { kind, walk, wait, scared, hunting } = fields<SavedCreatures['list'][number]>(saved);
+  const { from, fallen, seconds, elapsed } = fields<Walk>(walk);
+  const [to, before] = [open(world, walk), open(world, from)];
+  if (!named(CREATURES, kind) || !to || !before || Math.abs(to.x - before.x) > 1 || Math.abs(to.y - before.y) > 1) {
+    return [];
+  }
+  const lasts = within(seconds, 0, WALKING, 0);
+  return [{
+    kind,
+    walk: { ...to, from: before, fallen: whole(fallen, 0, world.height, 0), seconds: lasts, elapsed: within(elapsed, 0, lasts, 0) },
+    wait: within(wait, 0, REST, 0),
+    scared: within(scared, 0, SCARED, 0),
+    hunting: hunting === true
+  }];
+}
+
+/** A save made safe to use, with its world and random numbers, and what older ones don't have filled in. Undefined if it can't be read. */
+export function unpack (data: unknown): { save: Unpacked, world: World, random: Seeded } | undefined {
+  const save = fields<Save>(data);
+  const { width, height, ground } = save;
+  if (save.version !== VERSION || !Number.isInteger(width) || !Number.isInteger(height) || (width as number) < 1 || (height as number) < 1 ||
+    !(save.tiles instanceof Uint8Array) || save.tiles.length !== (width as number) * (height as number) ||
+    save.tiles.some((tile) => tile >= TILES.length) || !(ground instanceof Uint8Array) || ground.length !== width) {
     return undefined;
   }
-  // What's left of the relic in an older save is granite, and none is carried
+  // What's left of the relic in an older save is granite
   const tiles = save.tiles.map((tile) => tile === UNUSED ? GRANITE : tile);
-  const carried: Record<string, number> = { ...save.carried };
-  delete carried.relic;
-  const world = new World(save.width, save.height, tiles, save.ground.slice(), save.built?.slice());
-  if (save.built === undefined) {
+  const sized = (value: unknown): value is Uint8Array => value instanceof Uint8Array && value.length === tiles.length;
+  const built = sized(save.built) ? save.built.map((mark) => Math.min(mark, 1)) : undefined;
+  const world = new World(width as number, height as number, tiles, ground.slice(), built);
+  if (built === undefined) {
     world.guessBuilt();
   }
-  if (world.solid(save.x, save.y) || save.water !== undefined && !Water.fits(world, save.water) ||
-    save.creatures !== undefined && !creaturesFit(world, save.creatures)) {
+  const start = open(world, save);
+  if (start === undefined) {
     return undefined;
   }
-  if (save.water !== undefined) {
-    world.water.load(save.water);
+  if (sized(save.water)) {
+    world.water.load(save.water.map((level, place) => world.solid(place % world.width, Math.floor(place / world.width)) ? 0 : Math.min(level, FULL)));
   }
   // An older save gets a state made from its tiles, so it's the same each time it's loaded
-  const state = save.random ?? save.tiles.reduce((hash, tile) => Math.imul(hash ^ tile, 16777619), save.x);
-  return { save: { ...save, carried }, world, random: seeded(state) };
+  const hash = save.tiles.reduce((sum, tile) => Math.imul(sum ^ tile, 16777619), start.x);
+  const state = whole(save.random, -(2 ** 31), 2 ** 31 - 1, hash);
+  const creatures = fields<SavedCreatures>(save.creatures);
+  const carried = fields<Carried>(save.carried);
+  return {
+    save: {
+      ...start,
+      // Only what there is now, so none of the relic
+      carried: Object.fromEntries(ITEM_NAMES.map((name) => [name, whole(carried[name], 0, Number.MAX_SAFE_INTEGER, 0)])) as Carried,
+      holding: places(save.holding) ? save.holding : undefined,
+      health: whole(save.health, 1, HEALTH, HEALTH),
+      fallen: whole(save.fallen, 0, world.height, 0),
+      clock: within(save.clock, 0, LATEST, 0),
+      creatures: {
+        random: whole(creatures.random, -(2 ** 31), 2 ** 31 - 1, ~state),
+        pause: within(creatures.pause, 0, PAUSE, 0),
+        list: list(creatures.list).flatMap((saved) => creature(world, saved)).slice(0, MOST)
+      },
+      jobs: list(save.jobs).flatMap((saved) => order(world, saved))
+    },
+    world,
+    random: seeded(state)
+  };
 }
