@@ -1,5 +1,5 @@
 import type { Random } from './random.ts';
-import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, RELIC, STONE, TILES, TORCH, TRUNK } from './tiles.ts';
+import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, STONE, TILES, TORCH, TRUNK } from './tiles.ts';
 import { Water, pools } from './water.ts';
 
 export const WIDTH = 256;
@@ -105,8 +105,6 @@ const SMOOTHING = 5;
 const STONY = 0.2; // how far down it turns to stone, from the ground at 0 to the bottom at 1
 const FLOOR = 7; // rows of granite at the bottom, on average
 
-const ASTRAY = 30; // columns the relic can be from the middle, where the digger starts
-
 /** Ores, in veins between two depths, from the ground at 0 to the bottom at 1. The count is for a world of the usual size. */
 const VEINS = [
   { tile: COAL, from: 0.08, to: 0.9, count: 70, size: 9 },
@@ -120,8 +118,7 @@ export function generate (random: Random, width = WIDTH, height = HEIGHT): World
   layer(world, random);
   veins(world, random);
   plant(world, random);
-  bury(world, Math.floor(width / 2 + (random() - 0.5) * 2 * ASTRAY));
-  pools(world, random); // last, so a seed's tiles are what they were before there was water
+  pools(world, random); // last, so water doesn't change a seed's tiles
   return world;
 }
 
@@ -224,17 +221,4 @@ function plant (world: World, random: Random): void {
       world.set(x, y, TRUNK);
     }
   }
-}
-
-/** Puts the relic near the bottom of a column, shut in with granite so that it takes the best pickaxe */
-export function bury (world: World, x: number): void {
-  const y = world.height - 3;
-  for (let down = y - 1; down <= y + 1; down++) {
-    for (let across = x - 1; across <= x + 1; across++) {
-      if (world.has(across, down)) {
-        world.set(across, down, GRANITE);
-      }
-    }
-  }
-  world.set(x, y, RELIC);
 }

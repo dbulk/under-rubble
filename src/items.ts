@@ -1,6 +1,6 @@
 import { EARTH, GRANITE, LADDER, PLANKS, STONE, TORCH } from './tiles.ts';
 
-export type ItemName = 'earth' | 'stone' | 'granite' | 'wood' | 'coal' | 'copper' | 'iron' | 'ladder' | 'torch' | 'woodPick' | 'copperPick' | 'ironPick' | 'relic';
+export type ItemName = 'earth' | 'stone' | 'granite' | 'wood' | 'coal' | 'copper' | 'iron' | 'ladder' | 'torch' | 'woodPick' | 'copperPick' | 'ironPick';
 
 export interface Item {
   readonly label: string
@@ -23,8 +23,7 @@ export const ITEMS: Readonly<Record<ItemName, Item>> = {
   iron: { label: 'Iron' },
   woodPick: { label: 'Wooden pickaxe', pick: { power: 1, speed: 1.5 } },
   copperPick: { label: 'Copper pickaxe', pick: { power: 2, speed: 2.2 } },
-  ironPick: { label: 'Iron pickaxe', pick: { power: 3, speed: 3.5 } },
-  relic: { label: 'Relic' }
+  ironPick: { label: 'Iron pickaxe', pick: { power: 3, speed: 3.5 } }
 };
 
 export const ITEM_NAMES = Object.keys(ITEMS) as ItemName[];

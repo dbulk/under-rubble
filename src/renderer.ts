@@ -3,7 +3,7 @@ import { drawDigger } from './digger.ts';
 import { reducedMotion } from './dom.ts';
 import type { Game } from './game.ts';
 import { BRIGHTEST } from './light.ts';
-import { drawCreature, drawTile, itemColors, skyColor } from './looks.ts';
+import { drawCreature, drawTile, skyColor } from './looks.ts';
 import { pose, type Pose } from './pose.ts';
 import type { Point } from './world.ts';
 
@@ -29,8 +29,8 @@ export class Renderer {
   private drawn: { world: Game['world'], clock: number } | undefined; // the last time
   private digger: Pose | undefined; // as last drawn, for which way they face
 
-  /** The pulse is how bright the sign of the relic is at this moment, and hurt how fresh an injury is, both from 0 to 1 */
-  draw (game: Game, camera: Camera, pulse: number, hurt = 0): void {
+  /** Hurt is how fresh an injury is, from 0 to 1 */
+  draw (game: Game, camera: Camera, hurt = 0): void {
     const { canvas } = this;
     const { clientWidth: width, clientHeight: height } = canvas;
     const context = canvas.getContext('2d');
@@ -111,11 +111,6 @@ export class Renderer {
     this.digger = pose(game, this.digger, reducedMotion());
     drawDigger(context, this.digger, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)], camera.zoom);
 
-    const { hint } = game;
-    if (hint > 0) {
-      // Around the edges, the same on every side, so it doesn't point anywhere
-      this.edges(context, itemColors.relic, 0.8 - 0.3 * hint, pulse * (0.3 + 0.35 * hint));
-    }
     if (hurt > 0) {
       this.edges(context, HURT, 0.4, 0.8 * hurt);
     }

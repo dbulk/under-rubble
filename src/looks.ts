@@ -37,8 +37,7 @@ export const itemColors: Readonly<Record<ItemName, string>> = {
   torch: '#ffb13b',
   woodPick: '#b98a54',
   copperPick: '#e07b39',
-  ironPick: '#f0d2bd',
-  relic: '#5ff0d0'
+  ironPick: '#f0d2bd'
 };
 
 type Box = readonly [left: number, top: number, width: number, height: number];
@@ -133,8 +132,7 @@ const materials: Readonly<Record<string, Material>> = {
   copper: ore('copper', [[0.05, 0.6, 0.35, 0.35], [0.33, 0.33, 0.35, 0.35], [0.6, 0.05, 0.35, 0.35]]), // slantwise
   iron: ore('iron', [[0.1, 0.15, 0.8, 0.22], [0.1, 0.62, 0.8, 0.22]]), // bands
   granite: material('granite', BASE.granite),
-  planks: material('planks', BASE.planks),
-  relic: material('granite', BASE.granite)
+  planks: material('planks', BASE.planks)
 };
 
 /** What isn't solid */
@@ -201,12 +199,8 @@ function drawSolid (context: CanvasRenderingContext2D, world: World, x: number, 
     if (sides & LEFT) stamp(context, from, 'left', version, box);
     if (sides & TOP) stamp(context, from, grass ? 'grass' : 'top', version, box);
   }
-  if (name === 'relic') {
-    context.fillStyle = itemColors.relic;
-    part(context, box, 0.25, 0.25, 0.5, 0.5);
-  }
   // Flat colors are dark already, but not what's on them
-  if (dark > 0 && (from !== null || name === 'relic')) {
+  if (dark > 0 && from !== null) {
     context.globalAlpha = dark;
     context.fillStyle = DARK;
     context.fillRect(...box);
