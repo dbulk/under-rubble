@@ -1,7 +1,10 @@
 import type { Camera } from './camera.ts';
+import { drawDigger } from './digger.ts';
+import { reducedMotion } from './dom.ts';
 import type { Game } from './game.ts';
 import { BRIGHTEST } from './light.ts';
 import { drawCreature, drawTile, itemColors, skyColor } from './looks.ts';
+import { pose, type Pose } from './pose.ts';
 import type { Point } from './world.ts';
 
 const GLOW = 6; // how far the digger can see in the dark, in tiles
@@ -24,6 +27,7 @@ export class Renderer {
   readonly canvas = document.createElement('canvas');
   private shown = new Float32Array(); // the light as drawn, which eases to each new level so the sky doesn't step
   private drawn: { world: Game['world'], clock: number } | undefined; // the last time
+  private digger: Pose | undefined; // as last drawn, for which way they face
 
   /** The pulse is how bright the sign of the relic is at this moment, and hurt how fresh an injury is, both from 0 to 1 */
   draw (game: Game, camera: Camera, pulse: number, hurt = 0): void {
@@ -52,6 +56,7 @@ export class Renderer {
     if (this.drawn?.world !== world) {
       this.shown = new Float32Array(world.tiles.length).fill(-BRIGHTEST);
       this.drawn = { world, clock: game.clock };
+      this.digger = undefined;
     }
     const ease = EASE * (game.clock - this.drawn.clock);
     this.drawn.clock = game.clock;
@@ -103,8 +108,8 @@ export class Renderer {
     }
 
     const { x, y } = position;
-    context.fillStyle = '#d8372c';
-    context.fillRect(left(x + 0.2), top(y + 0.15), size * 0.6, size * 0.85);
+    this.digger = pose(game, this.digger, reducedMotion());
+    drawDigger(context, this.digger, [left(x), top(y), left(x + 1) - left(x), top(y + 1) - top(y)], camera.zoom);
 
     const { hint } = game;
     if (hint > 0) {
