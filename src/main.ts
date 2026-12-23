@@ -10,7 +10,9 @@ import { Renderer } from './renderer.ts';
 import { loadWorld, saveWorld } from './saves.ts';
 import { Shell, type Content } from './shell.ts';
 
-const HELP = `Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap a job again to cancel it. A red one can't be reached yet.
+const HELP = `A relic is buried in the granite at the bottom, not far from under where you start. Bring it up to the surface.
+
+Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap a job again to cancel it. A red one can't be reached yet.
 
 Choose something along the bottom to build with, and tap a gap beside something solid to fill it. Tap yourself to build underfoot and rise. Choose Hands to stop building. Tap a ladder or torch to take it down. To climb, tap where you want to go.
 
@@ -195,9 +197,15 @@ class GameElement extends Shell {
     if (events.includes('lost')) {
       this.say('There\'s no way there yet');
     }
+    if (events.includes('found')) {
+      this.say('You have the relic! Take it up to the surface');
+    }
     if (events.length > 0) {
       events.forEach((event) => { this.sound.play(event); });
       this.save(); // every time, as there may be no warning before the page goes
+      if (events.includes('won')) {
+        this.interrupt('You Did It', ['You brought the relic up to the surface. The world is still yours to dig.'], 'Keep Digging');
+      }
     }
   }
 

@@ -3,7 +3,7 @@ import { Paths, moves } from './paths.ts';
 import { seeded } from './random.ts';
 import type { Recipe } from './recipes.ts';
 import { AIR, TILES } from './tiles.ts';
-import { World, generate, type Point } from './world.ts';
+import { World, bury, generate, type Point } from './world.ts';
 
 const WALK = 0.13; // seconds a tile
 const FALL = 0.05;
@@ -11,8 +11,8 @@ const PLACE = 0.15;
 const HANDS = { power: 0, speed: 1 };
 const VERSION = 3; // of the save
 
-/** Lost is when there's no way to where it was to walk */
-export type GameEvent = 'dug' | 'placed' | 'lost';
+/** Lost is when there's no way to where it was to walk, found is digging up the relic, and won is bringing it to the surface */
+export type GameEvent = 'dug' | 'placed' | 'lost' | 'found' | 'won';
 type Kind = 'dig' | 'place' | 'walk';
 
 interface Order extends Point {
@@ -43,6 +43,7 @@ export interface Save {
   readonly y: number
   readonly carried: Readonly<Partial<Carried>>
   readonly holding?: ItemName
+  readonly won?: boolean
   readonly jobs: readonly Order[]
 }
 
@@ -55,6 +56,8 @@ export class Game {
   readonly carried = nothing();
   /** What taps build with, or undefined for bare hands, which only dig and walk */
   holding: ItemName | undefined;
+  /** Whether the relic has been brought up. The game goes on after. */
+  won = false;
   jobs: Job[] = [];
   private from: Point; // the tile being moved out of
   private action: Action | undefined;
@@ -86,13 +89,18 @@ export class Game {
     const game = new Game(world, { x: save.x, y: save.y });
     Object.assign(game.carried, save.carried);
     game.holding = save.holding;
+    game.won = save.won === true;
+    if (save.carried.relic === undefined) { // from before there was one
+      const middle = Math.floor(world.width / 2);
+      bury(world, Math.abs(game.x - middle) > 2 ? middle : middle + 5);
+    }
     game.jobs = save.jobs.map((order) => ({ ...order, blocked: false }));
     return game;
   }
 
   /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
   save (): Save {
-    const { world: { width, height, tiles, ground }, x, y, carried, holding } = this;
+    const { world: { width, height, tiles, ground }, x, y, carried, holding, won } = this;
     return {
       version: VERSION,
       width,
@@ -103,6 +111,7 @@ export class Game {
       y,
       carried: { ...carried },
       holding,
+      won,
       jobs: this.jobs.map(({ kind, item, x, y }) => ({ kind, item, x, y }))
     };
   }
@@ -215,7 +224,12 @@ export class Game {
     }
     this.action = undefined;
     this.from = { x: this.x, y: this.y };
-    return action.job === undefined ? [] : [this.finish(action.job)];
+    const events = action.job === undefined ? [] : [this.finish(action.job)];
+    if (!this.won && this.carried.relic > 0 && !this.world.underground(this.x, this.y)) {
+      this.won = true;
+      events.push('won');
+    }
+    return events;
   }
 
   /** How much of something will be carried once every job is done */
@@ -288,11 +302,12 @@ export class Game {
     this.remove(job);
     this.stuck = false;
     if (kind === 'dig' || item === undefined) {
+      const relics = this.carried.relic;
       this.take(x, y);
       for (let above = y - 1; world.has(x, above) && TILES[world.get(x, above)].falls === true; above--) {
         this.take(x, above);
       }
-      return 'dug';
+      return this.carried.relic > relics ? 'found' : 'dug';
     }
     world.set(x, y, ITEMS[item].places ?? AIR);
     this.carried[item]--;

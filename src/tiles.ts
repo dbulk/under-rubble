@@ -30,7 +30,8 @@ export const TILES: readonly Tile[] = [
   { name: 'trunk', solid: false, seconds: 0.5, hardness: 0, drops: 'wood', falls: true },
   { name: 'planks', solid: true, seconds: 0.5, hardness: 0, drops: 'wood' },
   { name: 'ladder', solid: false, seconds: 0.15, hardness: 0, climbs: true, drops: 'ladder' },
-  { name: 'torch', solid: false, seconds: 0.15, hardness: 0, glow: 13, drops: 'torch' }
+  { name: 'torch', solid: false, seconds: 0.15, hardness: 0, glow: 13, drops: 'torch' },
+  { name: 'relic', solid: true, seconds: 3, hardness: 3, glow: 9, drops: 'relic' }
 ];
 
 export const AIR = 0;
@@ -44,3 +45,4 @@ export const TRUNK = 7;
 export const PLANKS = 8;
 export const LADDER = 9;
 export const TORCH = 10;
+export const RELIC = 11;

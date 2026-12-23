@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { Game } from '../src/game.ts';
 import { seeded } from '../src/random.ts';
 import { RECIPES } from '../src/recipes.ts';
-import { AIR, COAL, COPPER, GRANITE, IRON, LADDER, STONE, TORCH, TRUNK } from '../src/tiles.ts';
+import { AIR, COAL, COPPER, GRANITE, IRON, LADDER, RELIC, STONE, TORCH, TRUNK } from '../src/tiles.ts';
 import { World, generate } from '../src/world.ts';
 
-const KEY = [' ', '#', 's', 'c', 'u', 'i', 'g', '|', 'p', 'H']; // each tile, by its number
+const KEY = [' ', '#', 's', 'c', 'u', 'i', 'g', '|', 'p', 'H', 't', 'R']; // each tile, by its number
 
 /** A world drawn in text: # is earth, | is a trunk, H is a ladder, @ is the digger */
 function draw (...rows: string[]): Game {
@@ -339,4 +339,41 @@ test('up places a torch in hand where it stands', () => {
   run(game);
   assert.equal(game.world.get(1, 1), TORCH);
   assert.deepEqual([game.x, game.y, game.carried.torch], [1, 1, 1]);
+});
+
+test('every world has one relic, shut in with granite', () => {
+  for (let seed = 0; seed < 20; seed++) {
+    const world = generate(seeded(seed));
+    assert.equal(world.tiles.filter((tile) => tile === RELIC).length, 1);
+    const place = world.tiles.indexOf(RELIC);
+    const [x, y] = [place % world.width, Math.floor(place / world.width)];
+    for (const [across, down] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+      assert.equal(world.get(across, down), GRANITE);
+    }
+  }
+});
+
+test('the relic takes the best pickaxe, and bringing it up wins once', () => {
+  const game = draw('   ', '@  ', '#H#', '#HR', '###');
+  const events = (seconds: number): string[] => Array.from({ length: seconds * 60 }, () => game.step(1 / 60)).flat();
+  game.tap(2, 3);
+  assert.deepEqual(events(5), []);
+  game.carried.ironPick = 1;
+  game.tap(2, 3); // cancels it, and orders it again
+  game.tap(2, 3);
+  assert.deepEqual(events(5), ['found']);
+  game.tap(2, 1);
+  assert.deepEqual(events(5), ['won']);
+  assert.equal(Game.restore(game.save())?.won, true);
+  game.tap(0, 1);
+  assert.deepEqual(events(5), []);
+});
+
+test('a world saved before there was a relic gets one', () => {
+  const save = Game.create(3).save();
+  const { relic, ...carried } = save.carried;
+  assert.equal(relic, 0);
+  const tiles = save.tiles.map((tile) => tile === RELIC ? GRANITE : tile);
+  const restored = Game.restore({ ...save, tiles, carried });
+  assert.equal(restored?.world.tiles.filter((tile) => tile === RELIC).length, 1);
 });
