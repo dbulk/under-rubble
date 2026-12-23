@@ -9,7 +9,7 @@ const ROOM = 6; // columns of world for each tree, at most, which is about as ma
 
 /**
  * Tries to grow a tree up one column, picked at random, so most of the time nothing happens once there are plenty.
- * It takes natural earth with only air above it, however far that has been dug down. Columns in use are left alone.
+ * It takes natural earth with only dry air above it, however far that has been dug down. Columns in use are left alone.
  */
 export function sprout (world: World, random: Random, used: readonly number[]): void {
   const x = Math.floor(random() * world.width);
@@ -21,6 +21,12 @@ export function sprout (world: World, random: Random, used: readonly number[]): 
   if (y < SHORTEST || y === world.height || world.get(x, y) !== EARTH || world.built[y * world.width + x] === 1 || used.includes(x)) {
     return;
   }
+  const top = y - Math.min(tall, y);
+  for (let up = top; up < y; up++) {
+    if (world.water.get(x, up) > 0) {
+      return;
+    }
+  }
   const trees = new Set<number>(); // the columns with one
   world.tiles.forEach((tile, place) => {
     if (tile === TRUNK) {
@@ -30,7 +36,7 @@ export function sprout (world: World, random: Random, used: readonly number[]): 
   if (trees.size >= world.width / ROOM || [...trees].some((other) => Math.abs(other - x) < APART)) {
     return;
   }
-  for (let up = 1; up <= Math.min(tall, y); up++) {
-    world.set(x, y - up, TRUNK);
+  for (let up = top; up < y; up++) {
+    world.set(x, up, TRUNK);
   }
 }

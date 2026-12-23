@@ -1,6 +1,7 @@
 import { DAWN, DAY, DUSK, NIGHTFALL } from './day.ts';
 import type { ItemName } from './items.ts';
 import { AIR, TILES } from './tiles.ts';
+import { FULL } from './water.ts';
 import type { World } from './world.ts';
 
 /** The color of the sky at times of day, in seconds from the morning, changing evenly from each to the next */
@@ -20,6 +21,8 @@ const SKIES: ReadonlyArray<readonly [time: number, color: number]> = [
 const DARK = '#0b0908';
 const CAVE = '#33251c';
 const STONE = '#7b7c84';
+const WATER = '#3a86c8';
+const SURFACE = '#b4e4f7';
 
 export const itemColors: Readonly<Record<ItemName, string>> = {
   earth: '#7a5236',
@@ -112,6 +115,24 @@ export function skyColor (clock: number): string {
   return `#${(mix(16) | mix(8) | mix(0)).toString(16).padStart(6, '0')}`;
 }
 
+/** Standing water has a bright line on top, and falling water is narrower the less there is */
+function drawWater (context: CanvasRenderingContext2D, world: World, x: number, y: number, box: Box): void {
+  const { water } = world;
+  const under = y > 0 && water.get(x, y - 1) > 0;
+  const amount = under && water.deep(x, y) ? 1 : water.get(x, y) / FULL; // no gaps in a pool while it moves
+  context.fillStyle = WATER;
+  if (!world.solid(x, y + 1) && !water.deep(x, y + 1)) {
+    const width = 0.2 + 0.8 * amount;
+    part(context, box, (1 - width) / 2, 0, width, 1);
+    return;
+  }
+  part(context, box, 0, 1 - amount, 1, amount);
+  if (!under) {
+    context.fillStyle = SURFACE;
+    part(context, box, 0, 1 - amount, 1, Math.min(amount, 0.12));
+  }
+}
+
 /**
  * What a tile looks like, from 0 for fully lit to 1 for black. The only place that knows, so that art can replace the colors.
  * The sky isn't darkened, as its color already goes by the time, but what stands in front of it is.
@@ -129,6 +150,9 @@ export function drawTile (context: CanvasRenderingContext2D, world: World, x: nu
     plain(open ? sky : CAVE)(context, box);
   }
   shade = open ? dark : 0;
+  if (world.water.get(x, y) > 0) {
+    drawWater(context, world, x, y, box);
+  }
   if (tile !== AIR) {
     looks[name](context, box);
   }

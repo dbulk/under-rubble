@@ -1,11 +1,12 @@
 import { daylight } from './day.ts';
 import { ITEMS, ITEM_NAMES, nothing, type Carried, type ItemName } from './items.ts';
-import { FALL, Paths, WALK, moves } from './paths.ts';
+import { FALL, Paths, WADE, WALK, moves } from './paths.ts';
 import { seeded, type Seeded } from './random.ts';
 import type { Recipe } from './recipes.ts';
 import { AIR, RELIC, TILES } from './tiles.ts';
 import { sprout } from './trees.ts';
 import { tunnels, type Dig } from './tunnel.ts';
+import { FLOWS, Water } from './water.ts';
 import { World, bury, generate, type Point } from './world.ts';
 
 const PLACE = 0.15; // seconds
@@ -48,6 +49,8 @@ export interface Save {
   readonly ground: Uint8Array
   /** Not in the oldest saves */
   readonly built?: Uint8Array
+  /** How much water is in each tile. Not in older saves, which are dry. */
+  readonly water?: Uint8Array
   readonly x: number
   readonly y: number
   readonly carried: Readonly<Partial<Carried>>
@@ -110,8 +113,11 @@ export class Game {
     if (save.built === undefined) {
       world.guessBuilt();
     }
-    if (world.solid(save.x, save.y)) {
+    if (world.solid(save.x, save.y) || save.water !== undefined && !Water.fits(world, save.water)) {
       return undefined;
+    }
+    if (save.water !== undefined) {
+      world.water.load(save.water);
     }
     // An older save gets a state made from its tiles, so it's the same each time it's loaded
     const state = save.random ?? save.tiles.reduce((hash, tile) => Math.imul(hash ^ tile, 16777619), save.x);
@@ -130,7 +136,7 @@ export class Game {
 
   /** The whole world, so that a new generator doesn't change old ones. A job half done starts over. */
   save (): Save {
-    const { world: { width, height, tiles, ground, built }, x, y, carried, holding, won, clock, random } = this;
+    const { world: { width, height, tiles, ground, built, water }, x, y, carried, holding, won, clock, random } = this;
     return {
       version: VERSION,
       width,
@@ -138,6 +144,7 @@ export class Game {
       tiles: tiles.slice(),
       ground: ground.slice(),
       built: built.slice(),
+      water: water.levels.slice(),
       x,
       y,
       carried: { ...carried },
@@ -287,11 +294,17 @@ export class Game {
     return events;
   }
 
-  /** Moves the clock on, and tries for a tree each time one is due */
+  /** Moves the clock on, and the water, and tries for a tree each time one is due */
   private pass (dt: number): void {
-    const before = Math.floor(this.clock / SPROUT);
+    let tick = Math.floor(this.clock * FLOWS);
     this.clock += dt;
-    for (let due = Math.floor(this.clock / SPROUT) - before; due > 0; due--) {
+    const last = Math.floor(this.clock * FLOWS);
+    while (tick < last) {
+      tick++;
+      this.world.water.flow(tick);
+      if (tick % (SPROUT * FLOWS) !== 0) {
+        continue;
+      }
       const used = [this, this.from, ...this.jobs.flatMap((job) => [job, ...job.route ?? []])];
       sprout(this.world, this.random, used.map(({ x }) => x));
     }
@@ -362,7 +375,7 @@ export class Game {
       this.remove(job); // as good as there, so the next key counts
     }
     if (next !== undefined) {
-      this.move(next, WALK);
+      this.move(next, this.world.water.deep(next.x, next.y) ? WALK * WADE : WALK);
     } else if (job.kind !== 'walk') {
       const at = dig ?? job;
       this.action = { job, at, seconds: job.kind === 'dig' ? this.digTime(at.x, at.y) : PLACE, elapsed: 0 };
