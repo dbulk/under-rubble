@@ -165,6 +165,10 @@ header { position: relative; flex-wrap: wrap; padding: 8px; pointer-events: none
 header button { pointer-events: auto; }
 .page h1 { display: none; }
 header { justify-content: flex-end; }
+.note { position: relative; width: fit-content; max-width: calc(100% - 16px); margin: 0 auto; padding: 8px 12px; border-radius: 6px; background: var(--bg); font-weight: 600; pointer-events: none; }
+.bench { margin: 0 0 18px; padding: 0; list-style: none; text-align: left; }
+.bench li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.bench small { display: block; opacity: .8; }
 /* On panels of their own, as there may be sky, earth or nothing behind them */
 .bar { position: absolute; inset: auto 8px 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
 .bar > * { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 6px; font: 600 15px system-ui, sans-serif; }

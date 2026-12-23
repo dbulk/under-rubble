@@ -22,13 +22,17 @@ export class Bar {
   }
 
   /** Called every frame, so it touches only what changed */
-  show ({ carried, holding }: Game): void {
+  show (game: Game): void {
+    const { carried, holding } = game;
+    const { power } = game.pick;
     for (const { item, element, count } of this.slots) {
-      const text = item === undefined ? '' : String(carried[item]);
+      const pick = item === undefined ? undefined : ITEMS[item].pick;
+      const text = item === undefined || pick !== undefined ? '' : String(carried[item]);
       if (count.textContent !== text) {
         count.textContent = text;
       }
-      const hidden = item !== undefined && item !== holding && carried[item] === 0;
+      // Only the best pickaxe shows
+      const hidden = item !== undefined && item !== holding && carried[item] === 0 || pick !== undefined && pick.power < power;
       if (element.hidden !== hidden) {
         element.hidden = hidden;
       }

@@ -1,11 +1,13 @@
-import { EARTH, GRANITE, PLANKS, STONE } from './tiles.ts';
+import { EARTH, GRANITE, LADDER, PLANKS, STONE } from './tiles.ts';
 
-export type ItemName = 'earth' | 'stone' | 'granite' | 'wood' | 'coal' | 'copper' | 'iron';
+export type ItemName = 'earth' | 'stone' | 'granite' | 'wood' | 'coal' | 'copper' | 'iron' | 'ladder' | 'woodPick' | 'copperPick' | 'ironPick';
 
 export interface Item {
   readonly label: string
   /** The tile it becomes when it's built with */
   readonly places?: number
+  /** For a pickaxe: the hardest tile it digs, and how many times faster than bare hands. The best one carried is used. */
+  readonly pick?: { readonly power: number, readonly speed: number }
 }
 
 /** Everything that can be carried, in the order it's shown. Saves use the names, so never change one. */
@@ -14,9 +16,13 @@ export const ITEMS: Readonly<Record<ItemName, Item>> = {
   stone: { label: 'Stone', places: STONE },
   granite: { label: 'Granite', places: GRANITE },
   wood: { label: 'Wood', places: PLANKS },
+  ladder: { label: 'Ladder', places: LADDER },
   coal: { label: 'Coal' },
   copper: { label: 'Copper' },
-  iron: { label: 'Iron' }
+  iron: { label: 'Iron' },
+  woodPick: { label: 'Wooden pickaxe', pick: { power: 1, speed: 1.5 } },
+  copperPick: { label: 'Copper pickaxe', pick: { power: 2, speed: 2.2 } },
+  ironPick: { label: 'Iron pickaxe', pick: { power: 3, speed: 3.5 } }
 };
 
 export const ITEM_NAMES = Object.keys(ITEMS) as ItemName[];

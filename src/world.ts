@@ -44,9 +44,18 @@ export class World {
     return y >= this.ground[x];
   }
 
-  /** Where something dropped from here would land */
+  climbs (x: number, y: number): boolean {
+    return this.has(x, y) && TILES[this.get(x, y)].climbs === true;
+  }
+
+  /** Whether someone here stays up, with ground underfoot or a ladder to hold */
+  stands (x: number, y: number): boolean {
+    return this.solid(x, y + 1) || this.climbs(x, y) || this.climbs(x, y + 1);
+  }
+
+  /** Where someone dropped from here would stop */
   landing (x: number, y: number): Point {
-    while (!this.solid(x, y + 1)) {
+    while (!this.stands(x, y)) {
       y++;
     }
     return { x, y };

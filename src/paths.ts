@@ -47,12 +47,19 @@ export class Paths {
   }
 }
 
-/** One move: along, or up a step. With nothing underfoot, the only way is down. */
+/** One move: along, up a step, or up or down a ladder. With nothing to stand on, the only way is down. */
 export function moves (world: World, x: number, y: number): Point[] {
-  if (!world.solid(x, y + 1)) {
-    return [{ x, y: y + 1 }];
+  const below = { x, y: y + 1 };
+  if (!world.stands(x, y)) {
+    return [below];
   }
   const found: Point[] = [];
+  if (world.climbs(x, y) && !world.solid(x, y - 1)) {
+    found.push({ x, y: y - 1 });
+  }
+  if (!world.solid(x, y + 1)) {
+    found.push(below);
+  }
   for (const side of [x - 1, x + 1]) {
     if (!world.solid(side, y)) {
       found.push({ x: side, y });

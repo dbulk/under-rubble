@@ -13,7 +13,11 @@ export const itemColors: Readonly<Record<ItemName, string>> = {
   wood: '#b98a54',
   coal: '#1f1f24',
   copper: '#e07b39',
-  iron: '#f0d2bd'
+  iron: '#f0d2bd',
+  ladder: '#d9a55f',
+  woodPick: '#b98a54',
+  copperPick: '#e07b39',
+  ironPick: '#f0d2bd'
 };
 
 type Box = readonly [left: number, top: number, width: number, height: number];
@@ -47,6 +51,13 @@ const looks: Readonly<Record<string, (context: CanvasRenderingContext2D, box: Bo
   trunk: (context, box) => {
     context.fillStyle = '#6b4a2b';
     part(context, box, 0.3, 0, 0.4, 1);
+  },
+  ladder: (context, box) => {
+    context.fillStyle = itemColors.ladder;
+    part(context, box, 0.12, 0, 0.12, 1);
+    part(context, box, 0.76, 0, 0.12, 1);
+    part(context, box, 0.12, 0.2, 0.76, 0.12);
+    part(context, box, 0.12, 0.7, 0.76, 0.12);
   }
 };
 

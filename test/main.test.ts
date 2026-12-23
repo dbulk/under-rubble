@@ -24,3 +24,22 @@ test('it plays without storage, takes keys, and stops while paused', async () =>
   assert.equal(isRunning(), false);
   assert.equal(look(element).title, 'Paused');
 });
+
+test('tools are made from the Make button, and play goes on after', async () => {
+  const element = document.createElement('under-rubble') as Rubble;
+  document.body.replaceChildren(element);
+  await settle();
+  look(element).click('Play');
+  element.game.carried.wood = 5;
+  press('e', 'KeyE');
+  assert.equal(look(element).title, 'Make');
+  const makes = [...element.shadowRoot?.querySelectorAll<HTMLButtonElement>('.bench button') ?? []];
+  makes[1].click();
+  makes[1].click();
+  makes[0].click();
+  makes[0].click();
+  assert.deepEqual([element.game.carried.woodPick, element.game.carried.ladder, element.game.carried.wood], [1, 3, 0]);
+  wait(1);
+  look(element).click('Done');
+  assert.equal(element.state, 'playing');
+});
