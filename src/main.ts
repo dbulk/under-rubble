@@ -22,7 +22,7 @@ Choose something along the bottom to build with, and tap a gap beside something 
 
 Start with wood from a tree. Make turns it into ladders, which you can climb, and a pickaxe, which stone needs. Better pickaxes dig harder things, faster. It's dark further down, and wood and coal make torches. New trees come up slowly on open earth under the sky.
 
-Falling more than four tiles hurts, and more the further it is. A ladder on the way down ends the fall there, so only the tiles above it count, and deep water breaks a fall of any height. Health comes back with time. With none left you wake at the surface with everything you had, and your jobs are forgotten. The way taken only includes a fall that hurts when there's no other way to walk. If you wake with the relic, take it back down to where you fell before bringing it up.
+Falling more than four tiles hurts, and more the further it is. A ladder on the way down ends the fall there, so only the tiles above it count, and deep water breaks a fall of any height. Health comes back with time. With none left you wake at the surface with everything you had, and your jobs are forgotten. The way taken only includes a fall that hurts when there's no other: something to dig is dug around to where that can be done, though never through what you built. If you wake with the relic, take it back down to where you fell before bringing it up.
 
 Some caves have water in them. It falls and spreads when you dig into it. Wading is slow, but you can't drown, and you can build in it to hold it back.
 

@@ -17,7 +17,7 @@ export interface Order extends Point {
 export interface Job extends Order {
   /** Whether there was no way to walk to it when last tried. Without a route either, it waits for the world to change. */
   blocked: boolean
-  /** For a dig that can't be walked to: what's left to dig on the way, in order, and then the job itself */
+  /** For a dig that can't be walked to, or only with a fall that hurts: what's left to dig on the way, in order, and then the job itself */
   route?: readonly Dig[]
 }
 
@@ -35,6 +35,8 @@ export class Jobs {
   private readonly carried: Carried;
   private stuck = false; // no job can be done until something changes
   private planned = -1; // the world's changes when routes were last worked out, or -1 to do it again
+  private readonly weighed = new Set<Job>(); // digs with a fall that hurts, that digging has been looked into for
+  private seen = -1; // the world's changes that holds for, as planned does
 
   constructor (world: World, carried: Carried) {
     this.world = world;
@@ -67,14 +69,19 @@ export class Jobs {
   retry (): void {
     this.stuck = false;
     this.planned = -1;
+    this.seen = -1;
   }
 
   /** Does some digging on the way to a job, which the other routes still hold after, if they did before */
   follow (dig: () => void): void {
     const held = this.planned === this.world.changes;
+    const seen = this.seen === this.world.changes;
     dig();
     if (held) {
       this.planned = this.world.changes;
+    }
+    if (seen) {
+      this.seen = this.world.changes;
     }
   }
 
@@ -100,22 +107,37 @@ export class Jobs {
 
   /**
    * What to do from here for the first job that can be done, or undefined if there's none. A walk with no way there is given up on, and lost.
-   * Jobs that take digging to get to wait for those that don't.
+   * Jobs that take digging to get to wait for those that don't. Digging to be spared a fall is done in turn.
    */
   next (from: Point): Next | 'lost' | undefined {
     if (this.list.length === 0 || this.stuck) {
       return undefined;
     }
     const paths = new Paths(this.world, from);
+    this.forget();
     let ready: Job | undefined;
     let place: Point | undefined;
     for (const job of this.list) {
       if (job.route !== undefined) {
-        continue; // it keeps digging, even if that opens a long way around
+        if (job.blocked) {
+          continue; // it keeps digging, even if that opens a long way around
+        }
+        place = job.route[0].from; // digging to be spared a fall
+        if (paths.distance(place.x, place.y) < Infinity) {
+          ready = job;
+          break;
+        }
+        job.route = undefined;
+        this.weighed.delete(job);
+        this.planned = -1;
       }
-      place = this.nearest(job, paths);
-      job.blocked = place === undefined;
-      if (place !== undefined) {
+      const found = this.nearest(job, paths);
+      place = found?.place;
+      job.blocked = found === undefined;
+      if (found !== undefined) {
+        if (job.kind === 'dig' && found.cost >= HARM) {
+          place = this.weigh(job, from, found.cost)?.[0].from ?? place;
+        }
         ready = job;
         break;
       }
@@ -148,9 +170,34 @@ export class Jobs {
     this.planned = world.changes;
     const jobs = this.list.filter((job) => job.kind === 'dig' && job.blocked && missing(carried, world, job.x, job.y) === undefined);
     if (jobs.length > 0) {
-      const routes = tunnels(world, from, jobs, this.wayTimes());
-      jobs.forEach((job, i) => { job.route = routes[i]; });
+      const ways = tunnels(world, from, jobs, this.wayTimes());
+      jobs.forEach((job, i) => { job.route = ways[i]?.route; });
     }
+  }
+
+  /** Once something has changed, drops what was dug to be spared a fall, to be looked into again */
+  private forget (): void {
+    if (this.seen !== this.world.changes) {
+      this.seen = this.world.changes;
+      this.weighed.clear();
+      for (const job of this.list) {
+        if (!job.blocked) {
+          job.route = undefined;
+        }
+      }
+    }
+  }
+
+  /** For a dig that can be walked to at this cost, with a fall in it: digs instead if that falls less far. Returns the way. It only looks once until something changes. */
+  private weigh (job: Job, from: Point, cost: number): readonly Dig[] | undefined {
+    if (!this.weighed.has(job)) {
+      this.weighed.add(job);
+      const [way] = tunnels(this.world, from, [job], this.wayTimes());
+      if (way !== undefined && way.harm < Math.floor(cost / HARM)) {
+        job.route = way.route;
+      }
+    }
+    return job.route;
   }
 
   /** How long each tile takes to dig on the way to somewhere else. What was built, and the relic, are only dug when asked for. */
@@ -162,9 +209,10 @@ export class Jobs {
   }
 
   /** The closest place to do a job from, where neither getting there nor digging from there means a fall that hurts, if there's one */
-  private nearest (job: Job, paths: Paths): Point | undefined {
+  private nearest (job: Job, paths: Paths): { place: Point, cost: number } | undefined {
     if (job.kind === 'walk') {
-      return paths.distance(job.x, job.y) < Infinity ? job : undefined;
+      const cost = paths.distance(job.x, job.y);
+      return cost < Infinity ? { place: job, cost } : undefined;
     }
     if (job.kind === 'dig' && missing(this.carried, this.world, job.x, job.y) !== undefined) {
       return undefined;
@@ -186,7 +234,7 @@ export class Jobs {
         }
       }
     }
-    return nearest;
+    return nearest && { place: nearest, cost: least };
   }
 
   /** What it takes from health to dig a tile from here, if that's what was holding them up */

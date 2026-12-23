@@ -260,6 +260,7 @@ export class Game {
 
   /** Takes health away, and wakes the digger at the surface if that was the last of it */
   hurt (harm: number): GameEvent[] {
+    this.orders.retry(); // there may be a safer way from where they've ended up
     this.health = Math.max(0, this.health - harm);
     if (this.health > 0) {
       return ['hurt'];

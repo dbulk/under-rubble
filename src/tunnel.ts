@@ -10,12 +10,19 @@ export interface Dig extends Point {
   readonly from: Point
 }
 
+export interface Way {
+  /** What to dig in order, ending with the target */
+  readonly route: Dig[]
+  /** What falls on the way would take from health */
+  readonly harm: number
+}
+
 /**
- * The quickest way to dig to each target, as what to dig in order, ending with the target. Undefined where there's none.
+ * The quickest way to dig to each target. Undefined where there's none.
  * The seconds a tile takes are Infinity for one that can't be dug on the way.
  * A way with a fall that hurts, such as through a floor over a cave, is only taken when there's no other.
  */
-export function tunnels (world: World, start: Point, targets: readonly Point[], seconds: (x: number, y: number) => number): (Dig[] | undefined)[] {
+export function tunnels (world: World, start: Point, targets: readonly Point[], seconds: (x: number, y: number) => number): (Way | undefined)[] {
   const { width } = world;
   const size = world.tiles.length;
   const at = (x: number, y: number): number => y * width + x;
@@ -125,7 +132,7 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
   }
 
   return targets.map((target, i) => {
-    const { place, corner } = ends[i];
+    const { cost, place, corner } = ends[i];
     if (place === NONE) {
       return undefined;
     }
@@ -134,6 +141,9 @@ export function tunnels (world: World, start: Point, targets: readonly Point[], 
       route.unshift(...(digs[step] ?? []).map((tile) => ({ ...tile, from: point(from[step]) })));
     }
     const last = point(place);
-    return [...route, ...corner === undefined ? [] : [{ ...corner, from: last }], { x: target.x, y: target.y, from: last }];
+    return {
+      route: [...route, ...corner === undefined ? [] : [{ ...corner, from: last }], { x: target.x, y: target.y, from: last }],
+      harm: Math.floor(cost / HARM)
+    };
   });
 }

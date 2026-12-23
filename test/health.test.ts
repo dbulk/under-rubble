@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HEAL, HEALTH, SAFE, wakingSpot } from '../src/falls.ts';
 import { Game, type GameEvent } from '../src/game.ts';
-import { AIR, EARTH, LADDER, PLANKS } from '../src/tiles.ts';
+import { AIR, EARTH, GRANITE, LADDER, PLANKS } from '../src/tiles.ts';
 import { World } from '../src/world.ts';
 
 const KEY: Readonly<Record<string, number>> = { '#': EARTH, H: LADDER };
@@ -207,5 +207,44 @@ test('an older save starts at full health, even one made in mid-fall, and health
   assert.equal(Game.restore({ ...hurt, health: 3 })?.health, 3);
   for (const bad of [{ health: 0 }, { health: HEALTH + 1 }, { health: 2.5 }, { health: '3' }, { fallen: -1 }, { fallen: NaN }, { relicRow: -1 }, { relicRow: hurt.height }]) {
     assert.equal(Game.restore({ ...hurt, ...bad }), undefined, JSON.stringify(bad));
+  }
+});
+
+/** Ore beside the bottom of an open shaft, with rock or something built all around the rest of it */
+function shaftWithOre (walls: 'none' | 'built' | 'hard'): Game {
+  const depth = SAFE + 4;
+  const game = draw('@     ', '## ###', ...Array.from({ length: depth - 1 }, () => '## ###'), '######', '######');
+  const { world } = game;
+  if (walls !== 'none') {
+    for (let y = 1; y < world.height; y++) {
+      for (let x = 0; x < world.width; x++) {
+        if (world.solid(x, y) && !(x === 3 && y === depth)) {
+          if (walls === 'built') {
+            world.build(x, y, PLANKS);
+          } else {
+            world.set(x, y, GRANITE);
+          }
+        }
+      }
+    }
+  }
+  return game;
+}
+
+test('ore at the bottom of an open shaft is reached by digging, not by jumping', () => {
+  const game = shaftWithOre('none');
+  game.tap(3, SAFE + 4);
+  const events = run(game, 60);
+  assert.ok(!events.includes('hurt'));
+  assert.deepEqual([game.jobs, game.world.get(3, SAFE + 4), game.health], [[], AIR, HEALTH]);
+});
+
+test('with no way to dig to it, the fall down the shaft is taken', () => {
+  for (const walls of ['built', 'hard'] as const) {
+    const game = shaftWithOre(walls);
+    game.tap(3, SAFE + 4);
+    const events = run(game, 60);
+    assert.deepEqual(events, ['hurt', 'dug'], walls);
+    assert.deepEqual([game.jobs, game.world.get(3, SAFE + 4)], [[], AIR], walls);
   }
 });
