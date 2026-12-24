@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
-import { Loop, MAX_FRAME, STEP } from '../src/loop.ts';
+import { Loop, MAX_FRAME, STEP } from '../loop.ts';
 
 // A screen that refreshes when told to
 let waiting = new Map<number, FrameRequestCallback>();

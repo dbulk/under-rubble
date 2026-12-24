@@ -6,7 +6,7 @@
     "start": "vite",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test test/*.test.ts prototype/test/*.test.ts",
     "build": "npm run typecheck && vite build",
     "core": "core/run wasm",
     "core:test": "core/run test && core/run wasm && node --test core/test/*.test.ts",

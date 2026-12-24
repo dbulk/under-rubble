@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Game } from '../src/game.ts';
-import { ITEM_NAMES } from '../src/items.ts';
-import { seeded } from '../src/random.ts';
-import { RECIPES } from '../src/recipes.ts';
-import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, STONE, TILES, TORCH, TRUNK, UNUSED } from '../src/tiles.ts';
-import { World, generate } from '../src/world.ts';
+import { Game } from '../game.ts';
+import { ITEM_NAMES } from '../items.ts';
+import { seeded } from '../random.ts';
+import { RECIPES } from '../recipes.ts';
+import { AIR, COAL, COPPER, EARTH, GRANITE, IRON, LADDER, PLANKS, STONE, TILES, TORCH, TRUNK, UNUSED } from '../tiles.ts';
+import { World, generate } from '../world.ts';
 
 const KEY = [' ', '#', 's', 'c', 'u', 'i', 'g', '|', 'p', 'H', 't']; // each tile, by its number
 

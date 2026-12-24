@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HEAL, HEALTH, SAFE, wakingSpot } from '../src/falls.ts';
-import { Game, type GameEvent } from '../src/game.ts';
-import { AIR, EARTH, GRANITE, LADDER, PLANKS } from '../src/tiles.ts';
-import { World } from '../src/world.ts';
+import { HEAL, HEALTH, SAFE, wakingSpot } from '../falls.ts';
+import { Game, type GameEvent } from '../game.ts';
+import { AIR, EARTH, GRANITE, LADDER, PLANKS } from '../tiles.ts';
+import { World } from '../world.ts';
 
 const KEY: Readonly<Record<string, number>> = { '#': EARTH, H: LADDER };
 

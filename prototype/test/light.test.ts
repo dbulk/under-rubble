@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAY, DAWN, NIGHT, NIGHTFALL, daylight } from '../src/day.ts';
-import { Game } from '../src/game.ts';
-import { BRIGHTEST, Light } from '../src/light.ts';
-import { AIR, EARTH, TILES, TORCH } from '../src/tiles.ts';
-import { World } from '../src/world.ts';
+import { DAY, DAWN, NIGHT, NIGHTFALL, daylight } from '../day.ts';
+import { Game } from '../game.ts';
+import { BRIGHTEST, Light } from '../light.ts';
+import { AIR, EARTH, TILES, TORCH } from '../tiles.ts';
+import { World } from '../world.ts';
 
 /** Earth under one row of sky */
 function buried (): { world: World, light: Light } {
