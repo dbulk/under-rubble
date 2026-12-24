@@ -51,6 +51,7 @@ class GameElement extends Shell {
   private warned = -AGAIN; // when, by the game's clock
   private growled = -GROWL;
   private readonly makeButton = this.button('Make', () => { this.openBench(); });
+  private readonly findButton = this.button('Find Me', () => { this.following = true; });
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
   private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.draw(); });
@@ -73,7 +74,7 @@ class GameElement extends Shell {
     }, { passive: false });
     this.page.prepend(canvas);
     this.page.append(this.health, this.note, this.bar.element);
-    this.page.querySelector('header')?.prepend(this.makeButton, this.button('Find Me', () => { this.following = true; }));
+    this.page.querySelector('header')?.prepend(this.makeButton, this.findButton);
   }
 
   protected newGame (): void {
@@ -92,6 +93,7 @@ class GameElement extends Shell {
   protected setPlaying (playing: boolean): void {
     this.touches.cancel();
     this.makeButton.disabled = !playing;
+    this.findButton.disabled = !playing;
     if (playing) {
       this.loop.start();
     } else {
