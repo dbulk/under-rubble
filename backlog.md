@@ -158,3 +158,4 @@ Measured on 24 December 2026, after #51, with the 20 miners that `src/busywork.t
 - When one order in a file is wrong, the lab only prints its usage. It should say which.
 - CI keeps every version of the C++ tools image in the repo's packages, at about a gigabyte each. They're free for now, but old ones have to be deleted by hand.
 - `core/clangd` was checked from the command line, but not yet inside VS Code.
+- `test/main.test.ts` failed once, on 24 December 2026: after a second of digging down there was no earth in the bag. Its world comes from the time of day, but 4,300 other seeds were all fine, so the cause isn't known. If it fails again, have it print the seed.
