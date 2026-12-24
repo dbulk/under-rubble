@@ -16,11 +16,11 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
-## Step 2: scale
+## Step 3: the lab
 
-1. **10,000 miners.** What gives way first is searching for paths. It was 85% of a tick, and still about 70% after making each search nearly three times faster. Walking and looking at everyone every tick are small, so having a walk cost an event a chunk isn't worth doing for speed. It's still wanted for finding who is in a chunk. Decide whether to go further, such as by keeping the way between a job and a chest, or searching by chunk first for long ways. A search gives up past 512 tiles or 32,768 looked at, and one that fails looks at everything in reach first, so many failing at once could be much slower. The benchmark doesn't measure that yet.
+Not broken into items yet. It's needs, roles, building and managers, as in the plan.
 
-Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here once step 2 has shown what holds up.
+Step 2, scale, is done. 10,000 miners digging and hauling take 2 to 8 ms a tick in WebAssembly, and up to 21 ms at worst with every tunnel blocked at once, after the first tick, when they all arrive. Most of it is searching for paths, and walking is small, so a walk can stay an event a tile. Don't work on speed again until something is slow.
 
 ## Before the game uses the C++
 
@@ -40,6 +40,8 @@ Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here 
 
 ## Small things
 
+- A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
+- CI builds the C++ tools image from nothing for every PR, which took 8 minutes once when apt was slow. Keep it between runs.
 - The miners in `lab bench` can get stuck in a long run. A lone one hauled nothing more between ticks 12,000 and 120,000. Keep runs short until that's found.
 - `/core.html` doesn't draw chests, or have a way to place one or unload. A chest also stays in the air when what's under it is dug.
 - Play back a run in `/core.html`, for finding out why someone did something: from the `lab run` line that C copies there, with pause, a tick at a time, and a miner's jobs and path shown.

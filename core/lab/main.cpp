@@ -22,7 +22,8 @@ int main(int count, char** args) {
                          "unload>:<x>:<y>]...\n"
                          "         where scatter:<count>:<wide>:<tall> is that many joins, at random places\n"
                          "       lab save, and the same as for run\n"
-                         "       lab bench, and the same, with everyone kept busy and the ticks timed");
+                         "       lab bench, and the same, with everyone kept busy and the ticks timed\n"
+                         "         where collapse:<tick> blocks every tunnel then");
     return 2;
   }
   for (const auto word : words) std::print("{} ", word);
