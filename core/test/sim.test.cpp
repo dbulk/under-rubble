@@ -10,6 +10,8 @@
 #include <charconv>
 #include <fstream>
 #include <limits>
+#include <optional>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -424,6 +426,31 @@ TEST_CASE("a crowd digging through each other's ways gets things done, and nobod
   }
 }
 
+TEST_CASE(
+    "each step goes on from the one before, by its kind, even in a crowd that builds under each other") {
+  Sim sim(4);
+  REQUIRE(replay::scatter(sim, "scatter:200:300:80"));
+  bench::Work work;
+  std::array<int, 6> kinds{};
+  for (int i = 0; i < 4000; ++i) {
+    work.give(sim);
+    sim.tick();
+    int wrong = 0;
+    for (std::uint32_t number = 1; number <= 201; ++number) {
+      const auto& person = *sim.person(number);
+      auto from = person.doing == core::Person::Doing::moving ? person.to : person.at;
+      for (const auto& step : std::views::reverse(person.path)) {
+        if (!core::follows(from, step)) ++wrong;
+        from = step.at;
+        ++kinds.at(static_cast<std::size_t>(step.how));
+      }
+    }
+    REQUIRE(wrong == 0);
+    if (i % 200 == 0) REQUIRE(Sim::load(sim.save()).has_value()); // which refuses any that don't
+  }
+  CHECK(std::ranges::min(kinds) > 0);
+}
+
 TEST_CASE("what's shut in by bedrock is given up on") {
   Sim sim(1);
   const auto start = miner(sim).at;
@@ -612,6 +639,45 @@ TEST_CASE("after digging deep they get back to a chest on the ground, in any lan
   CHECK(trips > 24);
   CHECK(dug >= trips * 19 / 20); // and not filled in again on the way
   CHECK(back == trips);
+}
+
+TEST_CASE("a way says how each step is made: over a drop, down one, up a step and straight up") {
+  using core::How;
+  const auto kinds = [](const std::optional<std::vector<core::Step>>& way) {
+    std::vector<How> found;
+    for (const auto& step : way.value_or(std::vector<core::Step>{})) found.insert(found.begin(), step.how);
+    return found;
+  };
+  constexpr std::int32_t y = -200; // in the sky, with only what's put there
+  core::World world(1);
+  const auto floor = [&world](std::int32_t x, std::int32_t down) {
+    world.set(x, y + down + 1, Tile::bedrock, 1);
+  };
+  core::Search search;
+  const auto open = [&](Point to) {
+    return kinds(search.find(world, {0, y}, to, [to](Point at) { return at == to; }));
+  };
+  const auto made = [&](Point to) {
+    return kinds(
+        search.ahead(world, {0, y}, to, 12,
+                     {.digging = [&](Point at) { return core::kind(world.front(at.x, at.y)).digging; },
+                      .fills = [](Point) { return true; },
+                      .tiles = 5,
+                      .willDo = [to](Point at) { return at == to; }}));
+  };
+  floor(0, 0);
+  floor(1, 0);
+  floor(2, -1);
+  floor(3, 1);
+  CHECK(open({2, y - 1}) == std::vector{How::walk, How::up});
+  CHECK(open({3, y + 1}) == std::vector{How::walk, How::up, How::drop, How::fall, How::fall});
+  CHECK(made({2, y - 1}) == std::vector{How::walk, How::up});
+  floor(-3, 0);
+  CHECK(made({-3, y}) == std::vector{How::bridge, How::bridge, How::walk});
+  for (std::int32_t up = 0; up < 4; ++up) { // walls that leave only one way
+    for (const auto side : {-1, 1}) world.set(side, y - up, Tile::bedrock, 1);
+  }
+  CHECK(made({0, y - 2}) == std::vector{How::rise, How::rise});
 }
 
 TEST_CASE("nobody walks into solid ground, and an open way is taken without changing anything") {
@@ -917,7 +983,7 @@ TEST_CASE("a level tunnel through caves can be walked from end to end") {
         core::Search search;
         const Point end{corner.x + size.wide - 1, floor};
         const auto way = search.find(sim.land(), {corner.x, floor}, end, [&](Point at) { return at == end; });
-        CHECK(way.value_or(std::vector<Point>{}).size() == 49);
+        CHECK(way.value_or(std::vector<core::Step>{}).size() == 49);
       }
     }
   }

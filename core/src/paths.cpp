@@ -13,8 +13,6 @@ namespace {
 constexpr std::int64_t furthest = 512; // tiles to the target, either way
 constexpr std::int64_t around = 64;    // tiles past the start and the target that a way can go
 
-bool solid(World& world, std::int32_t x, std::int32_t y) { return kind(world.front(x, y)).solid; }
-
 /** Whether a number is between two others, or not far outside */
 bool near(std::int64_t value, std::int64_t a, std::int64_t b) {
   return value >= std::min(a, b) - around && value <= std::max(a, b) + around;
@@ -22,20 +20,43 @@ bool near(std::int64_t value, std::int64_t a, std::int64_t b) {
 
 }
 
-bool stands(World& world, Point at) { return solid(world, at.x, at.y + 1); }
+bool blocked(World& world, Point at) { return kind(world.front(at.x, at.y)).solid; }
+
+bool stands(World& world, Point at) { return kind(world.front(at.x, at.y + 1)).solid; }
+
+std::optional<Point> inTheWay(World& world, Point from, Step step) {
+  const Point above{from.x, from.y - 1};
+  if (step.how == How::up && blocked(world, above)) return above; // room for their head
+  if (blocked(world, step.at)) return step.at;
+  return std::nullopt;
+}
+
+bool follows(Point from, Step step) {
+  const auto across = std::abs(std::int64_t{step.at.x} - from.x);
+  const auto down = std::int64_t{step.at.y} - from.y;
+  switch (step.how) {
+  case How::walk:
+  case How::drop:
+  case How::bridge: return across == 1 && down == 0;
+  case How::up: return across == 1 && down == -1;
+  case How::fall: return across == 0 && down == 1;
+  case How::rise: return across == 0 && down == -1;
+  }
+  return false;
+}
 
 Moves moves(World& world, Point from) {
   const auto [x, y] = from;
   Moves found;
   if (!stands(world, from)) {
-    found.add({x, y + 1});
+    found.add({{x, y + 1}, How::fall});
     return found;
   }
   for (const auto side : {x - 1, x + 1}) {
-    if (!solid(world, side, y)) {
-      found.add({side, y});
-    } else if (!solid(world, x, y - 1) && !solid(world, side, y - 1)) {
-      found.add({side, y - 1});
+    if (!blocked(world, {side, y})) {
+      found.add({{side, y}, How::walk});
+    } else if (const Step up{{side, y - 1}, How::up}; !inTheWay(world, from, up)) {
+      found.add(up);
     }
   }
   return found;
@@ -45,7 +66,7 @@ bool reaches(World& world, Point from, Point target) {
   const auto across = std::abs(std::int64_t{from.x} - target.x);
   const auto down = std::abs(std::int64_t{from.y} - target.y);
   if (across > 1 || down > 1) return false;
-  return across + down < 2 || !solid(world, from.x, target.y) || !solid(world, target.x, from.y);
+  return across + down < 2 || !blocked(world, {from.x, target.y}) || !blocked(world, {target.x, from.y});
 }
 
 std::size_t Search::slotOf(Point at) const {
@@ -55,11 +76,17 @@ std::size_t Search::slotOf(Point at) const {
   return slot;
 }
 
-void Search::visit(Point at, std::uint32_t before) {
+void Search::visit(Point at, std::uint32_t before, How how) {
   const auto slot = slotOf(at);
   if (slots[slot] != 0) return;
-  seen.push_back({at, before});
+  seen.push_back({at, before, how});
   slots[slot] = static_cast<std::uint32_t>(seen.size());
+}
+
+void Search::addBefore(std::vector<Step>& path, Step step) {
+  const bool along = step.how == How::walk || step.how == How::bridge;
+  if (along && !path.empty() && path.back().how == How::fall) step.how = How::drop;
+  path.push_back(step);
 }
 
 void Search::clear() {
@@ -67,22 +94,23 @@ void Search::clear() {
   for (; !seen.empty(); seen.pop_back()) slots[slotOf(seen.back().at)] = 0;
 }
 
-std::optional<std::vector<Point>> Search::find(World& world, Point from, Point target,
-                                               const std::function<bool(Point)>& willDo) {
+std::optional<std::vector<Step>> Search::find(World& world, Point from, Point target,
+                                              const std::function<bool(Point)>& willDo) {
   if (std::abs(std::int64_t{from.x} - target.x) > furthest) return std::nullopt;
   if (std::abs(std::int64_t{from.y} - target.y) > furthest) return std::nullopt;
   slots.resize(slotCount);
-  std::optional<std::vector<Point>> path;
-  visit(from, 0);
+  std::optional<std::vector<Step>> path;
+  visit(from, 0, How::walk);
   for (std::uint32_t next = 0; next < seen.size() && next < most; ++next) { // it grows as it goes
     const auto here = seen[next].at;
     if (willDo(here)) {
       path.emplace();
-      for (auto step = next; step != 0; step = seen[step].before) path->push_back(seen[step].at);
+      for (auto step = next; step != 0; step = seen[step].before)
+        addBefore(*path, {seen[step].at, seen[step].how});
       break;
     }
-    for (const auto to : moves(world, here)) {
-      if (near(to.x, from.x, target.x) && near(to.y, from.y, target.y)) visit(to, next);
+    for (const auto& [to, how] : moves(world, here)) {
+      if (near(to.x, from.x, target.x) && near(to.y, from.y, target.y)) visit(to, next, how);
     }
   }
   clear();
