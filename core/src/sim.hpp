@@ -18,14 +18,15 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 9;
+inline constexpr std::uint32_t saveVersion = 10;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
   /** To walk or unload where there's no open way, they dig and build one, but nobody walks into solid
    * ground. Unload puts everything they carry in the main chest, which is where it's at. Place
    * needs one of the material on them, and something solid beside the tile for it to hold on to. Clear
-   * digs a rectangle a tile at a time, and at is the one they're on. */
+   * digs a rectangle a tile at a time, and at is the one they're on. Where there's nothing under the last
+   * row they place a floor, from what they carry. */
   enum class Kind : std::uint8_t { walk, dig, unload, place, clear };
   Kind kind;
   Point at;
@@ -39,12 +40,25 @@ struct Job {
   Point corner{};
   Size size{};
   bool fromRight = false;
+  /** Whether they're going over it again, for holes in the floor that they had nothing to fill with the first
+   * time. They only do so once, so that it always ends. */
+  bool again = false;
 
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear; }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
+  /** Whether a tile is in the floor of what they're to clear, in the part they're done with */
+  [[nodiscard]] bool floored(Point tile) const;
+  /** Whether a tile is in the part of it that they've been over */
+  [[nodiscard]] bool cleared(Point tile) const { return clears(tile) && tile.y <= at.y; }
+  /** Goes back to the first tile to clear. What's still clear takes no time to go over again. */
+  void restart() { at = {fromRight ? corner.x + size.wide - 1 : corner.x, corner.y}; }
   /** Goes on to the next tile to clear, if there is one */
   bool advance();
+
+private:
+  /** Which way they're going along the row they're on */
+  [[nodiscard]] bool rightwards() const { return ((at.y - corner.y) % 2 == 0) != fromRight; }
 };
 
 inline constexpr std::int32_t usualSight = 12; // a first guess
@@ -130,8 +144,27 @@ private:
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);
+  /** Done with the tile they were digging, or it can't be done, which for a room leaves the rest of it */
+  void next(Person& person);
+  /** With no way to their first job. If it was a trip to the chest, what they needed the room for goes too,
+   * or they'd only set off again. */
+  void giveUp(Person& person);
+  /** Puts what someone carries in the chest. If they're only there to make room in the middle of clearing
+   * something, they keep a few tiles for its floor. */
+  void unload(Person& person);
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
+  /** Where the floor is missing under the tile they've just cleared, if it's in the last row */
+  std::optional<Point> holeUnder(const Job& job);
+  /** What someone is working on for their first job: the tile itself, or a hole to fill in the floor under
+   * it. With nothing to fill one with they leave it for now. When they come back, they take a tile from the
+   * walls or a low roof first, and never from the floor. */
+  struct Aim {
+    Point at;
+    bool hole = false;
+    bool hopeless = false;
+  };
+  Aim aim(const Person& person);
   /** Whether a tile could be placed somewhere empty, without the chest or a tree in it */
   bool fills(Point at);
   /** Whether someone making a way could place a tile here, either where they stand, to end up on top of it,

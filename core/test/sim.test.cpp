@@ -812,6 +812,14 @@ void finishAll(Sim& sim) {
   REQUIRE(idle(sim));
 }
 
+/** How many holes there are in the floor of what was cleared */
+std::int32_t holesUnder(Sim& sim, Point corner, core::Size size) {
+  std::int32_t holes = 0;
+  for (auto x = corner.x; x < corner.x + size.wide; ++x)
+    holes += core::stands(sim.land(), {x, corner.y + size.tall - 1}) ? 0 : 1;
+  return holes;
+}
+
 }
 
 TEST_CASE("shafts, level tunnels and rooms are cleared, whatever land they're in") {
@@ -828,6 +836,7 @@ TEST_CASE("shafts, level tunnels and rooms are cleared, whatever land they're in
         sim.order({1, 1, Kind::clear, corner, Tile::air, size});
         finishAll(sim);
         CHECK(leftIn(sim, corner, size) == 0);
+        CHECK(holesUnder(sim, corner, size) == 0);
         if (sim.chest().total() > 0) ++trips;
       }
     }
@@ -886,4 +895,65 @@ TEST_CASE("a room of no size, or too big, or too far away is refused") {
   CHECK(sim.hash() == before);
   CHECK(sim.order({1, 1, Kind::clear, {core::World::reach - 1, 0}, Tile::air, {most, most}}));
   settle(sim); // which is given up on
+}
+
+TEST_CASE("a level tunnel through caves can be walked from end to end") {
+  std::int32_t open = 0;
+  for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+    for (const auto down : {15, 40, 90}) {
+      for (const auto tall : {1, 3}) {
+        CAPTURE(seed);
+        CAPTURE(down);
+        CAPTURE(tall);
+        Sim sim(seed);
+        const Point corner{-20, miner(sim).at.y + down};
+        const core::Size size{50, tall};
+        open += holesUnder(sim, corner, size);
+        sim.order({1, 1, Kind::clear, corner, Tile::air, size});
+        finishAll(sim);
+        CHECK(leftIn(sim, corner, size) == 0);
+        CHECK(holesUnder(sim, corner, size) == 0);
+        const auto floor = corner.y + tall - 1;
+        core::Search search;
+        const Point end{corner.x + size.wide - 1, floor};
+        const auto way = search.find(sim.land(), {corner.x, floor}, end, [&](Point at) { return at == end; });
+        CHECK(way.value_or(std::vector<Point>{}).size() == 49);
+      }
+    }
+  }
+  CHECK(open > 100); // so there were caves to cross
+}
+
+TEST_CASE("a tunnel that starts in a cave, before they've anything to place, still gets all of its floor") {
+  // They start in a cave with nothing to place, so they have to come back for the first of it
+  Sim sim(3);
+  const Point corner{-20, miner(sim).at.y + 15};
+  constexpr core::Size size{50, 1};
+  REQUIRE_FALSE(core::stands(sim.land(), corner));
+  sim.order({1, 1, Kind::clear, corner, Tile::air, size});
+  sim.tick();
+  while (!idle(sim) && sim.now() < 20000) {
+    // Stopping and carrying on at any point makes no difference
+    if (sim.now() % 7 == 0) {
+      auto again = Sim::load(sim.save());
+      const bool loaded = again && again->hash() == sim.hash();
+      REQUIRE(loaded);
+      if (again) sim = std::move(*again);
+    }
+    sim.tick();
+  }
+  REQUIRE(idle(sim));
+  CHECK(holesUnder(sim, corner, size) == 0);
+}
+
+TEST_CASE("a tree trunk where the floor should be is cut and filled in") {
+  Sim sim(1);
+  const Point corner{4, miner(sim).at.y + 10};
+  constexpr core::Size size{8, 2};
+  const Point trunk{corner.x + 4, corner.y + size.tall};
+  sim.land().set(trunk.x, trunk.y, Tile::trunk, 2);
+  sim.order({1, 1, Kind::clear, corner, Tile::air, size});
+  finishAll(sim);
+  CHECK(holesUnder(sim, corner, size) == 0);
+  CHECK(miner(sim).carried.has(Tile::trunk));
 }
