@@ -47,9 +47,8 @@ Nothing is left here for now. Ask Dave.
 
 Mostly `vite.config.ts`, `package.json`, `.github/workflows`, and new files for saves.
 
-1. **Ship `core.wasm` with the game.** `npm run build` builds it, so the `check` job in `ci.yml` and the release workflow need the tools image too. Done when `core.wasm` is in the release zip, and loads by a relative path from another site's folder.
-2. **Keep a world in the browser.** Compressed, and writing only the chunks that changed since the last save. A changed chunk takes about 430 bytes, or a third of that with gzip, so size isn't a worry yet. Time may be: all of a 21 MB save, from 10,000 miners, took 128 ms to write natively. It needs a small change in `src/core-worker.ts`, which is track B's, so wait for its scenarios. Done when a world carries on after the page is closed and opened again, and the game still works when storage is blocked.
-3. **Remove the prototype's rules,** and the tests that go with them. This waits until the game itself runs on the C++. Dave decides first what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
+1. **Keep a world in the browser.** Compressed, and writing only the chunks that changed since the last save. A changed chunk takes about 430 bytes, or a third of that with gzip, so size isn't a worry yet. Time may be: all of a 21 MB save, from 10,000 miners, took 128 ms to write natively. It needs a small change in `src/core-worker.ts`, which is track B's, so wait for its scenarios. Done when a world carries on after the page is closed and opened again, and the game still works when storage is blocked.
+2. **Remove the prototype's rules,** and the tests that go with them. This waits until the game itself runs on the C++. Dave decides first what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
 
 ### After these
 
