@@ -32,9 +32,12 @@ public:
   /** How many things there are in all */
   [[nodiscard]] std::uint32_t total() const;
   [[nodiscard]] bool hasRoom(Tile what) const;
+  [[nodiscard]] bool has(Tile what) const;
 
   /** Fills slots that have some already, then empty ones. Returns how many there was no room for. */
   std::uint32_t add(Tile what, std::uint32_t count);
+  /** Takes one out, if there is one */
+  void remove(Tile what);
   /** Moves everything there's room for, and keeps the rest */
   void moveTo(Inventory& other);
 

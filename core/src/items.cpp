@@ -16,6 +16,8 @@ bool Inventory::hasRoom(Tile what) const {
              used, [what](const Stack& stack) { return stack.what == what && stack.count < mostInSlot; });
 }
 
+bool Inventory::has(Tile what) const { return std::ranges::contains(used, what, &Stack::what); }
+
 std::uint32_t Inventory::add(Tile what, std::uint32_t count) {
   for (auto& stack : used) {
     if (stack.what != what || stack.count >= mostInSlot) continue;
@@ -29,6 +31,16 @@ std::uint32_t Inventory::add(Tile what, std::uint32_t count) {
     count -= fits;
   }
   return count;
+}
+
+void Inventory::remove(Tile what) {
+  // From the last slot with any, as the ones before it are full
+  for (auto slot = used.end(); slot != used.begin();) {
+    --slot;
+    if (slot->what != what) continue;
+    if (--slot->count == 0) used.erase(slot);
+    return;
+  }
 }
 
 void Inventory::moveTo(Inventory& other) {

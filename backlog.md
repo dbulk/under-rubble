@@ -11,9 +11,9 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 ## Where it is
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
-- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig and unload into chests by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer.
+- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload into chests and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who and what is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chests. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself.
-- The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. An order has room for a material, which none takes yet.
+- The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` is the only one that takes a material so far.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
@@ -30,11 +30,10 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 Mostly `core/src`, its tests, and the replays.
 
-1. **Place what they dug.** An order, `place`, to put a tile they carry somewhere in reach, or to walk there and do it. Done when a miner can fill a hole, and build a step to climb out of a pit.
-2. **Get unstuck.** They strand themselves, and only an order to dig gets them out, up a step at a time. In a test of 41 deep digs, 38 got out that way. Walking and unloading should dig, or place tiles, when there's no open way. Done when a miner at the bottom of a pit gets back to a chest at the top by themselves. Climbing may come into it later.
-3. **Dig more than staircases.** Shafts, level tunnels and rooms, made by removing and placing, as the shape of what they dig is most of what there is to watch. Break it into smaller items first.
-4. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
-5. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+1. **Get unstuck.** They strand themselves, and only an order to dig gets them out, up a step at a time. In a test of 41 deep digs, 38 got out that way. Walking and unloading should dig, or place tiles, when there's no open way. Done when a miner at the bottom of a pit gets back to a chest at the top by themselves. Climbing may come into it later. Placing a tile where they stand lifts them onto it, so anyone with enough tiles and nothing overhead can get straight up.
+2. **Dig more than staircases.** Shafts, level tunnels and rooms, made by removing and placing, as the shape of what they dig is most of what there is to watch. Break it into smaller items first.
+3. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
+4. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
 
 ### Track B: the panel
 
@@ -79,6 +78,7 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 - A chest stays in the air when what's under it is dug.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
 - The miners in `lab bench` can get stuck in a long run. A lone one hauled nothing more between ticks 12,000 and 120,000. Keep runs short until that's found.
+- `/core.html` doesn't show someone placing a tile until it's there, as it does for digging.
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - When one order in a file is wrong, the lab only prints its usage. It should say which.
