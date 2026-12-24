@@ -4,27 +4,37 @@ import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
 import { OrderForm } from './order-form.ts';
-import { carriedLines } from './carried.ts';
-import { drawPlan, planLines } from './plan.ts';
+import { icon } from './icons.ts';
+import { MinerPanel } from './miner-panel.ts';
+import { drawPlan } from './plan.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
+const SPEEDS = [1, 2, 5, 20, Infinity]; // times
+const GLIDE = 250; // ms or so for the view to catch up with someone it follows
+const BRIEFLY = 4000; // ms
 const STILL = 4; // pixels the pointer can move and still be clicking
 // By tile number: air, earth, stone, coal, copper, iron, granite, trunk, bedrock
 const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22]];
 
 const canvas = document.querySelector('canvas')!;
 const message = document.querySelector<HTMLOutputElement>('#message')!;
-const worldText = document.querySelector<HTMLOutputElement>('#world')!;
-const minerText = document.querySelector<HTMLOutputElement>('#miner')!;
-const carriedText = document.querySelector<HTMLOutputElement>('#carried')!;
+const tickText = document.querySelector<HTMLOutputElement>('#tick')!;
+const pointerText = document.querySelector<HTMLOutputElement>('#pointer')!;
+const nearText = document.querySelector<HTMLOutputElement>('#near')!;
+const hashText = document.querySelector<HTMLOutputElement>('#hash')!;
+const minerPanel = new MinerPanel(document.querySelector<HTMLElement>('#miner')!);
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
+const followButton = document.querySelector<HTMLButtonElement>('#follow')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause')!;
+const stepButton = document.querySelector<HTMLButtonElement>('#step')!;
+const speedButtons = document.querySelector<HTMLElement>('#speeds')!;
+const runMenu = document.querySelector<HTMLElement>('#run-menu')!;
+const notice = document.querySelector<HTMLElement>('#notice')!;
 const keepingText = document.querySelector<HTMLOutputElement>('#keeping')!;
 const startForm = document.querySelector<HTMLFormElement>('#start')!;
 const runText = document.querySelector<HTMLOutputElement>('#run')!;
 const saveButton = document.querySelector<HTMLButtonElement>('#save')!;
-const skipButton = document.querySelector<HTMLButtonElement>('#skip')!;
 const fileInput = document.querySelector<HTMLInputElement>('#file')!;
 const seedInput = document.querySelector<HTMLInputElement>('[name=seed]')!;
 const minersInput = document.querySelector<HTMLInputElement>('[name=miners]')!;
@@ -47,7 +57,11 @@ let chosen = 1; // whose orders are being given
 let orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
 let scenario: Scenario | undefined; // that's being played, or was
 let paused = false;
+let speed = 1;
+let following = false; // the chosen miner, with the view
+let drawn = 0; // when the last frame was
 let drawing = false; // which waits to know where to look
+let telling: ReturnType<typeof setTimeout> | undefined; // until it goes by itself
 let begun = false; // that there's a frame to come
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
@@ -82,12 +96,13 @@ function hear (data: Reply): void {
   if (data.type === 'opened') {
     ({ seed, miners } = data.about);
     showAbout();
-    if (data.kept) runText.textContent = 'Carrying on from when it was last open.';
-    if (data.refused) runText.textContent = 'The world that was kept is damaged or from another version, so this is a new one.';
+    if (data.kept) tell('Carrying on from when it was last open.', BRIEFLY);
+    if (data.refused) tell('The world that was kept is damaged or from another version, so this is a new one.');
     return;
   }
   if (data.type === 'keeping') {
-    keepingText.textContent = data.why === undefined ? '' : `This world isn't being kept in the browser. ${data.why}`;
+    keepingText.textContent = data.why === undefined ? '' : 'Not being kept in the browser';
+    keepingText.title = data.why ?? '';
     return;
   }
   if (data.type === 'kept') {
@@ -96,8 +111,7 @@ function hear (data: Reply): void {
   }
   if (data.type === 'ended') {
     pause(true);
-    skipButton.hidden = true;
-    runText.textContent = verdict(data);
+    tell(verdict(data));
     return;
   }
   if (data.tick !== news?.tick) heard = performance.now();
@@ -108,6 +122,14 @@ function hear (data: Reply): void {
   for (const piece of data.pieces) {
     if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
   }
+}
+
+/** Over the world, until it's closed, or for so many ms */
+function tell (text: string, lasts?: number): void {
+  clearTimeout(telling);
+  runText.textContent = text;
+  notice.hidden = text === '';
+  if (lasts !== undefined) telling = setTimeout(() => { tell(''); }, lasts);
 }
 
 /** What to say at the end of a scenario */
@@ -149,7 +171,8 @@ function watchScreen (): void {
 /** How far through what they're doing someone is by now. Nothing changes between ticks, so the part of one gone
  * by since can be filled in. */
 function progress ({ part, lasts }: Person, time: number): number {
-  const since = Math.min(1, Math.max(0, time - heard) / 1000 * TICKS_PER_SECOND);
+  // At full speed there's no telling how long a tick takes
+  const since = speed === Infinity ? 0 : Math.min(1, Math.max(0, time - heard) / 1000 * TICKS_PER_SECOND * speed);
   return lasts === 0 ? 0 : Math.min(1, part + since / lasts);
 }
 
@@ -160,8 +183,22 @@ function corner (person: Person, time: number): Point {
   return { x: at.x + (to.x - at.x) * moved, y: at.y + (to.y - at.y) * moved };
 }
 
+/** Moves the view towards the chosen miner, smoothly, as they go a tile at a time and turn often */
+function followChosen (time: number, passed: number): void {
+  if (!following || news?.chosen.number !== chosen || !news.chosen.person) return;
+  const { x, y } = corner(news.chosen.person, time);
+  const [right, down] = [x + 0.5 - camera.x, y + 0.5 - camera.y];
+  const outside = Math.abs(right) * camera.zoom > canvas.clientWidth / 2 || Math.abs(down) * camera.zoom > canvas.clientHeight / 2;
+  // Sooner when they're faster, and at once from out of sight or at full speed
+  const part = outside || speed === Infinity ? 1 : 1 - Math.exp(-passed * Math.sqrt(speed) / GLIDE);
+  camera.x += right * part;
+  camera.y += down * part;
+}
+
 function frame (time: number): void {
   requestAnimationFrame(frame);
+  const passed = time - drawn;
+  drawn = time;
   if (!drawing) return; // another run is starting
   const width = Math.round(canvas.clientWidth * devicePixelRatio);
   const height = Math.round(canvas.clientHeight * devicePixelRatio);
@@ -169,6 +206,7 @@ function frame (time: number): void {
     canvas.width = width;
     canvas.height = height;
   }
+  followChosen(time, passed);
   watchScreen();
 
   const scale = camera.zoom * devicePixelRatio;
@@ -210,16 +248,12 @@ function frame (time: number): void {
   const aiming = orderForm.point(over);
   if (over) markTile(box(over.x, over.y, 1), aiming ? '#ffc933' : '#ffffff');
 
-  say(worldText, [
-    `tick ${news?.tick ?? 0}${paused ? ', paused' : ''}`,
-    `${crowd.people.length} miners around here${crowd.chest ? `, and the chest, with ${crowd.chest.holding} in it` : ''}`,
-    `pointer at ${over ? `${over.x}, ${over.y}` : '-'}`,
-    hash ? `${hash.value} at tick ${hash.tick}` : ''
-  ]);
-  if (about) {
-    say(carriedText, about.carried ? carriedLines(about.carried) : []);
-    say(minerText, about.person && about.plan ? planLines(about.person, about.plan) : [`There's no miner ${chosen}`]);
-  }
+  const tick = news?.tick ?? 0;
+  say(tickText, `Tick ${tick}${scenario && tick < scenario.ticks ? ` of ${scenario.ticks}` : ''}`);
+  say(nearText, `Miners around here: ${crowd.people.length}${crowd.chest ? `. In the chest: ${crowd.chest.holding}` : ''}`);
+  say(pointerText, `Pointer: ${over ? `${over.x}, ${over.y}` : '-'}`);
+  say(hashText, hash ? `${hash.value} at tick ${hash.tick}` : '');
+  if (about) minerPanel.show(about);
 }
 
 /** Around the outside, so that even a small tile can still be seen, with a dark edge to show up on any color */
@@ -233,14 +267,15 @@ function markTile ([x, y, wide, tall]: readonly [number, number, number, number]
 }
 
 /** Only when it's different, so that it can be selected */
-function say (output: HTMLOutputElement, lines: string[]): void {
-  const text = lines.join('\n');
+function say (output: HTMLOutputElement, text: string): void {
   if (output.textContent !== text) output.textContent = text;
 }
 
+const menuOpen = (): boolean => document.querySelector(':popover-open') !== null;
+
 let press: { readonly id: number, readonly x: number, readonly y: number, dragging: boolean } | undefined;
 canvas.addEventListener('pointerdown', event => {
-  if (press !== undefined || event.button !== 0) return;
+  if (press !== undefined || event.button !== 0 || menuOpen()) return; // a click outside a menu only closes it
   press = { id: event.pointerId, x: event.offsetX, y: event.offsetY, dragging: false };
   canvas.setPointerCapture(event.pointerId);
 });
@@ -252,6 +287,7 @@ canvas.addEventListener('pointermove', event => {
   if (press?.id === event.pointerId) {
     if (!press.dragging && Math.hypot(here.x - press.x, here.y - press.y) > STILL) {
       press.dragging = true;
+      follow(false);
       last = press;
     }
     if (press.dragging) {
@@ -310,6 +346,7 @@ canvas.addEventListener('wheel', event => {
   const pixels = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 30);
   const before = toWorld(event.offsetX, event.offsetY);
   camera.zoom = Math.min(LARGEST, Math.max(SMALLEST, camera.zoom * Math.exp(-pixels / 500)));
+  if (following) return; // so the middle stays
   const after = toWorld(event.offsetX, event.offsetY);
   camera.x += before.x - after.x; // what's under the pointer stays there
   camera.y += before.y - after.y;
@@ -329,10 +366,14 @@ async function copyRun (): Promise<void> {
 }
 
 const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['u', 'unload']]);
+function follow (on: boolean): void {
+  following = on;
+  followButton.setAttribute('aria-pressed', String(on));
+}
 const find = (): void => { ask({ type: 'find', person: chosen }); };
 addEventListener('keydown', event => {
   const { key, ctrlKey, metaKey, target } = event;
-  if (key === 'Escape' && orderForm.putDown()) return;
+  if (key === 'Escape' && (menuOpen() || orderForm.putDown())) return;
   if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return; // they're typing
   if (key === 'Escape') order('stop', { x: 0, y: 0 });
   if (key === 'Home') find();
@@ -342,12 +383,14 @@ addEventListener('keydown', event => {
     if (!event.repeat) pause(!paused);
   }
   if (key === '.') step();
+  if (key.toLowerCase() === 'f' && !event.repeat) follow(!following);
   if (key.toLowerCase() === 'c') void copyRun();
   const kind = AT_POINTER.get(key.toLowerCase());
   if (kind !== undefined && pointer !== undefined) order(kind, toWorld(pointer.x, pointer.y));
 });
 
 document.querySelector('#find')!.addEventListener('click', find);
+followButton.addEventListener('click', () => { follow(!following); });
 copyButton.addEventListener('click', () => { void copyRun(); });
 chosenInput.addEventListener('input', () => {
   if (chosenInput.validity.valid) choose(chosenInput.valueAsNumber);
@@ -369,40 +412,42 @@ async function loadFile (file: File): Promise<void> {
   try {
     read = readScenario(await file.text());
   } catch (error) {
-    runText.textContent = `${file.name} can't be played. ${(error as Error).message}`;
+    tell(`${file.name} can't be played. ${(error as Error).message}`);
     return;
   }
   scenario = read;
   seed = BigInt(read.seed);
   miners = read.miners;
   begin();
-  runText.textContent = `Playing ${file.name}, to tick ${read.ticks}.`;
+  tell(`Playing ${file.name}, to tick ${read.ticks}. Max gets there soonest.`);
 }
 
+saveButton.addEventListener('click', () => {
+  runMenu.hidePopover();
+  ask({ type: 'keep' });
+});
+document.querySelector('#dismiss')!.addEventListener('click', () => { tell(''); });
 startForm.addEventListener('submit', event => {
   event.preventDefault(); // it would load the page again, which carries on with the same world
   seed = BigInt(seedInput.value);
   miners = minersInput.valueAsNumber;
   scenario = undefined;
+  runMenu.hidePopover();
   begin();
 });
-saveButton.addEventListener('click', () => { ask({ type: 'keep' }); });
 document.querySelector('#load')!.addEventListener('click', () => { fileInput.click(); });
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
   fileInput.value = ''; // so that the same one can be loaded again
+  runMenu.hidePopover();
   if (file) void loadFile(file);
-});
-skipButton.addEventListener('click', () => {
-  if (paused) pause(false);
-  ask({ type: 'skip' });
 });
 
 // The world waits while nobody can see it
 function play (): void { ask({ type: 'play', on: !paused && !document.hidden }); }
 function pause (on: boolean): void {
   paused = on;
-  pauseButton.textContent = paused ? 'Play' : 'Pause';
+  pauseButton.replaceChildren(icon(paused ? 'play' : 'pause')!, paused ? 'Play' : 'Pause');
   play();
 }
 function step (): void {
@@ -410,7 +455,27 @@ function step (): void {
   ask({ type: 'step' });
 }
 pauseButton.addEventListener('click', () => { pause(!paused); });
-document.querySelector('#step')!.addEventListener('click', step);
+stepButton.prepend(icon('step')!);
+stepButton.addEventListener('click', step);
+
+function setSpeed (times: number): void {
+  speed = times;
+  for (const [i, button] of [...speedButtons.children].entries()) button.setAttribute('aria-pressed', String(SPEEDS[i] === speed));
+  ask({ type: 'speed', times });
+}
+for (const times of SPEEDS) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = times === Infinity ? 'Max' : `${times}×`;
+  button.addEventListener('click', () => { setSpeed(times); });
+  speedButtons.append(button);
+}
+
+// Or the space bar would press the last button clicked, and not pause
+document.addEventListener('click', ({ target, detail }) => {
+  if (detail > 0 && target instanceof Element) target.closest('button')?.blur();
+});
+
 document.addEventListener('visibilitychange', play);
 
 function showAbout (): void {
@@ -439,16 +504,16 @@ function begin (opening = false): void {
   orders = [];
   drawing = false;
   keepingText.textContent = '';
-  runText.textContent = '';
+  tell('');
   showAbout();
   if (!opening) history.replaceState(null, '', `?${new URLSearchParams({ seed: String(seed), miners: String(miners) })}`);
-  skipButton.hidden = scenario === undefined;
   const address = new URL(wasm, location.href).href;
   if (scenario) ask({ type: 'replay', wasm: address, scenario });
   else if (opening) ask({ type: 'open', wasm: address, ...asked.has('seed') || asked.has('miners') ? { seed, miners } : {} });
   else ask({ type: 'start', wasm: address, seed, miners });
   choose(1);
   chosenInput.value = '1';
+  setSpeed(speed);
   pause(false);
 }
 begin(true);
