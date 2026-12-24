@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 
@@ -21,15 +22,25 @@ function build (): Promise<void> {
 
 /**
  * Makes `import url from 'core.wasm'` build the C++ first. While serving, saving a C++ file builds
- * it again and reloads the page, or shows the compiler's errors over it.
+ * it again and reloads the page, or shows the compiler's errors over it. A build always has
+ * core.wasm in it, even while the game doesn't import it.
  */
 export function core (): Plugin {
   let building: Promise<void> | undefined;
+  const built = (): Promise<void> => building ??= build().finally(() => { building = undefined; });
+  let serving = false;
   return {
     name: 'core',
+    configResolved ({ command }) { serving = command === 'serve'; },
+    async buildStart () {
+      if (serving) return;
+      await built();
+      // The same file as an import gives, so there's only ever one
+      this.emitFile({ type: 'asset', name: 'core.wasm', source: await readFile(`${here}build/wasm/core.wasm`) });
+    },
     async resolveId (id) {
       if (id !== 'core.wasm') return;
-      await (building ??= build().finally(() => { building = undefined; }));
+      await built();
       return `${here}build/wasm/core.wasm?url&no-inline`;
     },
     configureServer (server) {
