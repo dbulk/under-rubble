@@ -19,6 +19,14 @@ It fills the box it's given, so give it a height. The `index.html` in the folder
 
 Also stored is the sound setting, in `localStorage`, under a key starting with `under-rubble:`.
 
+### Your name or logo
+
+Set `byline`, `byline-logo` or both, and the start screen shows them under the game's name. With `byline-logo-dark` too, it shows whichever logo suits its background:
+
+```html
+<under-rubble byline="by Us" byline-logo="/logo.svg"></under-rubble>
+```
+
 ### Sound
 
 By itself the game has its own sound button. Set `effects-volume`, from 0 to 1, and it uses that and hides its button. The element's `channels` property lists the sounds it has, `['effects']` here.

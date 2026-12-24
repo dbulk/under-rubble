@@ -1,5 +1,5 @@
+import type { Volume } from '@dbulk/game-shell';
 import type { GameEvent } from './game.ts';
-import { load, save } from './storage.ts';
 
 const VOLUME = 0.08;
 
@@ -15,10 +15,12 @@ const tones: Record<GameEvent, { pitch: number, seconds: number }> = {
 };
 
 export class Sound {
-  muted = load('muted') === true;
-  /** Set from outside the game, from 0 to 1. Once set, it replaces the game's own on/off setting. */
-  hostVolume: number | undefined;
+  private readonly volume: Volume;
   private context: AudioContext | undefined;
+
+  constructor (volume: Volume) {
+    this.volume = volume;
+  }
 
   /** Browsers only allow sound after a click or key press, so call this from one */
   unlock (): void {
@@ -32,13 +34,8 @@ export class Sound {
     this.context = undefined;
   }
 
-  toggle (): void {
-    this.muted = !this.muted;
-    save('muted', this.muted);
-  }
-
   play (event: GameEvent): void {
-    const volume = this.hostVolume ?? (this.muted ? 0 : 1);
+    const volume = this.volume.of('effects');
     if (volume === 0 || this.context === undefined) {
       return;
     }

@@ -1,4 +1,4 @@
-import { el } from './dom.ts';
+import { el } from '@dbulk/game-shell';
 import type { Game } from './game.ts';
 import { ITEMS, ITEM_NAMES, type ItemName } from './items.ts';
 import { itemColors } from './looks.ts';
