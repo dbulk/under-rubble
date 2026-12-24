@@ -26,18 +26,47 @@ inline constexpr std::uint32_t placing = 3; // ticks
  * with the square of how far it is. */
 inline constexpr std::int32_t furthestSight = 64;
 
+/** How a step is made. Nothing else says so: where it goes isn't enough to tell, and what's there may have
+ * changed since it was planned. On a way they make, whatever is in the way of any of them is dug first. Saves
+ * hold these. */
+enum class How : std::uint8_t {
+  /** Along, onto a floor. On a way they make, they place one if there's none by then. */
+  walk,
+  /** Along and up one, onto the tile beside them */
+  up,
+  /** Along, to go down from there, so it needs no floor */
+  drop,
+  /** Straight down */
+  fall,
+  /** Straight up, by placing a tile where they stand */
+  rise,
+  /** Along, onto a floor that they place first */
+  bridge
+};
+
+/** One step of a way */
+struct Step {
+  /** Where it goes */
+  Point at;
+  How how = How::walk;
+  bool operator==(const Step&) const = default;
+};
+
+// What can be walked through and stood on. Every way, open or made, goes by these two.
+/** Whether a tile has to be dug before anyone can be in it */
+bool blocked(World& world, Point at);
 /** Whether someone here stays up */
 bool stands(World& world, Point at);
 
 /** The few moves there are from a tile. Not a vector, as a search makes one for every tile it looks at. */
 class Moves {
 public:
-  void add(Point to) { found.at(count++) = to; }
-  [[nodiscard]] const Point* begin() const { return found.data(); }
-  [[nodiscard]] const Point* end() const { return std::next(found.data(), count); }
+  void add(Step to) { found.at(count++) = to; }
+  [[nodiscard]] const Step* begin() const { return found.data(); }
+  [[nodiscard]] const Step* end() const { return std::next(found.data(), count); }
 
 private:
-  std::array<Point, 2> found{};
+  std::array<Step, 2> found{};
   std::uint8_t count = 0;
 };
 
@@ -51,8 +80,11 @@ bool reaches(World& world, Point from, Point target);
 /** The tile to dig first when a target is next to them, but around a closed corner */
 std::optional<Point> closedCorner(World& world, Point from, Point target);
 
-/** The next tile to dig before taking a step of a tunnel, or rising a tile, if there is one */
-std::optional<Point> inTheWay(World& world, Point from, Point to);
+/** The next tile to dig before taking a step, if there is one */
+std::optional<Point> inTheWay(World& world, Point from, Step step);
+
+/** Whether a step of its kind goes from one tile to the other */
+bool follows(Point from, Step step);
 
 /** Roughly how many steps are left. Up counts for more, as it takes room along the way, and what's too steep
  * for steps straight there for a little more again. */
@@ -84,24 +116,23 @@ public:
    * around the start and the target, and at a limited number of tiles, so the same search always gives up at
    * the same point.
    */
-  std::optional<std::vector<Point>> find(World& world, Point from, Point target,
-                                         const std::function<bool(Point)>& willDo);
+  std::optional<std::vector<Step>> find(World& world, Point from, Point target,
+                                        const std::function<bool(Point)>& willDo);
 
   /**
    * The start of a way to a target by digging and placing, from what can be seen within so many tiles, last
    * move first. It goes to somewhere that will do, or part of the way to wherever in sight looks best. They
-   * may not be able to walk back. A move straight up is made by placing a tile where they stand, and one
-   * along to where there's no floor, without the fall after it, by placing the floor. Nothing if there's
-   * nowhere to go.
+   * may not be able to walk back. Nothing if there's nowhere to go.
    */
-  std::optional<std::vector<Point>> ahead(World& world, Point from, Point target, std::int32_t sight,
-                                          const Means& means);
+  std::optional<std::vector<Step>> ahead(World& world, Point from, Point target, std::int32_t sight,
+                                         const Means& means);
 
 private:
   struct Seen {
     Point at;
-    /** Where in `seen` it was come to from */
+    /** Where in `seen` it was come to from, and how. For ahead(), any fall after it is part of the same. */
     std::uint32_t before;
+    How how;
   };
   /** Every tile come to so far, in order */
   std::vector<Seen> seen;
@@ -125,7 +156,9 @@ private:
 
   /** The slot that a tile has, or would get */
   [[nodiscard]] std::size_t slotOf(Point at) const;
-  void visit(Point at, std::uint32_t before);
+  void visit(Point at, std::uint32_t before, How how);
+  /** Adds the step before the first of a way */
+  static void addBefore(std::vector<Step>& path, Step step);
   /** Empties only the slots that were used, which for most searches are few */
   void clear();
 };

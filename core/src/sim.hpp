@@ -18,7 +18,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 10;
+inline constexpr std::uint32_t saveVersion = 11;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -75,7 +75,7 @@ struct Person {
   std::uint64_t end = 0;
   std::deque<Job> jobs;
   /** The rest of the way to the first job, or the start of it when they're making it, last move first */
-  std::vector<Point> path;
+  std::vector<Step> path;
   /** Whether that way is one to dig and build as they go, and not one that was open */
   bool making = false;
   /** The fewest steps there have been left to what they're making a way towards, and how many times they've
@@ -189,12 +189,12 @@ private:
   [[nodiscard]] bool passThrough(Point at, std::uint32_t by) const;
   /** Whether it's so of anyone who could be in a tile, or on their way in */
   template <typename Is> [[nodiscard]] bool anyoneNear(Point at, const Is& is) const;
-  /** Moves everyone in a tile that has just been placed to the top of it */
-  void lift(Point at);
+  /** Moves everyone in a tile that someone has just placed to the top of it */
+  void lift(Point at, std::uint32_t by);
   /** Starts on digging a tile, or on a trip to the chest if there's no room for it */
   void startDigging(Person& person, Point at);
   /** The way to someone's first job, or nothing if they give up on it */
-  std::optional<std::vector<Point>> look(Person& person, std::uint32_t number);
+  std::optional<std::vector<Step>> look(Person& person, std::uint32_t number);
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;
 };
 

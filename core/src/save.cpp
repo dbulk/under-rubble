@@ -114,7 +114,10 @@ void add(Writer& writer, const Person& person) {
     writer.add(static_cast<std::uint8_t>(job.again));
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
-  for (const auto step : person.path) add(writer, step);
+  for (const auto& step : person.path) {
+    add(writer, step.at);
+    writer.add(step.how);
+  }
   writer.add(static_cast<std::uint8_t>(person.making));
   writer.add(person.closest);
   writer.add(person.tries);
@@ -160,7 +163,17 @@ Person takePerson(Reader& reader, std::uint64_t now) {
     person.jobs.push_back(job);
   }
   const auto steps = reader.take<std::uint32_t>();
-  for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
+  for (std::uint32_t i = 0; i < steps && reader.good(); ++i) {
+    const auto at = takePoint(reader);
+    person.path.push_back({at, reader.take(How::bridge)});
+  }
+  // Each step has to go from where the one before it ends, last first
+  for (std::size_t i = 0; i < person.path.size() && reader.good(); ++i) {
+    const auto from = i + 1 < person.path.size()      ? person.path[i + 1].at
+                      : person.doing == Doing::moving ? person.to
+                                                      : person.at;
+    if (!follows(from, person.path[i])) reader.refuse();
+  }
   person.making = reader.take(std::uint8_t{1}) != 0;
   person.closest = reader.take<std::uint32_t>();
   person.tries = reader.take<std::uint32_t>();

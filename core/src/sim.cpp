@@ -42,7 +42,7 @@ Tile leastMissed(const Person& person) {
 bool placesFrom(World& world, Point from, Point target, Tile what) {
   if (!stands(world, from)) return false;
   if (from != target) return reaches(world, from, target);
-  return !kind(what).solid || !kind(world.front(from.x, from.y - 1)).solid;
+  return !kind(what).solid || !blocked(world, {from.x, from.y - 1});
 }
 
 /** Whether someone standing here is in the right spot to fill a hole in the floor. They do it from above, or
@@ -197,7 +197,6 @@ void Sim::finish(Person& person, std::uint32_t number) {
     // If it can't be done any more, choose() sees to why
     const auto job = person.jobs.front();
     const bool ordered = job.kind == Job::Kind::place; // and not just to get higher
-    const bool floor = job.kind == Job::Kind::clear && person.path.empty();
     const auto at = person.to;
     const auto material = ordered ? job.material : leastMissed(person);
     if (ordered ? canPlace(person, job) && placesFrom(world, person.at, at, material) && !taken(at, number)
@@ -209,10 +208,10 @@ void Sim::finish(Person& person, std::uint32_t number) {
           if (each.cleared(at)) each.restart();
         }
       }
-      if (person.at == at && core::kind(material).solid) lift(at);
+      if (person.at == at && core::kind(material).solid) lift(at, number);
       if (ordered) {
         drop(person);
-      } else if (!floor && person.at == person.path.back()) { // and not a floor they've yet to step onto
+      } else if (!person.path.empty() && person.path.back().how == How::rise) { // which that was
         person.path.pop_back();
       }
     }
@@ -317,21 +316,26 @@ bool Sim::fills(Point at) {
 }
 
 bool Sim::canBuild(const Person& person, std::uint32_t number, Point at) {
-  const auto solid = [this](Point tile) { return core::kind(world.front(tile.x, tile.y)).solid; };
-  if (at == person.at && solid({at.x, at.y - 1})) return false;
-  return tilesToPlace(person) > 0 && stands(world, person.at) && fills(at) && !solid(at) &&
+  if (at == person.at && blocked(world, {at.x, at.y - 1})) return false;
+  return tilesToPlace(person) > 0 && stands(world, person.at) && fills(at) && !blocked(world, at) &&
          !stayIn(at, number);
 }
 
 std::optional<Point> Sim::missing(const Person& person) {
   if (!person.making || person.path.empty()) return std::nullopt;
-  const auto next = person.path.back();
-  if (next == Point{person.at.x, person.at.y - 1}) return person.at;
-  const Point floor{next.x, next.y + 1};
-  const bool falls = person.path.size() > 1 && person.path[person.path.size() - 2] == floor;
-  if (next.y != person.at.y || falls || stands(world, next)) return std::nullopt;
-  // With nothing to place they just go, as the way may have been cut short where they fall
-  return tilesToPlace(person) > 0 ? std::optional(floor) : std::nullopt;
+  const auto [to, how] = person.path.back();
+  switch (how) {
+  case How::rise: return person.at;
+  case How::walk:
+  case How::bridge:
+    // With nothing to place they just go
+    if (stands(world, to) || tilesToPlace(person) == 0) return std::nullopt;
+    return Point{to.x, to.y + 1};
+  case How::up:
+  case How::drop:
+  case How::fall: return std::nullopt;
+  }
+  return std::nullopt;
 }
 
 template <typename Is> bool Sim::anyoneNear(Point at, const Is& is) const {
@@ -361,7 +365,7 @@ bool Sim::passThrough(Point at, std::uint32_t by) const {
   });
 }
 
-void Sim::lift(Point at) {
+void Sim::lift(Point at, std::uint32_t by) {
   const Point top{at.x, at.y - 1};
   const auto here = presence.in(World::placeOf(at.x, at.y)).people; // a copy, as they may leave the chunk
   for (const auto number : here) {
@@ -369,14 +373,14 @@ void Sim::lift(Point at) {
     if (person.at != at) continue;
     presence.move(number, at, top);
     person.at = top;
-    if (person.end == ticks) continue; // they're done, as is whoever placed it
-    // What they were doing may be out of reach now
-    person.doing = Person::Doing::nothing;
-    person.path.clear();
+    if (number == by) continue; // that was their next step, if they're making a way
+    person.path.clear();        // which doesn't start from here
+    // What they were doing may be out of reach now, unless they're done with it
+    if (person.end != ticks) person.doing = Person::Doing::nothing;
   }
 }
 
-std::optional<std::vector<Point>> Sim::look(Person& person, std::uint32_t number) {
+std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number) {
   const auto& job = person.jobs.front();
   const auto kind = job.kind;
   const auto [target, hole, hopeless] = aim(person);
@@ -450,7 +454,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
   using Doing = Person::Doing;
   if (!stands(world, person.at)) {
     const Point below{person.at.x, person.at.y + 1};
-    if (!person.path.empty() && person.path.back() == below) {
+    if (!person.path.empty() && person.path.back().how == How::fall) {
       person.path.pop_back();
     } else {
       person.path.clear(); // it wasn't meant to go this way
@@ -513,13 +517,12 @@ void Sim::choose(Person& person, std::uint32_t number) {
       const auto next = person.path.back();
       const auto block = person.making ? inTheWay(world, person.at, next) : std::nullopt;
       if (block) {
-        const bool climbs =
-            next.y < person.at.y && next.x != person.at.x; // which needs something to climb onto
-        good = digging(*block) > 0 && (!climbs || core::kind(world.front(next.x, person.at.y)).solid);
+        // A step up needs something to climb onto
+        good = digging(*block) > 0 && (next.how != How::up || blocked(world, {next.at.x, person.at.y}));
       } else if (const auto needed = missing(person)) {
         good = canBuild(person, number, *needed);
       } else {
-        good = std::ranges::contains(moves(world, person.at), next);
+        good = std::ranges::contains(moves(world, person.at), next.at, &Step::at);
       }
     }
     if (!good) {
@@ -540,7 +543,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
       return;
     }
     person.path.pop_back();
-    begin(person, Doing::moving, next, walking);
+    begin(person, Doing::moving, next.at, walking);
     return;
   }
 }
@@ -578,7 +581,10 @@ std::uint64_t Sim::hash() const {
       hash.add(job.again);
     }
     hash.add(static_cast<std::uint32_t>(person.path.size()));
-    for (const auto step : person.path) add(hash, step);
+    for (const auto& [at, how] : person.path) {
+      add(hash, at);
+      hash.add(how);
+    }
     hash.add(person.making);
     hash.add(person.closest);
     hash.add(person.tries);

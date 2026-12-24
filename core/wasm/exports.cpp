@@ -151,7 +151,7 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
           static_cast<std::int32_t>(person->closest), static_cast<std::int32_t>(person->tries),
           person->sight};
   for (auto step = person->path.rbegin(); step != person->path.rend(); ++step) {
-    plan.insert(plan.end(), {step->x, step->y});
+    plan.insert(plan.end(), {step->at.x, step->at.y});
   }
   for (const auto& job : person->jobs) {
     const auto at = job.kind == core::Job::Kind::clear ? job.corner : job.at;

@@ -22,8 +22,8 @@ namespace {
 constexpr std::uint32_t closing = 30;        // ticks they'd rather spend than close the way behind them
 constexpr std::int32_t highest = -(1 << 28); // higher than anywhere to stand, so that Mode fits in y
 
-bool solid(World& world, Point at) { return kind(world.front(at.x, at.y)).solid; }
 Point under(Point at) { return {at.x, at.y + 1}; }
+Point above(Point at) { return {at.x, at.y - 1}; }
 
 /** Which ways they can go next. A tile can be come to in each, and they're searched as if they were separate
  * places, with the mode in the last bits of y. */
@@ -45,21 +45,14 @@ std::uint32_t stepsLeft(Point from, Point target) {
 
 std::optional<Point> closedCorner(World& world, Point from, Point target) {
   const Point corner{target.x, from.y};
-  if (std::abs(target.x - from.x) != 1 || std::abs(target.y - from.y) != 1 || !solid(world, corner) ||
-      !solid(world, {from.x, target.y}))
+  if (std::abs(target.x - from.x) != 1 || std::abs(target.y - from.y) != 1 || !blocked(world, corner) ||
+      !blocked(world, {from.x, target.y}))
     return std::nullopt;
   return corner;
 }
 
-std::optional<Point> inTheWay(World& world, Point from, Point to) {
-  const Point above{from.x, from.y - 1};
-  if (to.y < from.y && solid(world, above)) return above;
-  if (solid(world, to)) return to;
-  return std::nullopt;
-}
-
-std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point target, std::int32_t sight,
-                                                const Means& means) {
+std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point target, std::int32_t sight,
+                                               const Means& means) {
   if (from.y < highest) return std::nullopt;
   slots.resize(slotCount);
   const auto distance = [from](Point at) {
@@ -78,15 +71,17 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
     return std::tie(a.estimate, a.place) > std::tie(b.estimate, b.place);
   };
   /** Takes note of a way to somewhere, if it's the quickest so far */
-  const auto reach = [&](Point packed, std::uint32_t before, std::uint32_t cost, std::uint32_t spare) {
+  const auto reach = [&](Point packed, How how, std::uint32_t before, std::uint32_t cost,
+                         std::uint32_t spare) {
     auto known = slots[slotOf(packed)];
     if (known == 0) {
-      visit(packed, before);
+      visit(packed, before, how);
       costs.push_back(cost);
       spares.push_back(spare);
       known = static_cast<std::uint32_t>(seen.size());
     } else if (cost < costs[known - 1]) {
       seen[known - 1].before = before;
+      seen[known - 1].how = how;
       costs[known - 1] = cost;
       spares[known - 1] = spare;
     } else {
@@ -96,7 +91,7 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
     std::ranges::push_heap(queue, later);
   };
 
-  reach(pack(from, Mode::either), 0, 0, means.tiles);
+  reach(pack(from, Mode::either), How::walk, 0, 0, means.tiles);
   std::uint32_t end = 0; // where to go, which is the closest place seen if there's nothing better
   bool arrives = false;
   while (!queue.empty()) {
@@ -116,69 +111,57 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
     }
     if (edge) continue;
 
-    /** Digs what's in the way of a step, takes it, and falls as far as it goes */
-    const auto step = [&](Point to, Mode next) {
-      auto cost = costs[place] + (to.x == here.x ? 0 : walking);
-      auto spare = spares[place];
-      for (const auto tile : {Point{here.x, here.y - 1}, to}) {
-        if ((tile != to && to.y >= here.y) || !solid(world, tile)) continue;
+    /** Digs what's in the way of a step, which adds to what it costs and to what they have to place. False if
+     * it can't be dug. */
+    const auto open = [&](Step to, std::uint32_t& cost, std::uint32_t& spare) {
+      const auto dig = [&](Point tile) {
+        if (!blocked(world, tile)) return true;
         const auto takes = means.digging(tile);
-        if (takes == 0) return;
         cost += takes;
         ++spare;
-      }
-      if (to.y > here.y) cost += falling;
-      while (!(means.passing && to == target) && distance(to) <= sight && !solid(world, under(to))) {
+        return takes > 0;
+      };
+      return (to.how != How::up || dig(above(here))) && dig(to.at);
+    };
+    /** Takes a step, and falls as far as it goes */
+    const auto step = [&](Step next, Mode after) {
+      auto [to, how] = next;
+      auto cost = costs[place] + (how == How::fall ? falling : walking);
+      auto spare = spares[place];
+      if (!open(next, cost, spare)) return;
+      while (!(means.passing && to == target) && distance(to) <= sight && !stands(world, to)) {
         to = under(to);
         cost += falling;
       }
-      if (distance(to) > sight) to = {to.x, to.y - 1}; // they'll see the rest on the way down
-      if (distance(to) <= sight) reach(pack(to, to.y > here.y ? Mode::either : next), place, cost, spare);
+      if (distance(to) > sight) to = above(to); // they'll see the rest on the way down
+      if (distance(to) <= sight)
+        reach(pack(to, to.y > here.y ? Mode::either : after), how, place, cost, spare);
     };
-    /** Digs what's overhead, and places a tile to stand on */
-    const auto rise = [&] {
-      const Point above{here.x, here.y - 1};
-      auto cost = costs[place] + placing + closing;
+    /** Takes a step that needs a tile placed first */
+    const auto build = [&](Step to, Point tile, std::uint32_t takes, Mode after) {
+      auto cost = costs[place] + placing + takes;
       auto spare = spares[place];
-      if (solid(world, above)) {
-        const auto takes = means.digging(above);
-        if (takes == 0) return;
-        cost += takes;
-        ++spare;
-      }
-      if (spare > 0 && means.fills(here)) reach(pack(above, Mode::either), place, cost, spare - 1);
+      if (!open(to, cost, spare)) return;
+      if (spare > 0 && means.fills(tile)) reach(pack(to.at, after), to.how, place, cost, spare - 1);
     };
-    /** Digs what's in the way along, and places a floor there to go over a drop */
-    const auto bridge = [&](Point to, Mode next) {
-      if (solid(world, under(to))) return;
-      auto cost = costs[place] + placing + walking;
-      auto spare = spares[place];
-      if (solid(world, to)) {
-        const auto takes = means.digging(to);
-        if (takes == 0) return;
-        cost += takes;
-        ++spare;
-      }
-      if (spare > 0 && means.fills(under(to))) reach(pack(to, next), place, cost, spare - 1);
-    };
-    step(under(here), Mode::either);
-    rise();
+    step({under(here), How::fall}, Mode::either);
+    build({above(here), How::rise}, here, closing, Mode::either);
     for (const auto way : {Mode::left, Mode::right}) {
       if (mode != Mode::either && mode != way) continue;
-      const auto side = way == Mode::left ? here.x - 1 : here.x + 1;
-      step({side, here.y}, way);
-      bridge({side, here.y}, way);
-      if (solid(world, {side, here.y})) step({side, here.y - 1}, way);
+      const Point side{way == Mode::left ? here.x - 1 : here.x + 1, here.y};
+      step({side, How::walk}, way);
+      if (!stands(world, side)) build({side, How::bridge}, under(side), walking, way);
+      if (blocked(world, side)) step({above(side), How::up}, way);
     }
   }
 
-  std::vector<Point> path;
+  std::vector<Step> path;
   for (auto at = end; at != 0; at = seen[at].before) {
     const auto to = tileOf(seen[at].at);
     const auto last = tileOf(seen[seen[at].before].at);
-    // Along and then down, or just down, or straight up
-    for (auto y = to.y; y > last.y; --y) path.push_back({to.x, y});
-    if (to.x != last.x || to.y < last.y) path.push_back({to.x, std::min(to.y, last.y)});
+    const auto how = seen[at].how;
+    for (auto y = to.y; y > last.y; --y) addBefore(path, {{to.x, y}, How::fall});
+    if (how != How::fall) addBefore(path, {{to.x, std::min(to.y, last.y)}, how});
   }
   clear();
   costs.clear();
@@ -189,7 +172,7 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
   // around, or they could go back and forth between two that look as good.
   if (!arrives && means.within == UINT32_MAX && path.size() > 4) {
     auto rest = path.begin() + static_cast<std::ptrdiff_t>(path.size() / 2);
-    while (rest != path.begin() && *std::prev(rest) == under(*rest)) --rest; // or a fall looks like a bridge
+    while (rest != path.begin() && std::prev(rest)->how == How::fall) --rest; // nor stop in mid-air
     path.erase(path.begin(), rest);
   }
   return path;
