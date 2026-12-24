@@ -43,7 +43,7 @@ The simulation is being rewritten in C++, in `core/`. The game doesn't use it ye
 
 `core/run` lists the rest. For an editor, set clangd's path to `core/clangd` (in VS Code, `"clangd.path": "${workspaceFolder}/core/clangd"`), and run the tests once first. To use your own clang, CMake, Ninja and Emscripten instead of the container, set `CORE_DOCKER=0`.
 
-`core/test/replays.txt` has what the lab was asked, and the hash it came to, which has to be the same in every build. A change to the rules changes the hashes, and one to how land is made needs a new `generatorVersion` too: `npm run lab` prints the new lines. To keep them the same everywhere, the simulation uses whole numbers, its own random numbers, each worked out from the seed and the place it's for, and nothing whose order or size depends on the machine, such as `std::hash` or `size_t` in anything that's hashed or saved.
+`core/test/replays.txt` has what the lab was asked, and the hash it came to, which has to be the same in every build. A change to the rules changes the hashes, one to how land is made needs a new `generatorVersion` too, and one to what is in a save, all of which is in `core/src/save.cpp`, a new `saveVersion`. A `save` line has the checksum at the end of a save, so it changes with any of these: `npm run lab` prints the new lines. To keep them the same everywhere, the simulation uses whole numbers, its own random numbers, each worked out from the seed and the place it's for, and nothing whose order or size depends on the machine, such as `std::hash` or `size_t` in anything that's hashed or saved.
 
 ## License
 

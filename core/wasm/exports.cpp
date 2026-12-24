@@ -4,6 +4,8 @@
 #include <emscripten/emscripten.h>
 
 #include <array>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -12,7 +14,10 @@ struct Handle {
   core::Sim sim;
   std::vector<core::Tile> seen;         // what sim_look last gave
   std::array<std::int32_t, 8> person{}; // and sim_person
+  std::vector<std::uint8_t> saved{};    // and sim_save
 };
+
+std::vector<std::uint8_t> incoming; // a save on its way in
 
 }
 
@@ -20,6 +25,23 @@ extern "C" {
 
 EMSCRIPTEN_KEEPALIVE Handle* sim_new(std::uint64_t seed) { return new Handle{core::Sim(seed), {}}; }
 EMSCRIPTEN_KEEPALIVE void sim_free(Handle* handle) { delete handle; }
+/** Writes a save, and returns how long it is. sim_saved is where. */
+EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save(Handle* handle) {
+  handle->saved = handle->sim.save();
+  return static_cast<std::uint32_t>(handle->saved.size());
+}
+EMSCRIPTEN_KEEPALIVE const std::uint8_t* sim_saved(const Handle* handle) { return handle->saved.data(); }
+/** Makes room for a save to be copied into, for sim_load to use */
+EMSCRIPTEN_KEEPALIVE std::uint8_t* sim_room(std::uint32_t size) {
+  incoming.resize(size);
+  return incoming.data();
+}
+/** Null if the save is refused */
+EMSCRIPTEN_KEEPALIVE Handle* sim_load() {
+  const auto bytes = std::exchange(incoming, {});
+  auto sim = core::Sim::load(bytes);
+  return sim ? new Handle{std::move(*sim), {}} : nullptr;
+}
 EMSCRIPTEN_KEEPALIVE void sim_tick(Handle* handle, std::uint32_t times) {
   for (std::uint32_t i = 0; i < times; ++i) handle->sim.tick();
 }

@@ -4,6 +4,10 @@ interface Exports {
   _initialize? (): void
   sim_new (seed: bigint): number
   sim_free (sim: number): void
+  sim_save (sim: number): number
+  sim_saved (sim: number): number
+  sim_room (size: number): number
+  sim_load (): number
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
   sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number): number
@@ -60,23 +64,28 @@ export interface Sim {
   /** One chunk's tiles, row by row, straight from the simulation's memory: read them, but don't keep them */
   look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
   person (number: number): Person | undefined
+  /** Everything needed to carry on later, exactly as if it had never stopped */
+  save (): Uint8Array<ArrayBuffer>
   free (): void
 }
 
-export type NewSim = (seed: bigint) => Sim;
+export interface Core {
+  start (seed: bigint): Sim
+  /** Carries on from a save. Undefined if it's damaged, or from another version. */
+  load (save: Uint8Array): Sim | undefined
+}
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
 /** Loads core.wasm, from its bytes or from a fetch of it */
-export async function loadCore (source: BufferSource | Promise<Response>): Promise<NewSim> {
+export async function loadCore (source: BufferSource | Promise<Response>): Promise<Core> {
   const imports = { env: { emscripten_notify_memory_growth () {} } };
   const { instance } = source instanceof Promise
     ? await WebAssembly.instantiateStreaming(source, imports)
     : await WebAssembly.instantiate(source, imports);
   const core = instance.exports as unknown as Exports;
   core._initialize?.();
-  return seed => {
-    const sim = core.sim_new(seed);
+  const wrap = (sim: number): Sim => {
     return {
       tick: (times = 1) => core.sim_tick(sim, times),
       now: () => Number(core.sim_now(sim)),
@@ -94,7 +103,20 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
         const [doing, x, y, toX, toY, gone, lasts, jobs] = new Int32Array(core.memory.buffer, start, 8);
         return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: doing === 0 ? 0 : gone / lasts, jobs };
       },
+      save: () => {
+        const size = core.sim_save(sim);
+        return new Uint8Array(core.memory.buffer, core.sim_saved(sim), size).slice();
+      },
       free: () => core.sim_free(sim)
     };
+  };
+  return {
+    start: seed => wrap(core.sim_new(seed)),
+    load: save => {
+      const room = core.sim_room(save.length); // which can move the memory, so it's looked up after
+      new Uint8Array(core.memory.buffer, room, save.length).set(save);
+      const sim = core.sim_load();
+      return sim === 0 ? undefined : wrap(sim);
+    }
   };
 }

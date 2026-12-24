@@ -12,20 +12,20 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
 - The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it, and `/core.html` shows a piece. It ticks 20 times a second, with one miner in it who walks and digs by order, and gives up on what can't be reached.
+- A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
 ## Step 1: the core
 
 Done when both builds give the same world from the same seed and orders, and it can be seen in the browser.
 
-1. **Saves.** Versioned from the first one: the version of the generator, the seed, the tick, the chunks that changed, the people and the orders waiting. A save from another version of either is refused, until the first release. Done when saving, loading and carrying on gives the same hash as never having stopped, a save moves between the two builds, and a damaged one is refused without a crash.
-2. **In the browser.** The simulation in a web worker, with `src/core.html` showing a part of the world to pan and zoom. Send only the chunks on screen, and only when they change. Moving the view must not change the hash. Done when you can look around, give an order and watch it happen while the page stays smooth.
+1. **In the browser.** The simulation in a web worker, with `src/core.html` showing a part of the world to pan and zoom. Send only the chunks on screen, and only when they change. Moving the view must not change the hash. Done when you can look around, give an order and watch it happen while the page stays smooth.
 
 ## Step 2: scale
 
-3. **Benchmark first.** A lab command that reports the time per tick, average and worst, for a given world and number of miners.
-4. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
-5. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
+2. **Benchmark first.** A lab command that reports the time per tick, average and worst, for a given world and number of miners.
+3. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
+4. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
 
 Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here once step 2 has shown what holds up.
 
