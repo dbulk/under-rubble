@@ -57,6 +57,9 @@ public:
   /** How many times a chunk has been changed, without making it */
   [[nodiscard]] std::uint32_t changes(Place place) const;
 
+  /** Where the chunks that changed are, always in the same order */
+  [[nodiscard]] std::vector<Place> changed() const;
+
   /** Throws away every chunk that nobody has changed */
   void forget();
 
@@ -69,9 +72,12 @@ public:
   /** What the land is in a rectangle of chunks, whether or not anyone has changed it */
   [[nodiscard]] std::uint64_t landHash(Place first, std::int32_t wide, std::int32_t tall);
 
-  /** Writes the chunks that changed. The rest can be made again. */
+  /** Writes the chunks that changed, but not how many. The rest can be made again. */
   void save(Writer& writer) const;
-  /** Takes them back, in place of any there are now. After a refusal it's not to be used. */
+  /** Writes one of them, just as save() does */
+  void saveChunk(Writer& writer, Place place) const;
+  /** Takes back how many and then each, in place of any there are now. After a refusal it's not to be used.
+   */
   void load(Reader& reader);
 
   /** Whether a chunk is within reach */
@@ -97,8 +103,6 @@ private:
     return *last;
   }
   Chunk& lookUp(Place place);
-  /** Where the chunks that changed are, always in the same order */
-  [[nodiscard]] std::vector<Place> changed() const;
   static constexpr std::size_t at(std::int32_t x, std::int32_t y) {
     return static_cast<std::size_t>(y & (chunkSize - 1)) * chunkSize +
            static_cast<std::size_t>(x & (chunkSize - 1));

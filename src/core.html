@@ -25,7 +25,7 @@
 <aside>
   <section>
     <h2>World</h2>
-    <form>
+    <form id="start">
       <label>seed<input name="seed" required pattern="[0-9]+" title="A whole number, from 0"></label>
       <label>busy miners<input name="miners" type="number" required min="0" step="1"></label>
       <button>Start again</button>
@@ -35,6 +35,7 @@
       <button id="step" type="button">One tick</button>
     </div>
     <output id="world"></output>
+    <output id="keeping"></output>
     <div class="row">
       <button id="save" type="button">Save run</button>
       <button id="load" type="button">Load run</button>

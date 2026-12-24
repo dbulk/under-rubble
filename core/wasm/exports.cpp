@@ -14,8 +14,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  std::vector<std::int32_t> crowd{};                   // and sim_person, sim_plan, sim_carried or sim_crowd
-  std::vector<std::uint8_t> saved{};                   // and sim_save
+  std::vector<std::int32_t> crowd{}; // and sim_person, sim_plan, sim_carried, sim_crowd or sim_changed
+  std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
 
 std::vector<std::uint8_t> incoming; // a save on its way in
@@ -49,7 +49,27 @@ EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save(Handle* handle) {
   return static_cast<std::uint32_t>(handle->saved.size());
 }
 EMSCRIPTEN_KEEPALIVE const std::uint8_t* sim_saved(const Handle* handle) { return handle->saved.data(); }
-/** Makes room for a save to be copied into, for sim_load to use */
+/** The same for the start of a save in parts, and then for each chunk that sim_changed lists */
+EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save_start(Handle* handle) {
+  handle->saved = handle->sim.saveStart();
+  return static_cast<std::uint32_t>(handle->saved.size());
+}
+EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save_chunk(Handle* handle, std::int32_t x, std::int32_t y) {
+  handle->saved = handle->sim.saveChunk({x, y});
+  return static_cast<std::uint32_t>(handle->saved.size());
+}
+/** How many chunks have been changed, then where each is and how many times, in the order they're saved */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_changed(Handle* handle) {
+  const auto& land = std::as_const(handle->sim).land();
+  const auto places = land.changed();
+  auto& changed = handle->crowd;
+  changed = {static_cast<std::int32_t>(places.size())};
+  for (const auto place : places) {
+    changed.insert(changed.end(), {place.x, place.y, static_cast<std::int32_t>(land.changes(place))});
+  }
+  return changed.data();
+}
+/** Makes room for a save to be copied into, for sim_load or sim_load_parts to use */
 EMSCRIPTEN_KEEPALIVE std::uint8_t* sim_room(std::uint32_t size) {
   incoming.resize(size);
   return incoming.data();
@@ -58,6 +78,12 @@ EMSCRIPTEN_KEEPALIVE std::uint8_t* sim_room(std::uint32_t size) {
 EMSCRIPTEN_KEEPALIVE Handle* sim_load() {
   const auto bytes = std::exchange(incoming, {});
   auto sim = core::Sim::load(bytes);
+  return sim ? new Handle{std::move(*sim), {}} : nullptr;
+}
+/** The same for one in parts, joined together */
+EMSCRIPTEN_KEEPALIVE Handle* sim_load_parts() {
+  const auto bytes = std::exchange(incoming, {});
+  auto sim = core::Sim::loadParts(bytes);
   return sim ? new Handle{std::move(*sim), {}} : nullptr;
 }
 EMSCRIPTEN_KEEPALIVE void sim_tick(Handle* handle, std::uint32_t times) {

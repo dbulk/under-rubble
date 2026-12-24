@@ -25,7 +25,7 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 - The world has one main chest, where the first miner starts, with room for everything. Someone who comes to a tile they've no room for goes there first, then walks back and carries on (`trip` in `core/src/sim.hpp`). On the way there, what they've no room for is lost. If they can't get there, they give up on the tile too.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause and go on a tick at a time, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and lists what they carry (`src/carried.ts`, from `sim_carried`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` is the only one that takes a material so far, and `clear` the only one that takes a size. `clear` digs out a rectangle, which can be a shaft, a level tunnel or a room, a row at a time from the top, so that there's always a floor to stand on (`Job` in `core/src/sim.hpp`). They never build in what they've cleared until it's finished.
-- A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
+- A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. `/core.html` keeps one in the browser and carries on with it (`src/keeper.ts`), saved every 10 seconds and when the page is hidden or paused. It's saved in parts, so only the chunks that changed are written again. The game can use the same file.
 - A run in `/core.html` can be saved as a scenario, a JSON file of the seed and every order (`src/scenario.ts`, with its schema made from `ORDERS`), and played back there or in the lab, with `npm run scenario`, to the same hash. After a change to the rules an old one comes to a different hash, and says so. One with a kind of order that's gone is refused.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
@@ -64,8 +64,7 @@ Nothing is left here for now. Ask Dave.
 
 Mostly `vite.config.ts`, `package.json`, `.github/workflows`, and new files for saves.
 
-1. **Keep a world in the browser.** Compressed, and writing only the chunks that changed since the last save. A changed chunk takes about 430 bytes, or a third of that with gzip, so size isn't a worry yet. Time may be: all of a 21 MB save, from 10,000 miners, took 128 ms to write natively. It needs a small change in `src/core-worker.ts`, which is track B's, so wait for its scenarios. Done when a world carries on after the page is closed and opened again, and the game still works when storage is blocked.
-2. **Remove the prototype's rules,** and the tests that go with them. This waits until the game itself runs on the C++. Dave decides first what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
+1. **Remove the prototype's rules,** and the tests that go with them. This waits until the game itself runs on the C++. Dave decides first what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
 
 ### After these
 
@@ -86,6 +85,8 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 
 ## Small things
 
+- A world kept in the browser that's damaged or from another version is replaced by a new one. Before the first release, keep a copy of it, as the prototype does, and let a world be saved to a file.
+- `src/keeper.ts` also keeps every order, so that a run in `/core.html` can still be saved as a scenario. They only ever grow, so the game shouldn't keep them.
 - Someone else on their way through, or a miner's own next trip, may build in a room that's been cleared.
 - With `clear` held, `/core.html` outlines only the top left tile under the mouse, and not the whole room.
 - The chest stays in the air when what's under it is dug.

@@ -20,6 +20,8 @@ const carriedText = document.querySelector<HTMLOutputElement>('#carried')!;
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause')!;
+const keepingText = document.querySelector<HTMLOutputElement>('#keeping')!;
+const startForm = document.querySelector<HTMLFormElement>('#start')!;
 const runText = document.querySelector<HTMLOutputElement>('#run')!;
 const saveButton = document.querySelector<HTMLButtonElement>('#save')!;
 const skipButton = document.querySelector<HTMLButtonElement>('#skip')!;
@@ -77,6 +79,17 @@ function hear (data: Reply): void {
     begun = true;
     return;
   }
+  if (data.type === 'opened') {
+    ({ seed, miners } = data.about);
+    showAbout();
+    if (data.kept) runText.textContent = 'Carrying on from when it was last open.';
+    if (data.refused) runText.textContent = 'The world that was kept is damaged or from another version, so this is a new one.';
+    return;
+  }
+  if (data.type === 'keeping') {
+    keepingText.textContent = data.why === undefined ? '' : `This world isn't being kept in the browser. ${data.why}`;
+    return;
+  }
   if (data.type === 'kept') {
     download(data.tick, data.hash);
     return;
@@ -90,7 +103,7 @@ function hear (data: Reply): void {
   if (data.tick !== news?.tick) heard = performance.now();
   news = data;
   crowd = readCrowd(data.crowd);
-  orders.push(...data.orders);
+  for (const order of data.orders) orders.push(order); // which can be too many to spread
   hash = data.hash ?? hash;
   for (const piece of data.pieces) {
     if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
@@ -362,11 +375,17 @@ async function loadFile (file: File): Promise<void> {
   scenario = read;
   seed = BigInt(read.seed);
   miners = read.miners;
-  history.replaceState(null, '', `?${new URLSearchParams({ seed: read.seed, miners: String(miners) })}`);
   begin();
   runText.textContent = `Playing ${file.name}, to tick ${read.ticks}.`;
 }
 
+startForm.addEventListener('submit', event => {
+  event.preventDefault(); // it would load the page again, which carries on with the same world
+  seed = BigInt(seedInput.value);
+  miners = minersInput.valueAsNumber;
+  scenario = undefined;
+  begin();
+});
 saveButton.addEventListener('click', () => { ask({ type: 'keep' }); });
 document.querySelector('#load')!.addEventListener('click', () => { fileInput.click(); });
 fileInput.addEventListener('change', () => {
@@ -394,8 +413,14 @@ pauseButton.addEventListener('click', () => { pause(!paused); });
 document.querySelector('#step')!.addEventListener('click', step);
 document.addEventListener('visibilitychange', play);
 
-/** Starts a run in a worker of its own: the scenario, if there is one, or a new one */
-function begin (): void {
+function showAbout (): void {
+  seedInput.value = String(seed);
+  minersInput.value = String(miners);
+}
+
+/** Starts a run in a worker of its own: the scenario, if there is one, or a new one. When opening the page, it's the
+ * one that was kept, if that's what the address asks for. */
+function begin (opening = false): void {
   worker?.terminate();
   const mine = worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
   worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
@@ -413,13 +438,17 @@ function begin (): void {
   crowd = readCrowd(new Int32Array(2));
   orders = [];
   drawing = false;
-  seedInput.value = String(seed);
-  minersInput.value = String(miners);
+  keepingText.textContent = '';
+  runText.textContent = '';
+  showAbout();
+  if (!opening) history.replaceState(null, '', `?${new URLSearchParams({ seed: String(seed), miners: String(miners) })}`);
   skipButton.hidden = scenario === undefined;
   const address = new URL(wasm, location.href).href;
-  ask(scenario ? { type: 'replay', wasm: address, scenario } : { type: 'start', wasm: address, seed, miners });
+  if (scenario) ask({ type: 'replay', wasm: address, scenario });
+  else if (opening) ask({ type: 'open', wasm: address, ...asked.has('seed') || asked.has('miners') ? { seed, miners } : {} });
+  else ask({ type: 'start', wasm: address, seed, miners });
   choose(1);
   chosenInput.value = '1';
   pause(false);
 }
-begin();
+begin(true);
