@@ -26,6 +26,7 @@ function record (): { readonly scenario: Scenario, readonly hashes: string[] } {
   const { x, y } = sim.person(1)!.at;
   while (sim.now() < TICKS) {
     if (sim.now() === 100) give({ tick: 101, person: 1, kind: 'dig', x: x + 5, y: y + 5 });
+    if (sim.now() === 150) give({ tick: 151, person: 1, kind: 'clear', x: x + 3, y: y + 8, size: { wide: 6, tall: 3 } });
     busywork.give();
     sim.tick();
     hashes.push(sim.hash());

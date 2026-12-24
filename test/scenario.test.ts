@@ -10,7 +10,8 @@ const run: Scenario = {
   hash: '0123456789abcdef',
   orders: [
     { tick: 1, person: 1, kind: 'dig', x: -4, y: 24 },
-    { tick: 9, person: 2, kind: 'place', x: 3, y: 23, material: 'earth' }
+    { tick: 9, person: 2, kind: 'place', x: 3, y: 23, material: 'earth' },
+    { tick: 9, person: 2, kind: 'clear', x: 3, y: 30, size: { wide: 12, tall: 5 } }
   ]
 };
 
@@ -27,7 +28,7 @@ test('one written by hand can leave out the hash, and what a kind of order has n
 });
 
 test('every kind of order needs the parts it uses', () => {
-  const parts = { person: { person: 1 }, tile: { x: 1, y: 2 }, material: { material: 'coal' } };
+  const parts = { person: { person: 1 }, tile: { x: 1, y: 2 }, material: { material: 'coal' }, size: { size: { wide: 3, tall: 1 } } };
   for (const kind of Object.keys(ORDERS) as OrderKind[]) {
     const withOnly = (used: readonly (keyof typeof parts)[]) =>
       JSON.stringify({ ...run, orders: [Object.assign({ tick: 1, kind }, ...used.map(part => parts[part]))] });
@@ -48,5 +49,7 @@ test('one that makes no sense is refused, and says why', () => {
   refused({ orders: [{ ...run.orders[0], kind: 'fly' }] }, /\/orders\/0\/kind must be .*: walk, dig/);
   refused({ orders: [{ ...run.orders[0], tick: 0 }] }, /\/orders\/0\/tick must be >= 1/);
   refused({ orders: [{ ...run.orders[0], x: 1.5 }] }, /\/orders\/0\/x must be integer/);
+  refused({ orders: [{ ...run.orders[2], size: { wide: 65, tall: 5 } }] }, /\/orders\/0\/size\/wide must be <= 64/);
+  refused({ orders: [{ ...run.orders[2], size: { wide: 5 } }] }, /\/orders\/0\/size must have required property 'tall'/);
   assert.throws(() => readScenario('{'), SyntaxError);
 });

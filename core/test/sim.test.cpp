@@ -70,7 +70,7 @@ TEST_CASE("replays come out as recorded") {
 
 TEST_CASE("the lab reads every kind of order, and what it's given wrong is refused") {
   for (const auto& kind : core::orderKinds) {
-    const auto text = "7:2:" + std::string(kind.name) + ":-3:4";
+    const auto text = "7:2:" + std::string(kind.name) + ":-3:4" + (kind.size ? ":8:3" : "");
     CHECK(replay::readOrder(text).has_value() == !kind.material);
     const auto order = replay::readOrder(text + ":coal").value_or(Order{});
     CHECK(order.tick == 7);
@@ -78,9 +78,11 @@ TEST_CASE("the lab reads every kind of order, and what it's given wrong is refus
     CHECK(order.kind == kind.kind);
     CHECK(order.at == Point{-3, 4});
     CHECK(order.material == Tile::coal);
+    CHECK(order.size == (kind.size ? core::Size{8, 3} : core::Size{}));
   }
-  for (const auto* wrong : {"", "1:1:walk:0", "1:1:fly:0:0", "1:1:walk:0:0:", "1:1:walk:0:0:cheese",
-                            "1:1:walk:0:0:air", "1:1:walk:0:0:coal:1", "x:1:walk:0:0"})
+  for (const auto* wrong :
+       {"", "1:1:walk:0", "1:1:fly:0:0", "1:1:walk:0:0:", "1:1:walk:0:0:cheese", "1:1:walk:0:0:air",
+        "1:1:walk:0:0:coal:1", "x:1:walk:0:0", "1:1:clear:0:0", "1:1:clear:0:0:8", "1:1:clear:0:0:8:x"})
     CHECK_FALSE(replay::readOrder(wrong));
 }
 
@@ -790,4 +792,98 @@ TEST_CASE("a crowd left digging keeps hauling, and nobody is stopped for being f
     }
   }
   CHECK(std::ranges::max(still) < ticks / 10);
+}
+
+namespace {
+
+std::int32_t leftIn(Sim& sim, Point corner, core::Size size) {
+  std::int32_t left = 0;
+  for (auto y = corner.y; y < corner.y + size.tall; ++y) {
+    for (auto x = corner.x; x < corner.x + size.wide; ++x)
+      left += core::kind(sim.land().front(x, y)).digging > 0 ? 1 : 0;
+  }
+  return left;
+}
+
+/** Until they've nothing to do, for as long as many trips take */
+void finishAll(Sim& sim) {
+  sim.tick();
+  for (int i = 0; i < 100000 && !idle(sim); ++i) sim.tick();
+  REQUIRE(idle(sim));
+}
+
+}
+
+TEST_CASE("shafts, level tunnels and rooms are cleared, whatever land they're in") {
+  std::int32_t trips = 0;
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    for (const auto size : {core::Size{1, 20}, core::Size{30, 1}, core::Size{12, 5}, core::Size{20, 12}}) {
+      for (const auto across : {-35, 4}) {
+        CAPTURE(seed);
+        CAPTURE(size.wide);
+        CAPTURE(across);
+        Sim sim(seed);
+        const Point corner{across, miner(sim).at.y + 12};
+        REQUIRE(leftIn(sim, corner, size) > 0);
+        sim.order({1, 1, Kind::clear, corner, Tile::air, size});
+        finishAll(sim);
+        CHECK(leftIn(sim, corner, size) == 0);
+        if (sim.chest().total() > 0) ++trips;
+      }
+    }
+  }
+  CHECK(trips > 12); // so they also come back to a room, and don't fill it in on the way
+}
+
+TEST_CASE("a room is started from the side that's nearer, by the time they get to it") {
+  Sim sim(1);
+  const auto y = miner(sim).at.y + 5;
+  sim.order({1, 1, Kind::clear, {-20, y}, Tile::air, {10, 2}});
+  sim.order({1, 1, Kind::clear, {-40, y}, Tile::air, {10, 2}});
+  sim.order({1, 1, Kind::clear, {5, y}, Tile::air, {10, 2}});
+  sim.tick();
+  const auto& jobs = miner(sim).jobs;
+  REQUIRE(jobs.size() == 3);
+  CHECK(jobs[0].at == Point{-11, y});
+  CHECK(jobs[1].at == Point{-31, y});
+  CHECK(jobs[2].at == Point{5, y});
+}
+
+TEST_CASE("what can't be dug in a room is left, and the rest is still cleared") {
+  Sim sim(1);
+  const Point corner{4, miner(sim).at.y + 10};
+  constexpr core::Size size{10, 6};
+  for (const auto at : {Point{0, 0}, Point{5, 0}, Point{4, 3}, Point{9, 5}})
+    sim.land().set(corner.x + at.x, corner.y + at.y, Tile::bedrock, 2);
+  sim.order({1, 1, Kind::clear, corner, Tile::air, size});
+  finishAll(sim);
+  CHECK(leftIn(sim, corner, size) == 0);
+  CHECK(sim.land().front(corner.x + 5, corner.y) == Tile::bedrock);
+}
+
+TEST_CASE("several can clear the same room") {
+  Sim sim(2);
+  const Point corner{-10, miner(sim).at.y + 8};
+  constexpr core::Size size{24, 8};
+  for (std::int32_t x = 0; x < 5; ++x) sim.order({1, 0, Kind::join, above(ground(2, 4 * x - 8))});
+  for (std::uint32_t number = 1; number <= 6; ++number)
+    sim.order({2, number, Kind::clear, corner, Tile::air, size});
+  run(sim, 20000);
+  for (std::uint32_t number = 1; number <= 6; ++number) CHECK(sim.person(number)->jobs.empty());
+  // Someone going home may build in what another has cleared, so not quite all of it
+  CHECK(leftIn(sim, corner, size) <= size.wide * size.tall / 20);
+}
+
+TEST_CASE("a room of no size, or too big, or too far away is refused") {
+  using Limits = std::numeric_limits<std::int32_t>;
+  constexpr auto most = core::longestSide;
+  Sim sim(1);
+  const auto before = sim.hash();
+  for (const auto size : {core::Size{}, core::Size{0, 3}, core::Size{3, 0}, core::Size{-1, 3},
+                          core::Size{most + 1, 1}, core::Size{1, Limits::max()}})
+    CHECK_FALSE(sim.order({1, 1, Kind::clear, {0, 30}, Tile::air, size}));
+  CHECK_FALSE(sim.order({1, 1, Kind::clear, {Limits::max(), 0}, Tile::air, {2, 2}}));
+  CHECK(sim.hash() == before);
+  CHECK(sim.order({1, 1, Kind::clear, {core::World::reach - 1, 0}, Tile::air, {most, most}}));
+  settle(sim); // which is given up on
 }

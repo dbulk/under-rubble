@@ -18,14 +18,15 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 8;
+inline constexpr std::uint32_t saveVersion = 9;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
   /** To walk or unload where there's no open way, they dig and build one, but nobody walks into solid
    * ground. Unload puts everything they carry in the main chest, which is where it's at. Place
-   * needs one of the material on them, and something solid beside the tile for it to hold on to. */
-  enum class Kind : std::uint8_t { walk, dig, unload, place };
+   * needs one of the material on them, and something solid beside the tile for it to hold on to. Clear
+   * digs a rectangle a tile at a time, and at is the one they're on. */
+  enum class Kind : std::uint8_t { walk, dig, unload, place, clear };
   Kind kind;
   Point at;
   /** What to place, or air for the other kinds */
@@ -33,6 +34,17 @@ struct Job {
   /** Whether it's part of a trip they thought of themselves, because their bag is full: to unload, and then
    * walk back to where they were */
   bool trip = false;
+  /** What to clear, from its top left, and which side they started from. They take it a row at a time from
+   * the top, there and back, so that they always have a floor and never have to climb. */
+  Point corner{};
+  Size size{};
+  bool fromRight = false;
+
+  [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear; }
+  /** Whether a tile is in what they're to clear */
+  [[nodiscard]] bool clears(Point tile) const;
+  /** Goes on to the next tile to clear, if there is one */
+  bool advance();
 };
 
 inline constexpr std::int32_t usualSight = 12; // a first guess
@@ -77,7 +89,7 @@ public:
 
   /**
    * Takes an order for a tick still to come, or refuses one for a tick that has been, of no known kind, or
-   * without the material it needs.
+   * without the material or the size it needs.
    * Those for the same tick happen as they came. One that can't be done when its tick comes does nothing.
    */
   bool order(const Order& order);

@@ -23,9 +23,10 @@
 /**
  * What the lab is asked to do, which is also a line of test/replays.txt with the hash left off:
  *   land <seed> <x> <y> <wide> <tall>, in chunks
- *   run <seed> <ticks> [<tick>:<person>:<kind, from core::orderKinds>:<x>:<y>[:<material>]]...
- *     where scatter:<count>:<wide>:<tall> can stand for that many joins on the first tick, at random places
- *   save, and the same as for run, for the checksum at the end of a save made then
+ *   run <seed> <ticks> [<tick>:<person>:<kind, from
+ * core::orderKinds>:<x>:<y>[:<wide>:<tall>][:<material>]]... with a size for a kind that takes one, and x and
+ * y at the top left of it, where scatter:<count>:<wide>:<tall> can stand for that many joins on the first
+ * tick, at random places save, and the same as for run, for the checksum at the end of a save made then
  */
 namespace replay {
 
@@ -38,14 +39,20 @@ inline std::optional<core::Order> readOrder(std::string_view text) {
   std::vector<std::string_view> parts;
   for (const auto part : std::views::split(text, ':')) parts.emplace_back(part);
   core::Order order{};
-  if (parts.size() < 5 || parts.size() > 6 || !read(parts[0], order.tick) || !read(parts[1], order.person))
-    return std::nullopt;
+  if (parts.size() < 5 || !read(parts[0], order.tick) || !read(parts[1], order.person)) return std::nullopt;
   if (!read(parts[3], order.at.x) || !read(parts[4], order.at.y)) return std::nullopt;
   const auto kind = std::ranges::find(core::orderKinds, parts[2], &core::OrderKind::name);
   if (kind == core::orderKinds.end()) return std::nullopt;
   order.kind = kind->kind;
-  if (parts.size() == 5) return kind->material ? std::nullopt : std::optional(order);
-  const auto material = std::ranges::find(core::kinds, parts[5], &core::Kind::name);
+  std::size_t used = 5;
+  if (kind->size) {
+    used += 2;
+    if (parts.size() < used || !read(parts[5], order.size.wide) || !read(parts[6], order.size.tall))
+      return std::nullopt;
+  }
+  if (parts.size() == used) return kind->material ? std::nullopt : std::optional(order);
+  if (parts.size() > used + 1) return std::nullopt;
+  const auto material = std::ranges::find(core::kinds, parts[used], &core::Kind::name);
   if (material == core::kinds.end()) return std::nullopt;
   order.material = static_cast<core::Tile>(material - core::kinds.begin());
   if (order.material == core::Tile::air) return std::nullopt; // which is none, and so left off

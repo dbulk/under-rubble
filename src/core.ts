@@ -14,7 +14,7 @@ interface Exports {
   sim_load_parts (): number
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
-  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number): number
+  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number): number
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
@@ -37,8 +37,9 @@ export const ORDERS = {
   stop: ['person'],
   join: ['tile'],
   unload: ['person'],
-  place: ['person', 'tile', 'material']
-} as const satisfies Record<string, readonly ('person' | 'tile' | 'material')[]>;
+  place: ['person', 'tile', 'material'],
+  clear: ['person', 'tile', 'size']
+} as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
@@ -48,11 +49,20 @@ export type Material = Exclude<typeof TILES[number], 'air'>;
 
 // In the order of their numbers in core/src/sim.hpp
 const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
-const JOBS = ['walk', 'dig', 'unload', 'place'] as const;
+const JOBS = ['walk', 'dig', 'unload', 'place', 'clear'] as const;
 
 export interface Point {
   readonly x: number
   readonly y: number
+}
+
+/** Tiles along each side of a size, at most, as in core/src/orders.hpp */
+export const LONGEST_SIDE = 64;
+
+/** In tiles, each from 1 to LONGEST_SIDE */
+export interface Size {
+  readonly wide: number
+  readonly tall: number
 }
 
 export interface Order extends Point {
@@ -63,6 +73,8 @@ export interface Order extends Point {
   readonly kind: OrderKind
   /** Only for a kind that takes one */
   readonly material?: Material
+  /** Only for a kind that takes one, which has x and y at its top left */
+  readonly size?: Size
 }
 
 export interface Person {
@@ -87,6 +99,8 @@ export interface Job extends Point {
   readonly kind: typeof JOBS[number]
   /** What to place */
   readonly material?: Material
+  /** How much to clear, with x and y at its top left */
+  readonly size?: Size
 }
 
 /** What someone means to do */
@@ -173,8 +187,8 @@ export interface Core {
 const LONGEST = 4000; // characters that are still easy to paste as one line
 
 /** As the lab reads one */
-export const labOrder = ({ tick, person, kind, x, y, material }: Order): string =>
-  [tick, person, kind, x, y, ...material === undefined ? [] : [material]].join(':');
+export const labOrder = ({ tick, person, kind, x, y, material, size }: Order): string =>
+  [tick, person, kind, x, y, ...size === undefined ? [] : [size.wide, size.tall], ...material === undefined ? [] : [material]].join(':');
 
 /** What to type to have the lab run the same again. A long run is given as a file, as a shell can't take it all in
  * one line. */
@@ -200,7 +214,7 @@ function readPerson (numbers: Int32Array, start: number): Person {
 
 const PLAN_START = 5; // numbers, before the steps
 const EACH_STEP = 2;
-const EACH_JOB = 4;
+const EACH_JOB = 6;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
@@ -213,9 +227,9 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
       return { x, y };
     }),
     jobs: Array.from({ length: jobs }, (_, i) => {
-      const [kind, x, y, tile] = numbers.subarray(after + i * EACH_JOB);
+      const [kind, x, y, tile, wide, tall] = numbers.subarray(after + i * EACH_JOB);
       const material = TILES[tile];
-      return { kind: JOBS[kind], x, y, ...material === 'air' ? {} : { material } };
+      return { kind: JOBS[kind], x, y, ...material === 'air' ? {} : { material }, ...wide === 0 ? {} : { size: { wide, tall } } };
     }),
     closest: closest < 0 ? undefined : closest,
     tries,
@@ -262,8 +276,8 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
     return {
       tick: (times = 1) => core.sim_tick(sim, times),
       now: () => Number(core.sim_now(sim)),
-      order: ({ tick, person, kind, x, y, material }) =>
-        core.sim_order(sim, BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air')) !== 0,
+      order: ({ tick, person, kind, x, y, material, size }) =>
+        core.sim_order(sim, BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0) !== 0,
       hash: () => hex(core.sim_hash(sim)),
       landHash: (x, y, wide, tall) => hex(core.sim_land_hash(sim, x, y, wide, tall)),
       look: (x, y) => {

@@ -92,8 +92,8 @@ EMSCRIPTEN_KEEPALIVE void sim_tick(Handle* handle, std::uint32_t times) {
 EMSCRIPTEN_KEEPALIVE std::uint64_t sim_now(const Handle* handle) { return handle->sim.now(); }
 EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uint32_t person,
                                     core::Order::Kind kind, std::int32_t x, std::int32_t y,
-                                    core::Tile material) {
-  return handle->sim.order({tick, person, kind, {x, y}, material});
+                                    core::Tile material, std::int32_t wide, std::int32_t tall) {
+  return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
 }
 /** The kinds of order and what each takes, one to a line, then the names of the tiles, for a test that
  * src/core.ts has the same */
@@ -105,6 +105,7 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
       if (kind.person) lines += " person";
       if (kind.tile) lines += " tile";
       if (kind.material) lines += " material";
+      if (kind.size) lines += " size";
       lines += '\n';
     }
     lines += "tiles";
@@ -137,8 +138,8 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
 }
 /** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
  * the fewest steps there have been left to what they're digging towards, or -1, their tries, and how far they
- * see. Then where each step is, the next one first, and for each job its kind, where it is, and its material.
- */
+ * see. Then where each step is, the next one first, and for each job its kind, where it is, its
+ * material, and its size, or 0 and 0. One with a size is where its top left is. */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
@@ -150,8 +151,9 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
     plan.insert(plan.end(), {step->x, step->y});
   }
   for (const auto& job : person->jobs) {
-    plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), job.at.x, job.at.y,
-                             static_cast<std::int32_t>(job.material)});
+    const auto at = job.kind == core::Job::Kind::clear ? job.corner : job.at;
+    plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), at.x, at.y,
+                             static_cast<std::int32_t>(job.material), job.size.wide, job.size.tall});
   }
   return plan.data();
 }
