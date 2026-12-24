@@ -21,8 +21,9 @@ struct Point {
 
 inline constexpr std::uint32_t walking = 3; // ticks a tile
 inline constexpr std::uint32_t falling = 1;
-/** How many tiles away someone digging can see, each way. A first guess, and one day a skill. */
-inline constexpr std::int32_t sight = 12;
+/** The furthest anyone can see, in tiles, so that a search can't run out of room. What a look costs goes up
+ * with the square of how far it is. */
+inline constexpr std::int32_t furthestSight = 64;
 
 /** Whether someone here stays up */
 bool stands(World& world, Point at);
@@ -69,12 +70,12 @@ public:
                                          const std::function<bool(Point)>& willDo);
 
   /**
-   * The start of a way to dig a target, from what can be seen from here, last move first. It goes to where
-   * the target can be dug from, or part of the way to wherever in sight looks best. They may not be able to
-   * walk back. What a tile takes to dig is in ticks, or 0 for one that can't be. Nothing if there's nowhere
-   * to go.
+   * The start of a way to dig a target, from what can be seen within so many tiles, last move first. It goes
+   * to where the target can be dug from, or part of the way to wherever in sight looks best. They may not be
+   * able to walk back. What a tile takes to dig is in ticks, or 0 for one that can't be. Nothing if there's
+   * nowhere to go.
    */
-  std::optional<std::vector<Point>> ahead(World& world, Point from, Point target,
+  std::optional<std::vector<Point>> ahead(World& world, Point from, Point target, std::int32_t sight,
                                           const std::function<std::uint32_t(Tile)>& digging);
 
 private:

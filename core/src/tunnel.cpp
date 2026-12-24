@@ -55,7 +55,7 @@ std::optional<Point> inTheWay(World& world, Point from, Point to) {
   return std::nullopt;
 }
 
-std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point target,
+std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point target, std::int32_t sight,
                                                 const std::function<std::uint32_t(Tile)>& digging) {
   if (from.y < highest) return std::nullopt;
   slots.resize(slotCount);

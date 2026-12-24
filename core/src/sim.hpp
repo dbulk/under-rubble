@@ -39,6 +39,8 @@ struct Order {
   Point at;
 };
 
+inline constexpr std::int32_t usualSight = 12; // a first guess
+
 struct Person {
   enum class Doing : std::uint8_t { nothing, moving, digging };
   /** The tile they're in, or are moving out of */
@@ -56,6 +58,8 @@ struct Person {
    * since without getting closer, as they give up after a few */
   std::uint32_t closest = UINT32_MAX;
   std::uint32_t tries = 0;
+  /** How many tiles away they can see when they dig, each way. Seeing further makes for better ways. */
+  std::int32_t sight = usualSight;
   /** What they dug and still have. With no room for a tile, they don't dig it. */
   Inventory carried{personSlots};
 };

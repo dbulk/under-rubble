@@ -141,7 +141,7 @@ std::optional<std::vector<Point>> Sim::look(Person& person) {
   } else if (++person.tries > patience) {
     return std::nullopt;
   }
-  return search.ahead(world, person.at, target, [&](Tile what) { return takes(person, what); });
+  return search.ahead(world, person.at, target, person.sight, [&](Tile what) { return takes(person, what); });
 }
 
 /** Starts on whatever is next. It looks for a way at most once, so that a tick can't take long. */
@@ -249,6 +249,7 @@ std::uint64_t Sim::hash() const {
     for (const auto step : person.path) add(hash, step);
     hash.add(person.closest);
     hash.add(person.tries);
+    hash.add(person.sight);
     add(hash, person.carried);
   }
   for (const auto& [at, held] : chests) {
