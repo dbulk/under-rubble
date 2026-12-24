@@ -1,4 +1,4 @@
-import { TILES, type Material, type Point, type Size } from './core.ts';
+import { LONGEST_SIDE, TILES, type Material, type Point, type Size } from './core.ts';
 
 export type Part = 'person' | 'tile' | 'material' | 'size';
 
@@ -9,7 +9,6 @@ export interface Wanted<Kind extends string> extends Point {
   readonly size?: Size
 }
 
-const LONGEST_SIDE = 64; // tiles, as in core/src/orders.hpp
 const FURTHEST = 1e9; // tiles, well inside what the simulation's 32 bits hold
 
 /**

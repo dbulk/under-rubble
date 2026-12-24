@@ -23,10 +23,12 @@ export class Busywork {
   private readonly order: (order: Order) => void;
   private readonly stairs = new Map<number, Stairs>();
 
-  constructor (sim: Sim, count: number, order: (order: Order) => void) {
+  /** With `joined`, they're here already, as numbers 2 and up */
+  constructor (sim: Sim, count: number, order: (order: Order) => void, joined = false) {
     this.sim = sim;
     this.count = count;
     this.order = order;
+    if (joined) return;
     for (let i = 0; i < count; i++) {
       const x = (i % 2 === 0 ? 1 : -1) * (Math.floor(i / 2) + 1) * APART;
       order({ tick: sim.now() + 1, person: 0, kind: 'join', x, y: ground(sim, x) - 1 });

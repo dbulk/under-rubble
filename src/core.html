@@ -35,7 +35,14 @@
       <button id="step" type="button">One tick</button>
     </div>
     <output id="world"></output>
-    <button id="copy" type="button">Copy run for the lab</button>
+    <div class="row">
+      <button id="save" type="button">Save run</button>
+      <button id="load" type="button">Load run</button>
+      <button id="skip" type="button" hidden>Skip to its end</button>
+      <button id="copy" type="button">Copy run for the lab</button>
+    </div>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <output id="run"></output>
   </section>
   <section>
     <h2>Chosen miner</h2>
