@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# clangd from the container, for an editor to use. Run `core/run test` once first, so it knows the flags.
+exec "$(dirname "${BASH_SOURCE[0]}")/run" exec clangd --compile-commands-dir=build/dev --background-index "$@"

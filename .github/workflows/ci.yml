@@ -22,3 +22,18 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # Runs on x86, so it also checks that replays come out the same as on arm64
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - run: core/run image
+      - run: npm run core:test
+      - run: npm run core:tidy

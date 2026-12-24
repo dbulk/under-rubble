@@ -1,0 +1,9 @@
+BasedOnStyle: LLVM
+ColumnLimit: 110
+PointerAlignment: Left
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+FixNamespaceComments: false
+IncludeBlocks: Preserve
