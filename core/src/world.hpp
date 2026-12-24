@@ -84,7 +84,18 @@ private:
   std::uint64_t seed;
   std::unordered_map<Place, Chunk, Spread> chunks;
 
-  Chunk& find(Place place);
+  /** The last chunk found, as what's asked for next is nearly always in it too. Null once it may be gone. */
+  Chunk* last = nullptr;
+  Place lastPlace{0, 0};
+
+  Chunk& find(Place place) {
+    if (last == nullptr || place != lastPlace) {
+      last = &lookUp(place);
+      lastPlace = place;
+    }
+    return *last;
+  }
+  Chunk& lookUp(Place place);
   /** Where the chunks that changed are, always in the same order */
   [[nodiscard]] std::vector<Place> changed() const;
   static constexpr std::size_t at(std::int32_t x, std::int32_t y) {

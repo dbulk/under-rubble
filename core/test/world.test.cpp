@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "generate.hpp"
+#include "paths.hpp"
 #include "world.hpp"
 
 #include <array>
@@ -112,4 +113,18 @@ TEST_CASE("the furthest numbers there are give bedrock, and the last land is sti
   CHECK(world.front(World::reach - 1, -1000) == Tile::air);
   CHECK(world.front(-World::reach, -1000) == Tile::air);
   CHECK(world.front(0, -World::reach) == Tile::air);
+}
+
+TEST_CASE("a search comes out the same whatever was searched for before it") {
+  core::World world(1);
+  const auto above = [](std::int32_t x) { return core::Point{x, core::surface(1, x) - 1}; };
+  const auto look = [&](core::Search& search, core::Point to) {
+    return search.find(world, above(0), to, [to](core::Point at) { return at == to; });
+  };
+  core::Search used, fresh;
+  CHECK_FALSE(look(used, {0, core::surface(1, 0) + 100}).has_value());
+  CHECK(look(used, above(-60)).has_value());
+  const auto way = look(used, above(80));
+  CHECK(way.has_value());
+  CHECK(way == look(fresh, above(80)));
 }

@@ -148,6 +148,7 @@ void World::save(Writer& writer) const {
 }
 
 void World::load(Reader& reader) {
+  last = nullptr;
   chunks.clear();
   const auto count = reader.take<std::uint32_t>();
   Place before{0, 0};

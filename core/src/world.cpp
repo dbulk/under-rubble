@@ -41,7 +41,7 @@ std::size_t World::Spread::operator()(Place place) const {
   return static_cast<std::size_t>(mix(both));
 }
 
-Chunk& World::find(Place place) {
+Chunk& World::lookUp(Place place) {
   const auto found = chunks.find(place);
   return found != chunks.end() ? found->second : chunks.emplace(place, make(seed, place)).first->second;
 }
@@ -75,6 +75,7 @@ std::uint32_t World::changes(Place place) const {
 }
 
 void World::forget() {
+  last = nullptr;
   std::erase_if(chunks, [](const auto& entry) { return entry.second.changes == 0; });
 }
 
