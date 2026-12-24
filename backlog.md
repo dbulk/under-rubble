@@ -16,6 +16,7 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause and go on a tick at a time, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and lists what they carry (`src/carried.ts`, from `sim_carried`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` is the only one that takes a material so far.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
+- A run in `/core.html` can be saved as a scenario, a JSON file of the seed and every order (`src/scenario.ts`, with its schema made from `ORDERS`), and played back there or in the lab, with `npm run scenario`, to the same hash. After a change to the rules an old one comes to a different hash, and says so. One with a kind of order that's gone is refused.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
 ## Step 3: the lab
@@ -40,7 +41,7 @@ Mostly `core/src`, its tests, and the replays.
 
 Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files beside them. For development only, like the rest of `/core.html`.
 
-1. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
+Nothing is left here for now. Ask Dave.
 
 ### Track C: the game on the C++
 

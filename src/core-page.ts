@@ -2,6 +2,7 @@ import wasm from 'core.wasm';
 import { CHUNK, ORDERS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
+import { readScenario, writeScenario, type Scenario } from './scenario.ts';
 import { OrderForm } from './order-form.ts';
 import { carriedLines } from './carried.ts';
 import { drawPlan, planLines } from './plan.ts';
@@ -19,8 +20,14 @@ const carriedText = document.querySelector<HTMLOutputElement>('#carried')!;
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause')!;
+const runText = document.querySelector<HTMLOutputElement>('#run')!;
+const saveButton = document.querySelector<HTMLButtonElement>('#save')!;
+const skipButton = document.querySelector<HTMLButtonElement>('#skip')!;
+const fileInput = document.querySelector<HTMLInputElement>('#file')!;
+const seedInput = document.querySelector<HTMLInputElement>('[name=seed]')!;
+const minersInput = document.querySelector<HTMLInputElement>('[name=miners]')!;
 const context = canvas.getContext('2d')!;
-const worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
+let worker: Worker; // a new one for each run
 const ask = (request: Request): void => { worker.postMessage(request); };
 
 /** Only the chunks on screen, as the worker counts on the rest being thrown away */
@@ -32,12 +39,14 @@ let crowd: Crowd = { people: [], chest: undefined }; // on screen, or nearly
 let heard = 0; // when the last tick came
 let hash: News['hash'];
 const asked = new URLSearchParams(location.search);
-const seed = BigInt(asked.get('seed') ?? 1);
-const miners = Number(asked.get('miners') ?? 0);
+let seed = BigInt(asked.get('seed') ?? 1);
+let miners = Number(asked.get('miners') ?? 0);
 let chosen = 1; // whose orders are being given
-const orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
+let orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
+let scenario: Scenario | undefined; // that's being played, or was
 let paused = false;
 let drawing = false; // which waits to know where to look
+let begun = false; // that there's a frame to come
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
   const picture = new OffscreenCanvas(CHUNK, CHUNK);
@@ -53,7 +62,7 @@ function paint ({ front, back }: Piece): OffscreenCanvas {
   return picture;
 }
 
-worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+function hear (data: Reply): void {
   if (data.type === 'failed') {
     message.textContent = data.why;
     message.hidden = false;
@@ -62,11 +71,20 @@ worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
   if (data.type === 'found') {
     camera.x = data.at.x + 0.5;
     camera.y = data.at.y + 0.5;
-    if (!drawing) {
-      message.hidden = true;
-      requestAnimationFrame(frame);
-    }
+    message.hidden ||= !drawing;
     drawing = true;
+    if (!begun) requestAnimationFrame(frame);
+    begun = true;
+    return;
+  }
+  if (data.type === 'kept') {
+    download(data.tick, data.hash);
+    return;
+  }
+  if (data.type === 'ended') {
+    pause(true);
+    skipButton.hidden = true;
+    runText.textContent = verdict(data);
     return;
   }
   if (data.tick !== news?.tick) heard = performance.now();
@@ -77,11 +95,17 @@ worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
   for (const piece of data.pieces) {
     if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
   }
-});
-worker.addEventListener('error', event => {
-  message.textContent = event.message || 'The worker could not start.';
-  message.hidden = false;
-});
+}
+
+/** What to say at the end of a scenario */
+function verdict ({ tick, hash, changed }: Extract<Reply, { type: 'ended' }>): string {
+  const came = `It came to ${hash} at tick ${tick}`;
+  const rest = changed ? ', but was given other orders too.'
+    : scenario?.hash === undefined ? '.'
+      : scenario.hash === hash ? ', the same as when it was saved.'
+        : `, and not ${scenario.hash} as when it was saved. The rules may have changed since.`;
+  return `${came}${rest} Play carries on from here.`;
+}
 
 /** The place in the world, in tiles, under one on the page */
 function toWorld (x: number, y: number): Point {
@@ -125,6 +149,7 @@ function corner (person: Person, time: number): Point {
 
 function frame (time: number): void {
   requestAnimationFrame(frame);
+  if (!drawing) return; // another run is starting
   const width = Math.round(canvas.clientWidth * devicePixelRatio);
   const height = Math.round(canvas.clientHeight * devicePixelRatio);
   if (canvas.width !== width || canvas.height !== height) {
@@ -314,9 +339,45 @@ copyButton.addEventListener('click', () => { void copyRun(); });
 chosenInput.addEventListener('input', () => {
   if (chosenInput.validity.valid) choose(chosenInput.valueAsNumber);
 });
-// Sending this form loads the page again, with these in its address
-document.querySelector<HTMLInputElement>('[name=seed]')!.value = String(seed);
-document.querySelector<HTMLInputElement>('[name=miners]')!.value = String(miners);
+
+/** Keeps the run as a file, as it was at that tick */
+function download (ticks: number, hash: string): void {
+  if (ticks === 0) return; // there's no run yet
+  const text = writeScenario({ seed: String(BigInt.asUintN(64, seed)), miners, ticks, hash, orders });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  link.download = `under-rubble-${BigInt.asUintN(64, seed)}-${ticks}.json`;
+  link.click();
+  setTimeout(() => { URL.revokeObjectURL(link.href); }, 10_000); // once it has surely been read
+}
+
+async function loadFile (file: File): Promise<void> {
+  let read: Scenario;
+  try {
+    read = readScenario(await file.text());
+  } catch (error) {
+    runText.textContent = `${file.name} can't be played. ${(error as Error).message}`;
+    return;
+  }
+  scenario = read;
+  seed = BigInt(read.seed);
+  miners = read.miners;
+  history.replaceState(null, '', `?${new URLSearchParams({ seed: read.seed, miners: String(miners) })}`);
+  begin();
+  runText.textContent = `Playing ${file.name}, to tick ${read.ticks}.`;
+}
+
+saveButton.addEventListener('click', () => { ask({ type: 'keep' }); });
+document.querySelector('#load')!.addEventListener('click', () => { fileInput.click(); });
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = ''; // so that the same one can be loaded again
+  if (file) void loadFile(file);
+});
+skipButton.addEventListener('click', () => {
+  if (paused) pause(false);
+  ask({ type: 'skip' });
+});
 
 // The world waits while nobody can see it
 function play (): void { ask({ type: 'play', on: !paused && !document.hidden }); }
@@ -333,5 +394,32 @@ pauseButton.addEventListener('click', () => { pause(!paused); });
 document.querySelector('#step')!.addEventListener('click', step);
 document.addEventListener('visibilitychange', play);
 
-ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed, miners });
-play();
+/** Starts a run in a worker of its own: the scenario, if there is one, or a new one */
+function begin (): void {
+  worker?.terminate();
+  const mine = worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
+  worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+    if (mine === worker) hear(data); // and not what the last one had still to say
+  });
+  worker.addEventListener('error', event => {
+    message.textContent = event.message || 'The worker could not start.';
+    message.hidden = false;
+  });
+
+  chunks.clear();
+  area = { left: 0, top: 0, wide: 0, tall: 0 };
+  news = undefined;
+  hash = undefined;
+  crowd = readCrowd(new Int32Array(2));
+  orders = [];
+  drawing = false;
+  seedInput.value = String(seed);
+  minersInput.value = String(miners);
+  skipButton.hidden = scenario === undefined;
+  const address = new URL(wasm, location.href).href;
+  ask(scenario ? { type: 'replay', wasm: address, scenario } : { type: 'start', wasm: address, seed, miners });
+  choose(1);
+  chosenInput.value = '1';
+  pause(false);
+}
+begin();

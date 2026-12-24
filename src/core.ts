@@ -154,12 +154,15 @@ export interface Core {
 
 const LONGEST = 4000; // characters that are still easy to paste as one line
 
+/** As the lab reads one */
+export const labOrder = ({ tick, person, kind, x, y, material }: Order): string =>
+  [tick, person, kind, x, y, ...material === undefined ? [] : [material]].join(':');
+
 /** What to type to have the lab run the same again. A long run is given as a file, as a shell can't take it all in
  * one line. */
 export function labLine (seed: bigint, ticks: number, orders: readonly Order[]): string {
   const run = `npm run lab -- run ${BigInt.asUintN(64, seed)} ${ticks}`;
-  const given = orders.map(({ tick, person, kind, x, y, material }) =>
-    [tick, person, kind, x, y, ...material === undefined ? [] : [material]].join(':'));
+  const given = orders.map(labOrder);
   const line = [run, ...given].join(' ');
   return line.length <= LONGEST ? line : [`${run} - << END`, ...given, 'END', ''].join('\n');
 }
