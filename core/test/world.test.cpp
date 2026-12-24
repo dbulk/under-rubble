@@ -55,6 +55,23 @@ TEST_CASE("looking around changes nothing, and what's forgotten comes back the s
   CHECK(world.landHash({-2, -2}, 5, 5) == land);
 }
 
+TEST_CASE("looking keeps nothing, and sees what's there, changed or not") {
+  World world(1);
+  std::array<Tile, 2 * core::chunkTiles> seen{};
+  const auto y = core::surface(1, 5);
+  const auto place = World::placeOf(5, y);
+  const auto at = static_cast<std::size_t>(y - place.y * core::chunkSize) * core::chunkSize + 5;
+  world.look(place, seen);
+  CHECK(world.changes(place) == 0);
+  CHECK(world.held() == 0);
+  CHECK(seen.at(at) == world.front(5, y));
+  CHECK(seen.at(core::chunkTiles + at) == world.back(5, y));
+  world.set(5, y, Tile::air, 1);
+  CHECK(world.changes(place) == 1);
+  world.look(place, seen);
+  CHECK(seen.at(at) == Tile::air);
+}
+
 TEST_CASE("a change is kept, with who made it") {
   World world(1);
   const auto y = core::surface(1, -1);
