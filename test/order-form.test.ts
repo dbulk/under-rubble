@@ -70,3 +70,29 @@ test('a kind that takes a material asks for one, with or without a tile', () => 
   press('Give');
   assert.deepEqual(given, [{ kind: 'place', x: 1, y: 2, material: 'coal' }, { kind: 'want', x: 0, y: 0, material: 'coal' }]);
 });
+
+test('pointing at a tile aims whatever takes one', () => {
+  const { root, form, given, press } = open({ dig: ['person', 'tile'], want: ['person', 'material'] });
+  const typed = () => [...root.querySelectorAll('input')].map(({ value }) => value);
+  assert.equal(form.point({ x: 1, y: 2 }), false);
+  press('dig'); // with the mouse there already
+  assert.deepEqual(typed(), ['1', '2']);
+  assert.equal(form.point({ x: 3, y: -4 }), true);
+  assert.deepEqual(typed(), ['3', '-4']);
+  assert.deepEqual(given, []);
+  form.point(undefined); // on its way to the panel
+  press('Give');
+  assert.deepEqual(given, [{ kind: 'dig', x: 3, y: -4 }]);
+  press('want');
+  assert.equal(form.point({ x: 5, y: 6 }), false);
+});
+
+test('a typed tile stays while the mouse is still', () => {
+  const { root, form, given, press } = open({ dig: ['person', 'tile'] });
+  press('dig');
+  form.point({ x: 1, y: 2 });
+  root.querySelector('input')!.value = '9';
+  form.point({ x: 1, y: 2 });
+  press('Give');
+  assert.deepEqual(given, [{ kind: 'dig', x: 9, y: 2 }]);
+});

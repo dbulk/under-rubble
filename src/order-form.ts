@@ -12,7 +12,7 @@ const FURTHEST = 1e9; // tiles, well inside what the simulation's 32 bits hold
 
 /**
  * A button for each kind of order, made from their definition. A kind that needs nothing more is given at once.
- * Any other is held, and given to each tile clicked in the world, or typed, until it's put down.
+ * Any other is held until it's put down. It's aimed by pointing in the world, or typing a tile, and given to each tile clicked.
  */
 export class OrderForm<Kind extends string> {
   private readonly kinds: Readonly<Record<Kind, readonly Part[]>>;
@@ -26,6 +26,7 @@ export class OrderForm<Kind extends string> {
   private readonly material = document.createElement('select');
   private readonly materialLabel = labelled('material', this.material);
   private held: Kind | undefined;
+  private pointed: Point | undefined;
 
   constructor (root: HTMLElement, kinds: Readonly<Record<Kind, readonly Part[]>>, give: (wanted: Wanted<Kind>) => void) {
     this.kinds = kinds;
@@ -61,12 +62,21 @@ export class OrderForm<Kind extends string> {
     this.hold(undefined);
   }
 
+  /** Aims at the tile under the mouse, if it's over the world. One that's typed stays until this changes.
+   * True if an order is being held that takes a tile. */
+  point (tile: Point | undefined): boolean {
+    if (tile?.x !== this.pointed?.x || tile?.y !== this.pointed?.y) {
+      this.pointed = tile;
+      this.aim(tile);
+    }
+    return this.takesTile();
+  }
+
   /** Gives the order being held to a tile clicked in the world. False if there's none, or it doesn't take a tile. */
-  click ({ x, y }: Point): boolean {
-    if (this.held === undefined || !this.kinds[this.held].includes('tile')) return false;
-    this.x.value = String(x);
-    this.y.value = String(y);
-    this.send({ x, y });
+  click (tile: Point): boolean {
+    if (!this.takesTile()) return false;
+    this.aim(tile);
+    this.send(tile);
     return true;
   }
 
@@ -75,6 +85,16 @@ export class OrderForm<Kind extends string> {
     const had = this.held !== undefined;
     this.hold(undefined);
     return had;
+  }
+
+  private takesTile (): boolean {
+    return this.held !== undefined && this.kinds[this.held].includes('tile');
+  }
+
+  private aim (tile: Point | undefined): void {
+    if (tile === undefined || !this.takesTile()) return;
+    this.x.value = String(tile.x);
+    this.y.value = String(tile.y);
   }
 
   private press (kind: Kind): void {
@@ -93,15 +113,16 @@ export class OrderForm<Kind extends string> {
     this.form.hidden = kind === undefined;
     if (kind === undefined) return;
     const parts = this.kinds[kind];
-    const takesTile = parts.includes('tile');
+    const takesTile = this.takesTile();
     this.hint.textContent = [
       `${kind}${parts.includes('person') ? ', for the chosen miner' : ''}.`,
-      takesTile ? 'Click a tile, or type one.' : '',
+      takesTile ? 'Point at a tile and click, or type one.' : '',
       'Esc puts it down.'
     ].filter(Boolean).join(' ');
     this.tile.hidden = !takesTile;
     this.x.disabled = this.y.disabled = !takesTile; // or being empty would stop the form
     this.materialLabel.hidden = !parts.includes('material');
+    this.aim(this.pointed);
   }
 
   private send (at: Point): void {
