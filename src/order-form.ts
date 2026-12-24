@@ -1,3 +1,4 @@
+import { icon } from './icons.ts';
 import { LONGEST_SIDE, TILES, type Material, type Point, type Size } from './core.ts';
 
 export type Part = 'person' | 'tile' | 'material' | 'size';
@@ -12,13 +13,15 @@ export interface Wanted<Kind extends string> extends Point {
 const FURTHEST = 1e9; // tiles, well inside what the simulation's 32 bits hold
 
 /**
- * A button for each kind of order, made from their definition. A kind that needs nothing more is given at once.
+ * A button for each kind of order, made from their definition, and one for holding none. A kind that needs nothing
+ * more is given at once, and those come last.
  * Any other is held until it's put down. It's aimed by pointing in the world, or typing a tile, and given to each tile clicked.
  */
 export class OrderForm<Kind extends string> {
   private readonly kinds: Readonly<Record<Kind, readonly Part[]>>;
   private readonly give: (wanted: Wanted<Kind>) => void;
   private readonly buttons = new Map<Kind, HTMLButtonElement>();
+  private readonly pointer = tool('pointer');
   private readonly form = document.createElement('form');
   private readonly hint = document.createElement('p');
   private readonly x = tileInput();
@@ -37,15 +40,19 @@ export class OrderForm<Kind extends string> {
     this.give = give;
 
     const row = document.createElement('div');
-    row.className = 'row';
+    row.className = 'tools';
+    this.pointer.title = 'Click a miner to choose them, or a place to walk to or dig';
+    this.pointer.addEventListener('click', () => { this.hold(undefined); });
+    const atOnce: HTMLElement[] = [];
+    row.append(this.pointer);
     for (const kind of Object.keys(kinds) as Kind[]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = kind;
+      const button = tool(kind);
       button.addEventListener('click', () => { this.press(kind); });
       this.buttons.set(kind, button);
-      row.append(button);
+      if (this.needsMore(kind)) row.append(button);
+      else atOnce.push(button);
     }
+    if (atOnce.length > 0) row.append(document.createElement('hr'), ...atOnce);
 
     for (const tile of TILES) {
       if (tile === 'air') continue;
@@ -64,7 +71,7 @@ export class OrderForm<Kind extends string> {
       event.preventDefault();
       this.send({ x: Number(this.x.value), y: Number(this.y.value) });
     });
-    root.append(row, this.form);
+    root.append(this.form, row);
     this.hold(undefined);
   }
 
@@ -93,6 +100,11 @@ export class OrderForm<Kind extends string> {
     return had;
   }
 
+  /** Than a miner, who is chosen already */
+  private needsMore (kind: Kind): boolean {
+    return this.kinds[kind].some(part => part !== 'person');
+  }
+
   private takesTile (): boolean {
     return this.held !== undefined && this.kinds[this.held].includes('tile');
   }
@@ -106,7 +118,7 @@ export class OrderForm<Kind extends string> {
   private press (kind: Kind): void {
     if (this.held === kind) {
       this.hold(undefined);
-    } else if (this.kinds[kind].some(part => part !== 'person')) {
+    } else if (this.needsMore(kind)) {
       this.hold(kind);
     } else {
       this.give({ kind, x: 0, y: 0 });
@@ -115,6 +127,7 @@ export class OrderForm<Kind extends string> {
 
   private hold (kind: Kind | undefined): void {
     this.held = kind;
+    this.pointer.setAttribute('aria-pressed', String(kind === undefined));
     for (const [each, button] of this.buttons) button.setAttribute('aria-pressed', String(each === kind));
     this.form.hidden = kind === undefined;
     if (kind === undefined) return;
@@ -142,6 +155,13 @@ export class OrderForm<Kind extends string> {
     const size = parts.includes('size') ? { size: { wide: Number(this.wide.value), tall: Number(this.tall.value) } } : {};
     this.give({ kind: this.held, x, y, ...material, ...size });
   }
+}
+
+function tool (name: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.append(icon(name) ?? '', name);
+  return button;
 }
 
 function tileInput (): HTMLInputElement {

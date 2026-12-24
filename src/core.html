@@ -3,68 +3,79 @@
 <meta charset="utf-8">
 <title>Under Rubble: core</title>
 <!-- For development only: the C++ simulation by itself. It isn't in the release. -->
-<style>
-  body { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; margin: 0; height: 100vh; overflow: hidden; background: #17130f; color: #d9cbb8; font: 0.85rem ui-monospace, monospace; color-scheme: dark }
-  canvas { display: block; width: 100%; height: 100vh; touch-action: none }
-  #message { position: absolute; left: 0.5rem; top: 0.5rem; max-width: 45rem; padding: 0.5rem; background: #17130fcc; white-space: pre-line; pointer-events: none }
-  aside { box-sizing: border-box; height: 100vh; overflow-y: auto; padding: 0.75rem; border-left: 1px solid #4a3d30 }
-  section { margin-bottom: 1.25rem }
-  h2 { margin: 0 0 0.5rem; font-size: 1em; color: #ffc933 }
-  p { margin: 0.5rem 0 }
-  aside output { display: block; margin: 0.5rem 0; white-space: pre-line; overflow-wrap: anywhere }
-  form, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem }
-  form + .row { margin-top: 0.5rem }
-  [hidden] { display: none }
-  label { display: flex; align-items: center; gap: 0.4rem }
-  input { width: 5.5rem }
-  button, input, select { font: inherit }
-  button[aria-pressed=true] { background: #ffc933; color: #17130f }
-</style>
-<canvas></canvas>
-<output id="message">Building the C++. The first time takes a while, as it downloads the tools: the terminal shows how far it is.</output>
-<aside>
-  <section>
-    <h2>World</h2>
-    <form id="start">
-      <label>seed<input name="seed" required pattern="[0-9]+" title="A whole number, from 0"></label>
-      <label>busy miners<input name="miners" type="number" required min="0" step="1"></label>
-      <button>Start again</button>
-    </form>
-    <div class="row">
-      <button id="pause" type="button">Pause</button>
-      <button id="step" type="button">One tick</button>
-    </div>
-    <output id="world"></output>
-    <output id="keeping"></output>
-    <div class="row">
-      <button id="save" type="button">Save run</button>
-      <button id="load" type="button">Load run</button>
-      <button id="skip" type="button" hidden>Skip to its end</button>
-      <button id="copy" type="button">Copy run for the lab</button>
-    </div>
-    <input id="file" type="file" accept=".json,application/json" hidden>
+<link rel="stylesheet" href="./core.css">
+<header>
+  <div class="group">
+    <button id="pause" type="button" title="Space"></button>
+    <button id="step" type="button" title="Go on by one tick, or more when held on the keyboard: full stop">Step</button>
+  </div>
+  <div id="speeds" class="segments" role="group" aria-label="Speed"></div>
+  <output id="tick"></output>
+  <span class="space"></span>
+  <button type="button" popovertarget="run-menu">Run</button>
+  <button type="button" popovertarget="help">Help</button>
+</header>
+<main>
+  <canvas></canvas>
+  <output id="message">Building the C++. The first time takes a while, as it downloads the tools: the terminal shows how far it is.</output>
+  <div id="notice" hidden>
     <output id="run"></output>
-  </section>
-  <section>
-    <h2>Chosen miner</h2>
-    <div class="row">
-      <label>number<input id="chosen" type="number" required min="1" max="4294967295" step="1" value="1"></label>
-      <button id="find" type="button">Go to</button>
+    <button id="dismiss" type="button" aria-label="Close">×</button>
+  </div>
+  <div id="orders" role="group" aria-label="Orders"></div>
+</main>
+<aside>
+  <div class="heading">
+    <label>Miner<input id="chosen" type="number" required min="1" max="4294967295" step="1" value="1"></label>
+    <div class="group">
+      <button id="find" type="button" title="Home">Go to</button>
+      <button id="follow" type="button" aria-pressed="false" title="Keep them in the middle, until you drag: F">Follow</button>
     </div>
-    <output id="carried"></output>
-    <output id="miner"></output>
-  </section>
-  <section id="orders">
-    <h2>Orders</h2>
-  </section>
-  <section>
-    <h2>In the world</h2>
-    <p>Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. The tile under the mouse is outlined, in yellow with an order held. A click gives that order instead.</p>
-    <p>Drag to look around, scroll to zoom.</p>
-    <p>Space pauses and plays, and a full stop goes on by one tick, or more when held. An order given while paused starts with the next tick.</p>
-    <p>The chosen miner's way is a line, and their jobs are numbered boxes: white to dig, blue to walk, orange to unload, green to place, and yellow around all that's to be cleared. The dashed square is how far they see when they dig. They know nothing of what's outside it.</p>
-    <p>M adds a miner at the pointer, and U has the chosen one take what they carry to the chest, which they do by themselves when they're full. Esc stops them, Home goes to them, and C copies the run.</p>
-  </section>
+  </div>
+  <div id="miner"></div>
 </aside>
+<footer>
+  <output id="pointer"></output>
+  <output id="near"></output>
+  <output id="keeping"></output>
+  <span class="space"></span>
+  <output id="hash" title="The hash of everything, to compare runs by. It's worked out once a second."></output>
+</footer>
+<div id="run-menu" popover>
+  <h2>New run</h2>
+  <form id="start">
+    <label>Seed<input name="seed" required pattern="[0-9]+" title="A whole number, from 0"></label>
+    <label>Busy miners<input name="miners" type="number" required min="0" step="1"></label>
+    <button class="main">Start again</button>
+  </form>
+  <h2>This run</h2>
+  <div class="group">
+    <button id="save" type="button">Save to a file</button>
+    <button id="copy" type="button" title="C">Copy for the lab</button>
+  </div>
+  <h2>Play a saved run</h2>
+  <button id="load" type="button">Open a file</button>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+</div>
+<div id="help" popover>
+  <h2>In the world</h2>
+  <p>Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. With an order held, a click gives that instead, and the tile under the mouse is outlined in yellow.</p>
+  <p>An order given while paused starts with the next tick.</p>
+  <p>The chosen miner's way is a line, and their jobs are numbered boxes, with yellow around all that's to be cleared. The dashed square is how far they see when they dig. They know nothing of what's outside it.</p>
+  <p>Miners take what they carry to the chest by themselves when they're full.</p>
+  <h2>Keys</h2>
+  <dl>
+    <dt>Drag</dt><dd>look around</dd>
+    <dt>Scroll</dt><dd>zoom</dd>
+    <dt>Space</dt><dd>pause and play</dd>
+    <dt>.</dt><dd>go on by one tick, or more when held</dd>
+    <dt>Home</dt><dd>go to the chosen miner</dd>
+    <dt>F</dt><dd>follow them, or stop. Dragging stops too</dd>
+    <dt>Esc</dt><dd>put down the order held, or stop the miner</dd>
+    <dt>M</dt><dd>add a miner at the pointer</dd>
+    <dt>U</dt><dd>unload at the chest</dd>
+    <dt>C</dt><dd>copy the run for the lab</dd>
+  </dl>
+</div>
 <script type="module" src="./core-page.ts"></script>
 </html>
