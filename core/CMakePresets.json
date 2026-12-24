@@ -1,0 +1,58 @@
+{
+  "version": 10,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" },
+      "environment": { "CLICOLOR_FORCE": "1" }
+    },
+    {
+      "name": "native",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++",
+        "CMAKE_EXE_LINKER_FLAGS": "-fuse-ld=lld"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Tests, with every check on",
+      "inherits": "native",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++ -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"
+      }
+    },
+    {
+      "name": "lab",
+      "displayName": "The lab, at full speed",
+      "inherits": "native",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "BUILD_TESTING": "OFF" }
+    },
+    {
+      "name": "wasm",
+      "displayName": "WebAssembly, for the game",
+      "inherits": "base",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "lab", "configurePreset": "lab" },
+    { "name": "wasm", "configurePreset": "wasm" }
+  ],
+  "testPresets": [
+    { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } }
+  ],
+  "workflowPresets": [
+    { "name": "dev", "steps": [{ "type": "configure", "name": "dev" }, { "type": "build", "name": "dev" }, { "type": "test", "name": "dev" }] },
+    { "name": "lab", "steps": [{ "type": "configure", "name": "lab" }, { "type": "build", "name": "lab" }] },
+    { "name": "wasm", "steps": [{ "type": "configure", "name": "wasm" }, { "type": "build", "name": "wasm" }] }
+  ]
+}

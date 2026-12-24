@@ -31,6 +31,19 @@ document.querySelector('under-rubble').setAttribute('effects-volume', '0.5');
 
 `npm install`, then `npm start` to play it, `npm test` and `npm run lint` to check it, and `npm run build` to write it to `dist/`. Pushing a version tag publishes a release.
 
+The simulation is being rewritten in C++, in `core/`. The game doesn't use it yet. You need Docker, and no C++ tools of your own: `core/run` keeps them in a container, which it builds the first time.
+
+| | |
+|---|---|
+| `npm start`, then open `/core.html` | the simulation by itself. Saving a C++ file builds it and reloads the page, or shows the errors over it |
+| `npm run core:test` | the C++ tests, with sanitizers on, then the replays in WebAssembly |
+| `npm run lab -- 1 1000` | the simulation without graphics, here with seed 1 for 1,000 ticks |
+| `npm run core:tidy`, `npm run core:format` | check the C++, and format it |
+
+`core/run` lists the rest. For an editor, set clangd's path to `core/clangd` (in VS Code, `"clangd.path": "${workspaceFolder}/core/clangd"`), and run the tests once first. To use your own clang, CMake, Ninja and Emscripten instead of the container, set `CORE_DOCKER=0`.
+
+`core/test/replays.txt` has a seed, a number of ticks and the hash of the world they give, which has to be the same in every build. A change to the rules changes the hashes: `npm run lab` prints the new lines. To keep them the same everywhere, the simulation uses whole numbers, its own random numbers, and nothing whose order or size depends on the machine, such as `std::hash` or `size_t` in anything that's hashed or saved.
+
 ## License
 
 [MIT](LICENSE)

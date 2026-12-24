@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Runs a step of the C++ build in its container, building the image first if the Dockerfile has changed.
+# With CORE_DOCKER=0 it uses the tools on this machine instead.
+set -euo pipefail
+core=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(dirname "$core")
+
+usage() {
+  cat >&2 <<'END'
+usage: core/run <step>
+  wasm             build core.wasm, for the game
+  test             build and run the C++ tests, with the sanitizers on
+  lab [args]       build the lab at full speed and run it
+  tidy             look for mistakes with clang-tidy
+  format [--check] format the C++, or fail if it isn't
+  clean            delete core/build
+  image            build the container image and print its name
+  exec <command>   run anything in the container
+END
+  exit 2
+}
+
+image() {
+  local name
+  name=under-rubble-core:$(sha256sum "$core/Dockerfile" | cut -c1-12)
+  if ! docker image inspect "$name" > /dev/null 2>&1; then
+    echo "Building the C++ tools image. This happens once, and downloads about a gigabyte." >&2
+    docker build -t "$name" - < "$core/Dockerfile" >&2
+  fi
+  echo "$name"
+}
+
+# The repo has the same path inside, so errors, debug info and clangd all point at real files
+tools() {
+  if [ "${CORE_DOCKER:-1}" = 0 ]; then (cd "$core" && "$@"); return; fi
+  local name terminal=()
+  name=$(image)
+  if [ -t 0 ] && [ -t 1 ]; then terminal=(-t); fi
+  docker run --rm --init -i "${terminal[@]}" --network "${CORE_NETWORK:-none}" \
+    -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$repo:$repo" -w "$core" "$name" "$@"
+}
+
+# Says nothing unless it fails
+quietly() {
+  local output
+  if ! output=$("$@" 2>&1); then printf '%s\n' "$output" >&2; return 1; fi
+}
+
+preset() {
+  # One build at a time in each folder, as the dev server may be building too
+  mkdir -p "$core/build"
+  exec 9> "$core/build/$1.lock"
+  if command -v flock > /dev/null; then flock 9; fi
+  # Only the first configure needs the network, for doctest
+  if [ ! -f "$core/build/$1/build.ninja" ]; then CORE_NETWORK=bridge quietly tools cmake --preset "$1"; fi
+  tools cmake --build --preset "$1" "${@:2}"
+  exec 9>&-
+}
+
+sources() { (cd "$core" && find src lab test wasm -name '*.[ch]pp'); }
+
+step=${1:-}; shift || usage
+case $step in
+  wasm) preset wasm ;;
+  test) preset dev && tools ctest --preset dev "$@" ;;
+  lab) preset lab -- --quiet >&2 && tools build/lab/lab "$@" ;;
+  tidy) preset dev && tools bash -c 'printf "%s\n" "$@" | xargs -P "$(nproc)" -n 1 clang-tidy --quiet -p build/dev' tidy $(sources | grep -v ^wasm/) ;;
+  format)
+    if [ "${1:-}" = --check ]; then tools clang-format --dry-run -Werror $(sources); else tools clang-format -i $(sources); fi ;;
+  clean) rm -rf "$core/build" ;;
+  image) image ;;
+  exec) tools "$@" ;;
+  *) usage ;;
+esac

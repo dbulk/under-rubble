@@ -1,4 +1,5 @@
 node_modules/
 /dist/
+/core/build/
 .vscode/
 plan.md
