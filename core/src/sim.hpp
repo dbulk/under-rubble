@@ -18,11 +18,12 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 6;
+inline constexpr std::uint32_t saveVersion = 7;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
-  /** Unload puts everything they carry in the chest there, as far as it fits. Place
+  /** To walk or unload where there's no open way, they dig and build one, but nobody walks into solid
+   * ground. Unload puts everything they carry in the chest there, as far as it fits. Place
    * needs one of the material on them, and something solid beside the tile for it to hold on to. */
   enum class Kind : std::uint8_t { walk, dig, unload, place };
   Kind kind;
@@ -44,14 +45,17 @@ struct Person {
   std::uint64_t start = 0;
   std::uint64_t end = 0;
   std::deque<Job> jobs;
-  /** The rest of the way to the first job, or the start of it when that's to dig, last move first */
+  /** The rest of the way to the first job, or the start of it when they're making it, last move first */
   std::vector<Point> path;
-  /** The fewest steps there have been left to what they're digging towards, and how many times they've looked
-   * since without getting closer, as they give up after a few. When placing, tries is how many ticks they've
-   * waited for someone to get out of the way. */
+  /** Whether that way is one to dig and build as they go, and not one that was open */
+  bool making = false;
+  /** The fewest steps there have been left to what they're making a way towards, and how many times they've
+   * looked since without getting closer, as they give up after a few. When placing, tries is how many ticks
+   * they've waited for someone to get out of the way. */
   std::uint32_t closest = UINT32_MAX;
   std::uint32_t tries = 0;
-  /** How many tiles away they can see when they dig, each way. Seeing further makes for better ways. */
+  /** How many tiles away they can see when they make a way, each way. Seeing further makes for better ways.
+   */
   std::int32_t sight = usualSight;
   /** What they dug and still have, which is also what they can place. With no room for a tile, they don't dig
    * it. */
@@ -112,10 +116,17 @@ private:
   void choose(Person& person, std::uint32_t number);
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
+  /** Whether a tile could be placed somewhere empty, with no chest or tree in it */
+  bool fills(Point at);
+  /** Whether someone making a way could place a tile here, either where they stand, to end up on top of it,
+   * or as the floor of their next step */
+  bool canBuild(const Person& person, std::uint32_t number, Point at);
+  /** Where someone making a way needs a tile before their next step, if they do */
+  std::optional<Point> missing(const Person& person);
   /** Whether anyone else is in a tile, or on their way into it */
   [[nodiscard]] bool taken(Point at, std::uint32_t besides) const;
   /** The way to someone's first job, or nothing if they give up on it */
-  std::optional<std::vector<Point>> look(Person& person);
+  std::optional<std::vector<Point>> look(Person& person, std::uint32_t number);
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;
 };
 

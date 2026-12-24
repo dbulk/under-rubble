@@ -11,7 +11,7 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 ## Where it is
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
-- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload into chests and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer.
+- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload into chests and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`).
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who and what is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chests. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause and go on a tick at a time, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` is the only one that takes a material so far.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
@@ -30,10 +30,16 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 Mostly `core/src`, its tests, and the replays.
 
-1. **Get unstuck.** They strand themselves, and only an order to dig gets them out, up a step at a time. In a test of 41 deep digs, 38 got out that way. Walking and unloading should dig, or place tiles, when there's no open way. Done when a miner at the bottom of a pit gets back to a chest at the top by themselves. Climbing may come into it later. Placing a tile where they stand lifts them onto it, so anyone with enough tiles and nothing overhead can get straight up.
+1. **One main chest, and only go back when full.** Chests are confusing: there are many, and miners go back and forth to them all the time, mostly because `src/busywork.ts` gives each its own and orders them back every three steps. Instead the world has one main chest, which holds as much as anyone brings, or up to some very high cap, so that a long run never stops for want of room. Miners take what they carry there by themselves when they're full, then go back to what they were doing. The `chest` order goes, and `busywork.ts` and `lab bench` stop making chests and ordering trips. To see to on the way:
+   - Someone full has to be able to get home, and now they can't dig a tile they've no room for. Let them dig it, and the tile is lost, until there are loose piles.
+   - A bag is 16 slots of 99, so filling one takes very long. Choose a size that makes a trip worth watching, and not too frequent.
+   - The way back is far for some. A search for an open way gives up past 512 tiles, and then they dig towards it.
+
+   Done when a crowd left digging for a long run never stops for being full, and only ever goes to the chest with a full bag, or when told to.
 2. **Dig more than staircases.** Shafts, level tunnels and rooms, made by removing and placing, as the shape of what they dig is most of what there is to watch. Break it into smaller items first.
-3. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
-4. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+3. **Loose piles.** What someone digs with no room for it is left lying there, and not lost. Miners can also drop what they carry, by an order that takes a material, and later by their own choice, such as to make room for something better. They don't pick up again what they've just dropped. A pile is an object listed by its chunk, as chests were, and not a layer of tiles: a place, and how many of what. It falls when what's under it is dug. Building where one lies mustn't leave anyone stuck, so it's pushed up or picked up. Done when nothing that's dug is lost, anyone can be told to drop something, and anyone with room who comes to a pile picks it up.
+4. **Something to do with no orders.** Idle miners get curious: they notice ore or a loose pile nearby, dig it out or pick it up, and take it to the chest when they're full. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
+5. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
 
 ### Track B: the panel
 
@@ -66,8 +72,8 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 ## To decide
 
 - Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. The few could be those who see further, as each has their own `sight`. Still open: how others learn of a path and choose it over digging, and what makes someone see further.
-- How much can someone carry, and what raises it: bags, chests, something else? For now it's 16 slots of 99, and 64 in a chest, all set in `core/src/items.hpp`. Each inventory keeps its own number of slots, so that something can add to it. With no room for a tile, they don't dig it.
-- Why does someone go back: food, sleep, sharing with others, a full bag? For now only because an order says to unload. Needed by step 3.
+- How much can someone carry, and what raises it: bags, or something else? For now it's 16 slots of 99, set in `core/src/items.hpp`. Each inventory keeps its own number of slots, so that something can add to it. With no room for a tile, they don't dig it, which the main chest in track A changes.
+- Why does someone go back: food, sleep, sharing with others, a full bag? A full bag is decided, and is next in track A. The rest is needed by step 3.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
 - Who changed a tile that nobody touched directly? Suggested: a planted tree is an object in its chunk, with its place, kind, planter and the tick it was planted. Growing is an event that marks only the tiles it reaches, as the planter's. A tree or roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything grows, falls or flows.
@@ -78,7 +84,8 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 
 - A chest stays in the air when what's under it is dug.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
-- The miners in `lab bench` can get stuck in a long run. A lone one hauled nothing more between ticks 12,000 and 120,000. Keep runs short until that's found.
+- The miners in `lab bench` can get stuck in a long run. With seed 1, a lone one hauls nothing after tick 5,000. They have unloaded everything, come to a cave across their tunnel, and have no tile to cross it with. Someone with nothing to place could dig a tile or two nearby first.
+- An order to place still needs an open way to the spot. It doesn't make one, as walking and unloading do.
 - `/core.html` doesn't show someone placing a tile until it's there, as it does for digging.
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.

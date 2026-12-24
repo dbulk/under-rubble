@@ -97,6 +97,7 @@ void add(Writer& writer, const Person& person) {
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
+  writer.add(static_cast<std::uint8_t>(person.making));
   writer.add(person.closest);
   writer.add(person.tries);
   writer.add(person.sight);
@@ -128,18 +129,19 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
+  person.making = reader.take(std::uint8_t{1}) != 0;
   person.closest = reader.take<std::uint32_t>();
   person.tries = reader.take<std::uint32_t>();
   person.sight = reader.take<std::int32_t>();
   if (person.sight < 1 || person.sight > furthestSight) reader.refuse();
   person.carried = takeInventory(reader);
-  // Digging is always for the first job, though it may be something in the way
-  if (person.doing == Doing::digging && (person.jobs.empty() || person.jobs.front().kind != Job::Kind::dig))
-    reader.refuse();
-  if (person.doing == Doing::placing &&
-      (person.jobs.empty() || person.jobs.front().kind != Job::Kind::place ||
-       person.jobs.front().at != person.to))
-    reader.refuse();
+  // Digging and placing are always for the first job, though it may be to make a way to it
+  const bool places = !person.jobs.empty() && person.jobs.front().kind == Job::Kind::place;
+  if (person.doing == Doing::digging && (person.jobs.empty() || places)) reader.refuse();
+  if (person.doing == Doing::placing) {
+    const bool builds = !person.jobs.empty() && !places && person.making && !person.path.empty();
+    if (!builds && !(places && person.jobs.front().at == person.to)) reader.refuse();
+  }
   return person;
 }
 
