@@ -1,0 +1,85 @@
+#pragma once
+
+#include "paths.hpp"
+#include "world.hpp"
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <vector>
+
+namespace core {
+
+inline constexpr int ticksPerSecond = 20;
+
+/** Something in a person's queue to do. They don't know who put it there. */
+struct Job {
+  enum class Kind : std::uint8_t { walk, dig };
+  Kind kind;
+  Point at;
+};
+
+/** What someone outside asks for, which is all that a replay needs besides the seed */
+struct Order {
+  /** Stop drops every job, and any digging that's half done */
+  enum class Kind : std::uint8_t { walk, dig, stop };
+  /** The tick it happens on */
+  std::uint64_t tick;
+  std::uint32_t person;
+  Kind kind;
+  Point at;
+};
+
+struct Person {
+  enum class Doing : std::uint8_t { nothing, moving, digging };
+  /** The tile they're in, or are moving out of */
+  Point at;
+  Doing doing = Doing::nothing;
+  /** The tile being moved into or dug */
+  Point to;
+  /** The ticks that takes, from the first to the last. Nothing about them changes in between. */
+  std::uint64_t start = 0;
+  std::uint64_t end = 0;
+  std::deque<Job> jobs;
+  /** The rest of the way to the first job, last move first */
+  std::vector<Point> path;
+};
+
+/** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
+class Sim {
+public:
+  /** Starts with one person, on the ground in the middle */
+  explicit Sim(std::uint64_t seed);
+
+  void tick();
+  /** How many ticks there have been */
+  [[nodiscard]] std::uint64_t now() const { return ticks; }
+
+  /**
+   * Takes an order for a tick still to come, or refuses one for a tick that has been. Those for the same tick
+   * happen as they came. One that can't be done when its tick comes does nothing.
+   */
+  bool order(const Order& order);
+
+  /** By number, from 1, which nobody else is ever given. Null if there's nobody with it. */
+  [[nodiscard]] const Person* person(std::uint32_t number) const;
+
+  /** Everything the next tick depends on, as one number */
+  [[nodiscard]] std::uint64_t hash() const;
+
+  /** To look at. Only orders may change it. */
+  [[nodiscard]] World& land() { return world; }
+
+private:
+  World world;
+  std::uint64_t ticks = 0;
+  std::vector<Person> people;
+  std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
+
+  void obey(const Order& order);
+  void finish(Person& person, std::uint32_t number);
+  void choose(Person& person);
+  void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;
+};
+
+}

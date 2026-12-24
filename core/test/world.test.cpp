@@ -1,39 +1,13 @@
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
 #include "generate.hpp"
 #include "world.hpp"
 
-#include <algorithm>
-#include <fstream>
+#include <array>
 #include <limits>
-#include <string>
 
 using core::Tile;
 using core::World;
-
-TEST_CASE("land comes out as recorded, whatever order it's made in") {
-  std::ifstream file(REPLAYS);
-  std::string what;
-  std::uint64_t seed = 0, hash = 0;
-  std::int32_t x = 0, y = 0, wide = 0, tall = 0;
-  int replays = 0;
-  while (file >> what >> std::dec >> seed >> x >> y >> wide >> tall >> std::hex >> hash) {
-    CAPTURE(seed);
-    CAPTURE(x);
-    CAPTURE(y);
-    REQUIRE(what == "land");
-    World forwards(seed), backwards(seed);
-    CHECK(forwards.landHash({x, y}, wide, tall) == hash);
-    for (auto column = wide - 1; column >= 0; --column) {
-      for (auto row = tall - 1; row >= 0; --row) backwards.chunk({x + column, y + row});
-    }
-    CHECK(backwards.landHash({x, y}, wide, tall) == hash);
-    ++replays;
-  }
-  CHECK(file.eof());
-  CHECK(replays > 0);
-}
 
 TEST_CASE("chunks meet without a seam: one big piece is the same as many small ones") {
   constexpr std::int32_t wide = 160, tall = 160;
