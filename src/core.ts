@@ -16,6 +16,7 @@ interface Exports {
   sim_look (sim: number, x: number, y: number): number
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
+  sim_crowd (sim: number, x: number, y: number, wide: number, tall: number): number
 }
 
 /** Tiles along each side of a chunk, as in core/src/chunk.hpp */
@@ -42,6 +43,8 @@ export interface Order extends Point {
 }
 
 export interface Person {
+  /** From 1, and never anyone else's */
+  readonly number: number
   readonly doing: typeof DOING[number]
   /** The tile they're in, or are moving out of */
   readonly at: Point
@@ -54,6 +57,18 @@ export interface Person {
   readonly jobs: number
   /** How many things they have on them */
   readonly carrying: number
+}
+
+export interface Chest {
+  readonly at: Point
+  /** How many things are in it */
+  readonly holding: number
+}
+
+/** Who and what is in part of the world */
+export interface Crowd {
+  readonly people: readonly Person[]
+  readonly chests: readonly Chest[]
 }
 
 export interface Sim {
@@ -71,6 +86,8 @@ export interface Sim {
   /** How many times a chunk has been changed, to tell whether to look again */
   changes (x: number, y: number): number
   person (number: number): Person | undefined
+  /** Everyone in a rectangle of chunks, and the chests, as numbers that are quick to send. readCrowd reads them. */
+  crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
   save (): Uint8Array<ArrayBuffer>
   free (): void
@@ -89,6 +106,28 @@ export function labLine (seed: bigint, ticks: number, orders: readonly Order[]):
 }
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
+
+const EACH_PERSON = 10; // numbers
+const EACH_CHEST = 3;
+
+/** As describe() in core/wasm/exports.cpp writes them */
+function readPerson (numbers: Int32Array, start: number): Person {
+  const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying] = numbers.subarray(start, start + EACH_PERSON);
+  const idle = doing === 0;
+  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying };
+}
+
+export function readCrowd (numbers: Int32Array): Crowd {
+  const [people, chests] = numbers;
+  const after = 2 + people * EACH_PERSON;
+  return {
+    people: Array.from({ length: people }, (_, i) => readPerson(numbers, 2 + i * EACH_PERSON)),
+    chests: Array.from({ length: chests }, (_, i) => {
+      const [x, y, holding] = numbers.subarray(after + i * EACH_CHEST);
+      return { at: { x, y }, holding };
+    })
+  };
+}
 
 /** Loads core.wasm, from its bytes or from a fetch of it */
 export async function loadCore (source: BufferSource | Promise<Response>): Promise<Core> {
@@ -113,10 +152,12 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       changes: (x, y) => core.sim_changes(sim, x, y) >>> 0,
       person: number => {
         const start = core.sim_person(sim, number);
-        if (start === 0) return undefined;
-        const [doing, x, y, toX, toY, gone, lasts, jobs, carrying] = new Int32Array(core.memory.buffer, start, 9);
-        const idle = doing === 0;
-        return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying };
+        return start === 0 ? undefined : readPerson(new Int32Array(core.memory.buffer, start, EACH_PERSON), 0);
+      },
+      crowd: (x, y, wide, tall) => {
+        const start = core.sim_crowd(sim, x, y, wide, tall);
+        const [people, chests] = new Int32Array(core.memory.buffer, start, 2);
+        return new Int32Array(core.memory.buffer, start, 2 + people * EACH_PERSON + chests * EACH_CHEST).slice();
       },
       save: () => {
         const size = core.sim_save(sim);

@@ -32,7 +32,8 @@ void add(Hash& hash, const Inventory& inventory) {
 Sim::Sim(std::uint64_t seed) : world(seed) {
   Person first;
   first.at = first.to = {0, surface(seed, 0) - 1};
-  people.push_back(first);
+  presence.enter(1, first.at);
+  people.push_back(std::move(first));
 }
 
 bool Sim::order(const Order& order) {
@@ -67,12 +68,13 @@ void Sim::obey(const Order& order) {
     const auto [x, y] = order.at;
     if (!World::holds(World::placeOf(x, y)) || kind(world.front(x, y)).solid) return;
     if (order.kind == Order::Kind::chest) {
-      chests.try_emplace(order.at, chestSlots);
+      if (chests.try_emplace(order.at, chestSlots).second) presence.put(order.at);
       return;
     }
     Person joining;
     joining.at = joining.to = order.at;
     people.push_back(std::move(joining));
+    presence.enter(static_cast<std::uint32_t>(people.size()), order.at);
     return;
   }
   if (person(order.person) == nullptr) return;
@@ -93,6 +95,7 @@ void Sim::obey(const Order& order) {
 
 void Sim::finish(Person& person, std::uint32_t number) {
   if (person.doing == Person::Doing::moving) {
+    presence.move(number, person.at, person.to);
     person.at = person.to;
     // Seen to here, as they may be about to fall from it
     if (!person.jobs.empty() && person.jobs.front().kind == Job::Kind::walk &&

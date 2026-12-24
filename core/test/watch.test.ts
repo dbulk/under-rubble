@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { loadCore, type Sim } from '../../src/core.ts';
+import { Busywork } from '../../src/busywork.ts';
+import { loadCore, readCrowd, type Order, type Sim } from '../../src/core.ts';
 import { Watch, holds } from '../../src/watch.ts';
 
 const core = await loadCore(readFileSync(new URL('../build/wasm/core.wasm', import.meta.url)));
@@ -68,14 +69,62 @@ test('moving the view never changes the hash', () => {
   const alone = digging();
   const watch = new Watch(watched);
   let looked = 0;
+  let met = 0;
   for (let i = 0; i < 200; i++) {
     watch.move({ left: i % 23 * 5 - 60, top: i % 11 - 3, wide: 1 + i % 6, tall: 1 + i % 4 });
     looked += [...watch.news()].length;
+    met += readCrowd(watch.crowd()).people.length;
     watched.tick();
     alone.tick();
     assert.equal(watched.hash(), alone.hash());
   }
   assert.ok(looked > 200);
+  assert.ok(met > 0);
   watched.free();
   alone.free();
+});
+
+test('everyone in the chunks being watched is sent, with the chests, and nobody else', () => {
+  const sim = core.start(1n);
+  const { x, y } = sim.person(1)!.at;
+  const join = { tick: 1, person: 0, kind: 'join' } as const;
+  sim.order({ ...join, x: x + 1, y });
+  sim.order({ ...join, x: x + 200, y: y - 100 });
+  sim.order({ ...join, kind: 'chest', x, y });
+  sim.order({ tick: 1, person: 1, kind: 'dig', x, y: y + 1 });
+  sim.order({ tick: 1, person: 1, kind: 'unload', x, y });
+  const watch = new Watch(sim);
+  assert.deepEqual(readCrowd(watch.crowd()), { people: [], chests: [] });
+  watch.move({ left: Math.floor(x / 32) - 1, top: Math.floor(y / 32) - 1, wide: 3, tall: 3 });
+  sim.tick(4);
+  const { people, chests } = readCrowd(watch.crowd());
+  assert.deepEqual([...people].sort((a, b) => a.number - b.number), [sim.person(1), sim.person(2)]);
+  assert.deepEqual(chests, [{ at: { x, y }, holding: 0 }]);
+  sim.tick(20);
+  assert.deepEqual(readCrowd(watch.crowd()).chests, [{ at: { x, y }, holding: 1 }]);
+  sim.free();
+});
+
+test('a crowd is kept busy, hauls what it digs, and does the same again from its orders alone', () => {
+  const sim = core.start(1n);
+  const orders: Order[] = [];
+  const work = new Busywork(sim, 40, order => { if (sim.order(order)) orders.push(order); });
+  let busy = 0;
+  for (let i = 0; i < 2000; i++) {
+    work.give();
+    sim.tick();
+    for (let number = 2; number <= 41; number++) {
+      if (sim.person(number)!.doing !== 'nothing') busy++;
+    }
+  }
+  assert.ok(busy / 2000 / 40 > 0.7, `busy ${busy / 2000 / 40}`);
+  const { people, chests } = readCrowd(sim.crowd(-20, -20, 40, 40));
+  assert.equal(people.length, 41);
+  assert.ok(chests.reduce((sum, { holding }) => sum + holding, 0) > 40 * 10);
+  const again = core.start(1n);
+  for (const order of orders) again.order(order);
+  again.tick(2000);
+  assert.equal(again.hash(), sim.hash());
+  sim.free();
+  again.free();
 });
