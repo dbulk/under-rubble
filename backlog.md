@@ -18,7 +18,12 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 ## Step 3: the lab
 
-Not broken into items yet. It's needs, roles, building and managers, as in the plan.
+1. **See everyone.** `/core.html` draws every miner on screen, and the chests, and can place a chest, add a miner and unload. For now the worker is asked only about person 1, and sends them every tick. It should send the people in the chunks on screen, from a list that each chunk keeps of who is in it. Done when a crowd can be watched at work, and looking still changes nothing in the simulation.
+2. **Dig to something buried.** The prototype works out what to dig on the way, but the C++ miner gives up unless the tile is in the open. Done when an order to dig ore inside solid rock gets it dug.
+3. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Needs 2.
+4. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+
+Building, roles and managers come after, as in the plan. Break them into items once these are done.
 
 Step 2, scale, is done. 10,000 miners digging and hauling take 2 to 8 ms a tick in WebAssembly, and up to 21 ms at worst with every tunnel blocked at once, after the first tick, when they all arrive. Most of it is searching for paths, and walking is small, so a walk can stay an event a tile. Don't work on speed again until something is slow.
 
@@ -40,13 +45,11 @@ Step 2, scale, is done. 10,000 miners digging and hauling take 2 to 8 ms a tick 
 
 ## Small things
 
+- A chest stays in the air when what's under it is dug.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
 - CI builds the C++ tools image from nothing for every PR, which took 8 minutes once when apt was slow. Keep it between runs.
 - The miners in `lab bench` can get stuck in a long run. A lone one hauled nothing more between ticks 12,000 and 120,000. Keep runs short until that's found.
-- `/core.html` doesn't draw chests, or have a way to place one or unload. A chest also stays in the air when what's under it is dug.
 - Play back a run in `/core.html`, for finding out why someone did something: from the `lab run` line that C copies there, with pause, a tick at a time, and a miner's jobs and path shown.
-- Digging to something buried. The prototype works out what to dig on the way, but the C++ miner gives up unless the tile is in the open. Needed by step 2 if miners are to dig by themselves.
-- `/core.html` asks the worker only about person 1, and is sent them every tick. With more, it should be sent the people in the chunks on screen, from each chunk's list.
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - The emsdk and apt downloads in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
