@@ -430,8 +430,10 @@ TEST_CASE(
     "each step goes on from the one before, by its kind, even in a crowd that builds under each other") {
   Sim sim(4);
   REQUIRE(replay::scatter(sim, "scatter:200:300:80"));
+  for (std::uint32_t number = 1; number <= 201; number += 3)
+    sim.order({2, number, Kind::give, {}, Tile::ladder});
   bench::Work work;
-  std::array<int, 6> kinds{};
+  std::array<int, 8> kinds{};
   for (int i = 0; i < 4000; ++i) {
     work.give(sim);
     sim.tick();
@@ -657,12 +659,15 @@ TEST_CASE("a way says how each step is made: over a drop, down one, up a step an
   const auto open = [&](Point to) {
     return kinds(search.find(world, {0, y}, to, [to](Point at) { return at == to; }));
   };
+  std::uint32_t ladders = 0;
   const auto made = [&](Point to) {
     return kinds(
         search.ahead(world, {0, y}, to, 12,
                      {.digging = [&](Point at) { return core::kind(world.front(at.x, at.y)).digging; },
                       .fills = [](Point) { return true; },
                       .tiles = 5,
+                      .ladders = ladders,
+                      .hangs = [](Point) { return true; },
                       .willDo = [to](Point at) { return at == to; }}));
   };
   floor(0, 0);
@@ -678,6 +683,12 @@ TEST_CASE("a way says how each step is made: over a drop, down one, up a step an
     for (const auto side : {-1, 1}) world.set(side, y - up, Tile::bedrock, 1);
   }
   CHECK(made({0, y - 2}) == std::vector{How::rise, How::rise});
+  ladders = 5;
+  CHECK(made({0, y - 2}) == std::vector{How::ladder, How::ladder});
+  world.set(0, y, Tile::ladder, 1);
+  world.set(0, y - 1, Tile::ladder, 1);
+  CHECK(made({0, y - 2}) == std::vector{How::climb, How::climb});
+  CHECK(open({0, y - 2}) == std::vector{How::climb, How::climb});
 }
 
 TEST_CASE("nobody walks into solid ground, and an open way is taken without changing anything") {
@@ -1022,4 +1033,166 @@ TEST_CASE("a tree trunk where the floor should be is cut and filled in") {
   finishAll(sim);
   CHECK(holesUnder(sim, corner, size) == 0);
   CHECK(miner(sim).carried.has(Tile::trunk));
+}
+
+namespace {
+
+void give(Sim& sim, std::uint32_t number, int slotfuls = 1) {
+  for (int i = 0; i < slotfuls; ++i) sim.order({sim.now() + 1, number, Kind::give, {}, Tile::ladder});
+  sim.tick();
+}
+
+int laddersIn(Sim& sim, Point corner, core::Size size) {
+  int ladders = 0;
+  for (auto y = corner.y; y < corner.y + size.tall; ++y) {
+    for (auto x = corner.x; x < corner.x + size.wide; ++x)
+      ladders += sim.land().front(x, y) == Tile::ladder ? 1 : 0;
+  }
+  return ladders;
+}
+
+std::uint32_t ladders(const Sim& sim, std::uint32_t number = 1) {
+  return sim.person(number)->carried.count(Tile::ladder);
+}
+
+}
+
+TEST_CASE("someone with ladders goes down a shaft and climbs out, and anyone can use what they leave") {
+  constexpr std::int32_t deep = 9;
+  Sim sim(1);
+  const auto chest = intoPit(sim, 1, deep);
+  line(sim, 1, deep, Tile::bedrock);
+  give(sim, 1);
+  sim.order({sim.now() + 1, 1, Kind::walk, chest});
+  settle(sim);
+  CHECK(miner(sim).at == chest);
+  const Point top{pitLeft, ground(1, pitLeft).y};
+  CHECK(laddersIn(sim, top, {1, deep}) == deep - 1); // and a step up at the top
+  CHECK(ladders(sim) == 11 - deep);
+
+  const auto land = sim.land().hash();
+  const Point bottom{pitLeft, top.y + deep - 1};
+  sim.order({sim.now() + 1, 0, Kind::join, above(ground(1, 8))});
+  sim.order({sim.now() + 2, 2, Kind::walk, bottom});
+  run(sim, 200);
+  CHECK(sim.person(2)->at == bottom);
+  sim.order({sim.now() + 1, 2, Kind::walk, chest});
+  run(sim, 200);
+  CHECK(sim.person(2)->at == chest);
+  // They can stop partway, and stay there
+  const Point middle{pitLeft, top.y + 4};
+  sim.order({sim.now() + 1, 2, Kind::walk, middle});
+  run(sim, 200);
+  CHECK(sim.person(2)->at == middle);
+  CHECK(sim.land().hash() == land);
+}
+
+TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are still there after") {
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    constexpr core::Size size{1, 30};
+    const Point corner = ground(seed, 6);
+    give(sim, 1, 4);
+    sim.order({sim.now() + 1, 1, Kind::clear, corner, Tile::air, size});
+    finishAll(sim);
+    CHECK(miner(sim).at.y >= corner.y + size.tall - 2);
+    CHECK(ladders(sim) >= 30); // caves can take a few on the way down
+    const auto from = miner(sim).at;
+    sim.order({sim.now() + 1, 1, Kind::walk, sim.chestAt()});
+    finishAll(sim);
+    CHECK(miner(sim).at == sim.chestAt());
+    CHECK(laddersIn(sim, {corner.x - 12, corner.y - 12}, {24, 50}) == static_cast<int>(40 - ladders(sim)));
+    CHECK(ladders(sim) < 40);
+    // It's open both ways now
+    const auto land = sim.land().hash();
+    for (const auto to : {from, sim.chestAt()}) {
+      sim.order({sim.now() + 1, 1, Kind::walk, to});
+      finishAll(sim);
+      CHECK(miner(sim).at == to);
+    }
+    CHECK(sim.land().hash() == land);
+  }
+}
+
+TEST_CASE("clearing leaves ladders, and digging one takes it down again") {
+  Sim sim(1);
+  const auto top = ground(1, pitLeft).y;
+  pit(sim, pitLeft, 1, top, 4);
+  for (auto y = top; y < top + 4; ++y) sim.land().set(pitLeft, y, Tile::ladder, 2);
+  sim.order({1, 1, Kind::clear, {pitLeft, top}, Tile::air, {3, 4}});
+  finishAll(sim);
+  CHECK(laddersIn(sim, {pitLeft, top}, {3, 4}) == 4);
+  CHECK(leftIn(sim, {pitLeft + 1, top}, {2, 4}) == 0);
+  sim.order({sim.now() + 1, 1, Kind::dig, {pitLeft, top + 2}});
+  finishAll(sim);
+  CHECK(sim.land().front(pitLeft, top + 2) == Tile::air);
+  CHECK(ladders(sim) == 1);
+}
+
+TEST_CASE("a ladder is placed by order beside something solid or on from another, with nobody in the way") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  give(sim, 1);
+  const Point at{start.x + 1, ground(1, start.x + 1).y - 1};
+  sim.order({sim.now() + 1, 0, Kind::join, at});
+  const Point high{at.x, at.y - 1};
+  sim.order({sim.now() + 2, 1, Kind::place, high, Tile::ladder}); // nothing to hold on to yet
+  sim.order({sim.now() + 2, 1, Kind::place, at, Tile::ladder});
+  sim.order({sim.now() + 2, 1, Kind::place, high, Tile::ladder});
+  run(sim, 2);
+  settle(sim);
+  CHECK(laddersIn(sim, high, {1, 2}) == 2);
+  CHECK(ladders(sim) == 8);
+  CHECK(sim.person(2)->at == at); // and they aren't lifted
+}
+
+TEST_CASE("they keep their ladders on a trip to make room, and leave them when told to unload") {
+  Sim sim(1);
+  give(sim, 1);
+  const auto start = miner(sim).at;
+  for (std::int32_t y = 0; y < 4; ++y) {
+    for (std::int32_t x = 5; x < 35; ++x)
+      sim.order({2, 1, Kind::dig, {start.x + x, core::surface(1, start.x + x) + y}});
+  }
+  while (sim.chest().total() == 0 && sim.now() < 20000) sim.tick();
+  REQUIRE(sim.chest().total() > 0);
+  CHECK(sim.chest().count(Tile::ladder) == 0);
+  CHECK(ladders(sim) > 0);
+  sim.order({sim.now() + 1, 1, Kind::stop, {}});
+  sim.order({sim.now() + 2, 1, Kind::unload, {}});
+  finishAll(sim);
+  CHECK(ladders(sim) == 0);
+  CHECK(sim.chest().count(Tile::ladder) > 0);
+}
+
+TEST_CASE("a bag full of ladders still makes room on a trip, and one that's full takes no more") {
+  Sim sim(1);
+  give(sim, 1, 12);
+  CHECK(ladders(sim) == core::personSlots * core::mostInSlot);
+  const auto at = ground(1, 3);
+  sim.order({sim.now() + 1, 1, Kind::dig, at});
+  settle(sim);
+  CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  CHECK(ladders(sim) == core::personSlots / 2 * core::mostInSlot);
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::give, {}}));
+}
+
+TEST_CASE("climbing with ladders carries on from a save at any tick") {
+  Sim sim(1);
+  const auto chest = intoPit(sim, 1, 12);
+  give(sim, 1, 2);
+  sim.order({sim.now() + 1, 1, Kind::walk, chest});
+  sim.order({sim.now() + 1, 1, Kind::walk, {pitLeft, ground(1, pitLeft).y + 11}});
+  sim.tick();
+  while (!idle(sim) && sim.now() < 2000) {
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (again) {
+      again->tick();
+      sim.tick();
+      REQUIRE(again->hash() == sim.hash());
+    }
+  }
+  CHECK(idle(sim));
 }

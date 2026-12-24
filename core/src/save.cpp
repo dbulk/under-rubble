@@ -165,7 +165,7 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) {
     const auto at = takePoint(reader);
-    person.path.push_back({at, reader.take(How::bridge)});
+    person.path.push_back({at, reader.take(How::ladder)});
   }
   // Each step has to go from where the one before it ends, last first
   for (std::size_t i = 0; i < person.path.size() && reader.good(); ++i) {

@@ -6,7 +6,8 @@
 // Going up can't turn around. A step up to the right and then one to the left would need a floor where
 // they've just dug to make room for their head. So once they go along or up they keep on in that direction,
 // until they next go down, or rise by placing a tile where they stand, which gives them a floor to turn on.
-// Rising closes the way behind them, so they'd rather dig steps, which others can use too.
+// Rising closes the way behind them, so they'd rather dig steps, which others can use too. With ladders they
+// can go straight up and leave the way open.
 #include "paths.hpp"
 
 #include <algorithm>
@@ -71,8 +72,7 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
     return std::tie(a.estimate, a.place) > std::tie(b.estimate, b.place);
   };
   /** Takes note of a way to somewhere, if it's the quickest so far */
-  const auto reach = [&](Point packed, How how, std::uint32_t before, std::uint32_t cost,
-                         std::uint32_t spare) {
+  const auto reach = [&](Point packed, How how, std::uint32_t before, std::uint32_t cost, Spare spare) {
     auto known = slots[slotOf(packed)];
     if (known == 0) {
       visit(packed, before, how);
@@ -91,7 +91,7 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
     std::ranges::push_heap(queue, later);
   };
 
-  reach(pack(from, Mode::either), How::walk, 0, 0, means.tiles);
+  reach(pack(from, Mode::either), How::walk, 0, 0, {.tiles = means.tiles, .ladders = means.ladders});
   std::uint32_t end = 0; // where to go, which is the closest place seen if there's nothing better
   bool arrives = false;
   while (!queue.empty()) {
@@ -113,12 +113,12 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
 
     /** Digs what's in the way of a step, which adds to what it costs and to what they have to place. False if
      * it can't be dug. */
-    const auto open = [&](Step to, std::uint32_t& cost, std::uint32_t& spare) {
+    const auto open = [&](Step to, std::uint32_t& cost, Spare& spare) {
       const auto dig = [&](Point tile) {
         if (!blocked(world, tile)) return true;
         const auto takes = means.digging(tile);
         cost += takes;
-        ++spare;
+        ++spare.tiles;
         return takes > 0;
       };
       return (to.how != How::up || dig(above(here))) && dig(to.at);
@@ -142,9 +142,17 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
       auto cost = costs[place] + placing + takes;
       auto spare = spares[place];
       if (!open(to, cost, spare)) return;
-      if (spare > 0 && means.fills(tile)) reach(pack(to.at, after), to.how, place, cost, spare - 1);
+      auto& left = to.how == How::ladder ? spare.ladders : spare.tiles;
+      if (left == 0 || !(to.how == How::ladder ? means.hangs : means.fills)(tile)) return;
+      --left;
+      reach(pack(to.at, after), to.how, place, cost, spare);
     };
-    step({under(here), How::fall}, Mode::either);
+    step({under(here), climbs(world, under(here)) ? How::climb : How::fall}, Mode::either);
+    if (climbs(world, here)) {
+      step({above(here), How::climb}, Mode::either);
+    } else {
+      build({above(here), How::ladder}, here, walking, Mode::either);
+    }
     build({above(here), How::rise}, here, closing, Mode::either);
     for (const auto way : {Mode::left, Mode::right}) {
       if (mode != Mode::either && mode != way) continue;
@@ -160,6 +168,10 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
     const auto to = tileOf(seen[at].at);
     const auto last = tileOf(seen[seen[at].before].at);
     const auto how = seen[at].how;
+    if (how == How::climb) { // which is never the start of a fall
+      addBefore(path, {to, how});
+      continue;
+    }
     for (auto y = to.y; y > last.y; --y) addBefore(path, {{to.x, y}, How::fall});
     if (how != How::fall) addBefore(path, {{to.x, std::min(to.y, last.y)}, how});
   }

@@ -39,13 +39,14 @@ export const ORDERS = {
   join: ['tile'],
   unload: ['person'],
   place: ['person', 'tile', 'material'],
-  clear: ['person', 'tile', 'size']
+  clear: ['person', 'tile', 'size'],
+  give: ['person', 'material']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
 /** In the order of their numbers in core/src/tiles.hpp */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock'] as const;
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 // In the order of their numbers in core/src/sim.hpp

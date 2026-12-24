@@ -18,15 +18,15 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 11;
+inline constexpr std::uint32_t saveVersion = 12;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
   /** To walk or unload where there's no open way, they dig and build one, but nobody walks into solid
    * ground. Unload puts everything they carry in the main chest, which is where it's at. Place
    * needs one of the material on them, and something solid beside the tile for it to hold on to. Clear
-   * digs a rectangle a tile at a time, and at is the one they're on. Where there's nothing under the last
-   * row they place a floor, from what they carry. */
+   * digs a rectangle a tile at a time, but for any ladders, and at is the one they're on. Where there's
+   * nothing under the last row they place a floor, from what they carry. */
   enum class Kind : std::uint8_t { walk, dig, unload, place, clear };
   Kind kind;
   Point at;
@@ -158,8 +158,8 @@ private:
   /** With no way to their first job. If it was a trip to the chest, what they needed the room for goes too,
    * or they'd only set off again. */
   void giveUp(Person& person);
-  /** Puts what someone carries in the chest. If they're only there to make room in the middle of clearing
-   * something, they keep a few tiles for its floor. */
+  /** Puts what someone carries in the chest. If they're only there to make room they keep their ladders, and
+   * in the middle of clearing something, a few tiles for its floor. */
   void unload(Person& person);
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
@@ -174,13 +174,18 @@ private:
     bool hopeless = false;
   };
   Aim aim(const Person& person);
-  /** Whether a tile could be placed somewhere empty, without the chest or a tree in it */
+  /** Whether a tile could be placed somewhere empty, without the chest, a tree or a ladder in it */
   bool fills(Point at);
   /** Whether someone making a way could place a tile here, either where they stand, to end up on top of it,
-   * or as the floor of their next step. If someone is only passing through, they can wait for them. */
-  bool canBuild(const Person& person, std::uint32_t number, Point at);
-  /** Where someone making a way needs a tile before their next step, if they do */
-  std::optional<Point> missing(const Person& person);
+   * or as the floor of their next step. If someone is only passing through, they can wait for them. A ladder
+   * goes where they stand. */
+  bool canBuild(const Person& person, std::uint32_t number, Point at, Tile what);
+  /** Where someone making a way needs a tile or a ladder before their next step, if they do */
+  struct Missing {
+    Point at;
+    Tile what;
+  };
+  std::optional<Missing> missing(const Person& person);
   /** Whether anyone else is in the way of a tile being placed. Those who stay put where the one placing it
    * stands aren't, as they come up with it. */
   [[nodiscard]] bool taken(Point at, std::uint32_t by) const { return stayIn(at, by) || passThrough(at, by); }

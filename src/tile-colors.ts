@@ -10,5 +10,6 @@ export const TILE_COLORS: Readonly<Record<typeof TILES[number], readonly [red: n
   iron: [186, 160, 140],
   granite: [78, 74, 92],
   trunk: [92, 62, 36],
-  bedrock: [20, 18, 22]
+  bedrock: [20, 18, 22],
+  ladder: [217, 165, 95]
 };

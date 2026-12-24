@@ -39,7 +39,7 @@ TEST_CASE("it has sky, ground, everything there is to find, and a bottom") {
     CHECK(world.front(x, core::bottom - 1) != Tile::bedrock);
     for (auto y = -80; y < core::bottom; y += 3) ++found.at(static_cast<std::size_t>(world.front(x, y)));
   }
-  for (std::size_t tile = 0; tile + 1 < found.size(); ++tile) {
+  for (std::size_t tile = 0; tile < static_cast<std::size_t>(Tile::bedrock); ++tile) {
     CAPTURE(core::kinds.at(tile).name);
     CHECK(found.at(tile) > 0);
   }
