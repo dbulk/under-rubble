@@ -24,6 +24,13 @@ if(EMSCRIPTEN)
   target_link_libraries(core-wasm PRIVATE core)
   target_compile_options(core-wasm PRIVATE -fno-exceptions -fno-rtti)
   target_link_options(core-wasm PRIVATE --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH -sFILESYSTEM=0)
+
+  # The lab as well, for Node, to time what the game will get. Only built when asked for.
+  add_executable(lab EXCLUDE_FROM_ALL lab/main.cpp)
+  target_link_libraries(lab PRIVATE core)
+  # Not .js, which package.json has Node read as a module
+  set_target_properties(lab PROPERTIES SUFFIX .cjs)
+  target_link_options(lab PRIVATE -sALLOW_MEMORY_GROWTH -sENVIRONMENT=node -sEXIT_RUNTIME)
   return()
 endif()
 

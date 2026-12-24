@@ -4,6 +4,7 @@
 #include "hash.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace core {
 
@@ -53,6 +54,14 @@ void Sim::tick() {
 }
 
 void Sim::obey(const Order& order) {
+  if (order.kind == Order::Kind::join) {
+    const auto [x, y] = order.at;
+    if (!World::holds(World::placeOf(x, y)) || kind(world.front(x, y)).solid) return;
+    Person joining;
+    joining.at = joining.to = order.at;
+    people.push_back(std::move(joining));
+    return;
+  }
   if (person(order.person) == nullptr) return;
   auto& person = people[order.person - 1];
   switch (order.kind) {
@@ -63,6 +72,7 @@ void Sim::obey(const Order& order) {
     person.path.clear();
     if (person.doing == Person::Doing::digging) person.doing = Person::Doing::nothing;
     break;
+  case Order::Kind::join: break; // seen to above
   }
 }
 

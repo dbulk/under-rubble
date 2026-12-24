@@ -11,6 +11,7 @@ usage: core/run <step>
   wasm             build core.wasm, for the game
   test             build and run the C++ tests, with the sanitizers on
   lab [args]       build the lab at full speed and run it
+  lab-wasm [args]  the same in WebAssembly, run by Node
   tidy             look for mistakes with clang-tidy
   format [--check] format the C++, or fail if it isn't
   clean            delete core/build
@@ -65,6 +66,7 @@ case $step in
   wasm) preset wasm ;;
   test) preset dev && tools ctest --preset dev "$@" ;;
   lab) preset lab -- --quiet >&2 && tools build/lab/lab "$@" ;;
+  lab-wasm) preset wasm --target lab -- --quiet >&2 && tools node build/wasm/lab.cjs "$@" ;;
   tidy) preset dev && tools bash -c 'printf "%s\n" "$@" | xargs -P "$(nproc)" -n 1 clang-tidy --quiet -p build/dev' tidy $(sources | grep -v ^wasm/) ;;
   format)
     if [ "${1:-}" = --check ]; then tools clang-format --dry-run -Werror $(sources); else tools clang-format -i $(sources); fi ;;

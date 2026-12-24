@@ -15,7 +15,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 1;
+inline constexpr std::uint32_t saveVersion = 2;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -26,8 +26,9 @@ struct Job {
 
 /** What someone outside asks for, which is all that a replay needs besides the seed */
 struct Order {
-  /** Stop drops every job, and any digging that's half done */
-  enum class Kind : std::uint8_t { walk, dig, stop };
+  /** Stop drops every job, and any digging that's half done. Join brings in someone new, who gets the next
+   * number, whoever the order names. */
+  enum class Kind : std::uint8_t { walk, dig, stop, join };
   /** The tick it happens on */
   std::uint64_t tick;
   std::uint32_t person;

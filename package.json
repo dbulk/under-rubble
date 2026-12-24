@@ -12,7 +12,8 @@
     "core:test": "core/run test && core/run wasm && node --test core/test/*.test.ts",
     "core:tidy": "core/run format --check && core/run tidy",
     "core:format": "core/run format",
-    "lab": "core/run lab"
+    "lab": "core/run lab",
+    "lab:wasm": "core/run lab-wasm"
   },
   "type": "module",
   "author": "Dave Bulkin",

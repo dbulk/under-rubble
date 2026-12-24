@@ -24,7 +24,7 @@ export const CHUNK = 32;
 export const TICKS_PER_SECOND = 20;
 
 // In the order of their numbers in core/src/sim.hpp
-const ORDERS = ['walk', 'dig', 'stop'] as const;
+const ORDERS = ['walk', 'dig', 'stop', 'join'] as const;
 const DOING = ['nothing', 'moving', 'digging'] as const;
 export type OrderKind = typeof ORDERS[number];
 
@@ -36,7 +36,7 @@ export interface Point {
 export interface Order extends Point {
   /** The tick it happens on, which has to be still to come */
   readonly tick: number
-  /** Whose it is, by number, from 1 */
+  /** Whose it is, by number, from 1. For a join it makes no difference, as they get the next number. */
   readonly person: number
   readonly kind: OrderKind
 }
