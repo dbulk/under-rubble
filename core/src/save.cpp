@@ -111,6 +111,7 @@ void add(Writer& writer, const Person& person) {
     add(writer, job.corner);
     add(writer, job.size);
     writer.add(static_cast<std::uint8_t>(job.fromRight));
+    writer.add(static_cast<std::uint8_t>(job.again));
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
@@ -149,6 +150,7 @@ Person takePerson(Reader& reader, std::uint64_t now) {
       job.corner = takePoint(reader);
       job.size = takeSize(reader);
       job.fromRight = reader.take(std::uint8_t{1}) != 0;
+      job.again = reader.take(std::uint8_t{1}) != 0;
       // The order of these matters, as sums with a corner out of reach could overflow
       const auto [wide, tall] = job.size;
       if (!World::holds(World::placeOf(job.corner.x, job.corner.y)) || wide < 1 || wide > longestSide ||
@@ -170,7 +172,10 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   if (person.doing == Doing::digging && (person.jobs.empty() || places)) reader.refuse();
   if (person.doing == Doing::placing) {
     const bool builds = !person.jobs.empty() && !places && person.making && !person.path.empty();
-    if (!builds && !(places && person.jobs.front().at == person.to)) reader.refuse();
+    const auto at = person.jobs.empty() ? person.at : person.jobs.front().at;
+    const bool floors = !person.jobs.empty() && person.jobs.front().kind == Job::Kind::clear &&
+                        person.path.empty() && person.to == Point{at.x, at.y + 1};
+    if (!builds && !floors && !(places && at == person.to)) reader.refuse();
   }
   return person;
 }

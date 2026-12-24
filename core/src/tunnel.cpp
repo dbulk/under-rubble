@@ -128,7 +128,7 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
         ++spare;
       }
       if (to.y > here.y) cost += falling;
-      while (to != target && distance(to) <= sight && !solid(world, under(to))) {
+      while (!(means.passing && to == target) && distance(to) <= sight && !solid(world, under(to))) {
         to = under(to);
         cost += falling;
       }
@@ -185,8 +185,9 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
   spares.clear();
   queue.clear();
   if (path.empty()) return std::nullopt;
-  // They look again halfway, before what they can't see yet matters
-  if (!arrives && path.size() > 4) {
+  // They look again halfway, before what they can't see yet matters. Not once they've stopped trying ways
+  // around, or they could go back and forth between two that look as good.
+  if (!arrives && means.within == UINT32_MAX && path.size() > 4) {
     auto rest = path.begin() + static_cast<std::ptrdiff_t>(path.size() / 2);
     while (rest != path.begin() && *std::prev(rest) == under(*rest)) --rest; // or a fall looks like a bridge
     path.erase(path.begin(), rest);

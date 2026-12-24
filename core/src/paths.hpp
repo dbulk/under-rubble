@@ -71,6 +71,8 @@ struct Means {
   /** Where what they can see ends, only somewhere with fewer steps left than this is worth going to. Or else
    * they go to whatever is closest in sight. */
   std::uint32_t within = UINT32_MAX;
+  /** Whether going through the target on the way down will do. If not, they fall on past it. */
+  bool passing = true;
 };
 
 /** Looks for ways. It keeps nothing from one search to the next but the room they take. */
