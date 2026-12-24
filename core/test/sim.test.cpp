@@ -266,6 +266,13 @@ TEST_CASE("timing a run keeps everyone busy, and comes out the same each time") 
   CHECK(result.busy > 0.8);
   CHECK(result.hauled > 0);
   CHECK(bench::time(asked).value_or(bench::Result{}).hash == result.hash);
+  auto collapsing = asked;
+  collapsing.emplace_back("collapse:100");
+  const auto collapsed = bench::time(collapsing).value_or(bench::Result{});
+  CHECK(collapsed.collapsed == 100);
+  CHECK(collapsed.hauled < result.hauled);
+  for (const auto* wrong : {"collapse:300", "collapse:1", "collapse:"})
+    CHECK_FALSE(bench::time(std::vector<std::string_view>{"bench", "1", "300", wrong}).has_value());
   CHECK_FALSE(bench::time(std::vector<std::string_view>{"bench", "1", "1"}).has_value());
 }
 
