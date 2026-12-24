@@ -1,85 +1,142 @@
 # Backlog
 
-What's next for Under Rubble, in order. This is the only task list for this game. The tracks can go on at the same time, each in a session of its own, from the top of its list.
+What's next for Under Rubble, in order. This is the only task list for this game. The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.md`. Read that first. How to build and run is in the [README](README.md).
 
-**Given only a track, such as "track a", do its top item,** from start to open PR:
+## What to do now
 
-1. Work in the track's own worktree, `../under-rubble-<letter>`. If the session is in another one, say so and stop.
-2. Run `git fetch`, and look at the track's last PR. If it's merged, start a new branch from `origin/dev`. If it's still open, start from its branch when the item builds on it, and from `origin/dev` when it doesn't. If there are changes that aren't committed, ask before touching them.
-3. Read this file again from the new branch, as the top item may have changed. Run `npm install` if `package-lock.json` did.
-4. Do the item. If it's too big for one PR, break it into smaller ones here, and do the first.
-5. Run every check, merge `origin/dev` in, and open a PR into `dev`. Merging is Dave's.
+The work goes in three stages, one after the other:
 
-With no track given, ask Dave which.
+1. **Finish the tracks.** Tracks A, B and C each have a short list that ends. Nothing is added to them.
+2. **Core structure and cleanup.** One session at a time, with no tracks, as everything here touches the same files.
+3. **The game.** Making things, pickaxes, rooms and sleep. Dave splits it into new tracks when stage 2 is done.
 
-The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.md`. Read that first. How to build and run is in the [README](README.md).
+**Always read this file from `dev`,** with `git fetch` and then `git show origin/dev:backlog.md`. The copy in your branch may be old.
 
-- An item is about one PR into `dev`. Each says when it's done.
-- When one is finished, delete it in the same PR, and add anything found along the way.
-- Dave decides the order, and anything under "To decide".
+**Given a track, such as "track a":**
+
+1. Work in its own worktree, `../under-rubble-<letter>`. If the session is in another one, say so and stop.
+2. If there are changes that aren't committed, ask before touching them. Then look for the track's open PRs, with `gh pr list`. An item with an open PR is done, though it's on the list here until that's merged. Don't do it again.
+3. If nothing else is left on its list, or it says it's complete, do no other work. If everything in the worktree is committed and merged, tell Dave: **"Track <letter> is complete. Close this one down."** If a PR is still open, say which one to merge first.
+4. Otherwise do the top item that's left. Start a new branch from `origin/dev`, or from the open PR's branch if the item builds on it. Run `npm install` if `package-lock.json` changed.
+5. Finish it as below. If it was the last on the list, tell Dave: **"This is track <letter>'s last PR. Once it's merged, close this one down, it's complete."**
+
+**Given no track:** if track A or B still has items, ask Dave which. Otherwise do the top item of stage 2, in `../under-rubble`, on a new branch from `origin/dev`. When stage 2 is empty, tell Dave: **"Stage 2 is complete. It's time to plan the game."** Don't start stage 3 until Dave has.
+
+**To finish an item:** run every check, delete the item here in the same PR, merge `origin/dev` in, and open a PR into `dev`. Merging is Dave's.
+
+- An item is about one PR. If it's too big, break it into smaller ones here, and do the first.
+- In stage 1, only track A changes the rules, and so the hashes in `core/test/replays.txt`. If track B needs to, stop and tell Dave.
+- Put anything found along the way in Small things, and never on a track's list. Dave decides the order, and anything under "To decide".
+- If this file conflicts in a merge, take the one from `origin/dev` and make only your own item's change to it again.
 
 ## Where it is
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
 - The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`). That lifts everyone standing there.
 - The world has one main chest, where the first miner starts, with room for everything. Someone who comes to a tile they've no room for goes there first, then walks back and carries on (`trip` in `core/src/sim.hpp`). On the way there, what they've no room for is lost. If they can't get there, they give up on the tile too.
-- Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause and go on a tick at a time, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and lists what they carry (`src/carried.ts`, from `sim_carried`).
+- Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause, go on a tick at a time, and play faster, up to as fast as it goes, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), lists what they carry (`src/carried.ts`, from `sim_carried`), and can follow them (`src/miner-panel.ts` is the panel about them).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` is the only one that takes a material so far, and `clear` the only one that takes a size. `clear` digs out a rectangle, which can be a shaft, a level tunnel or a room, a row at a time from the top, so that there's always a floor to stand on (`Job` in `core/src/sim.hpp`). Where there's a cave under the last row, they place the floor that's missing (`holeUnder` and `aim` in `core/src/sim.cpp`). With nothing to place they come back for it at the end, and if they still have nothing, take tiles from the walls or a low roof. On a trip to the chest from the middle of a room they keep a few tiles for it. They build in what they've cleared only when there's no other way home, and then go over the room again.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. `/core.html` keeps one in the browser and carries on with it (`src/keeper.ts`), saved every 10 seconds and when the page is hidden or paused. It's saved in parts, so only the chunks that changed are written again. The game can use the same file.
 - A run in `/core.html` can be saved as a scenario, a JSON file of the seed and every order (`src/scenario.ts`, with its schema made from `ORDERS`), and played back there or in the lab, with `npm run scenario`, to the same hash. After a change to the rules an old one comes to a different hash, and says so. One with a kind of order that's gone is refused.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
-## Step 3: the lab
+## Stage 1: finish the tracks
 
-### Working in parallel
-
-- Each track has its own worktree and branch from `dev`, such as `git worktree add ../under-rubble-b -b feat/panel dev`. Run `npm install` in it. It gets its own `core/build`, and shares the Docker image. Start the page with `npm start -- --port <one that's free>`.
-- Only track A changes the rules, and so the hashes in `core/test/replays.txt`. If another track finds it needs to, stop and tell Dave.
-- Stay in your track's files. In this one, change only your own track's items, and add what you find to Small things.
-- If another track is merged while your PR is open, merge `origin/dev` into your branch again.
+It's over when A and B are both empty and their PRs are merged.
 
 ### Track A: miners
 
 Mostly `core/src`, its tests, and the replays.
 
-The shape of what they dig is most of what there is to watch, so the first four are about digging more than staircases. Clearing shafts, tunnels and rooms by order, with a floor, is done.
+1. **Every step of a path says how it's made.** Now a path is only a list of tiles, and `missing()` in `core/src/sim.cpp` guesses the rest: straight up means placing a tile underfoot, and along with no floor means placing one. A ladder is a second way to go up, so a guess won't do. Give each step its kind, such as walk, fall, dig, rise or bridge. While there, have `moves()` in `core/src/paths.cpp` and `ahead()` in `core/src/tunnel.cpp` share one set of rules for what can be stood on and walked through, as each has its own now. Done when nothing works out a step's kind from where it goes, and miners do just what they did before.
+2. **Ladders.** A tile they can stand on, climb and walk through, and take down again. Miners use any that are there, and rise by placing their own when they have some. An order can hand some out, for testing until they can be made. Done when someone with ladders goes down a shaft and comes back up it, and it's still there after.
 
-1. **Ladders.** A tile they can stand on, climb and walk through, and take down again. Miners use any that are there, and rise by placing their own when they have some. An order can hand some out, for testing until they can be made. Done when someone with ladders goes down a shaft and comes back up it, and it's still there after.
-2. **Making things.** A short list of recipes, as data, and a `make` order. The first is 3 ladders from a piece of wood, as in the prototype. They make them wherever they are, from what they carry, with no workbench. Done when someone told to cut a tree and make ladders can climb with them.
-3. **Fetching wood by themselves.** Someone digging a shaft works out how many ladders it needs, and takes wood from the chest if there is any, or else cuts a tree. With none in reach they cut steps, so nobody is stuck for want of wood. It's the first time a miner goes to get something that a job needs, and tools and torches would work the same way later, so keep it general. Done when a miner told only to clear a deep shaft comes back up it on ladders they made, and one in a land with no trees still gets out.
-4. **Ways with a shape.** What they dig by themselves to get somewhere far is still mostly stairs. Have them go level for a while, then straight down, and use shafts and tunnels that are there. Done when the ways of a crowd left digging don't all look the same.
-5. **Loose piles.** What someone digs with no room for it is left lying there, and not lost. Miners can also drop what they carry, by an order that takes a material, and later by their own choice, such as to make room for something better. They don't pick up again what they've just dropped. A pile is an object listed by its chunk, as chests were, and not a layer of tiles: a place, and how many of what. It falls when what's under it is dug. Building where one lies mustn't leave anyone stuck, so it's pushed up or picked up. Done when nothing that's dug is lost, anyone can be told to drop something, and anyone with room who comes to a pile picks it up.
-6. **Something to do with no orders.** Idle miners get curious: they notice ore or a loose pile nearby, dig it out or pick it up, and take it to the chest when they're full. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
-7. **Trees that grow back.** A stump that's left in the ground sprouts again after a long while, so trees stay where the land put them. The world has no end, so until then wood only gets further away. Settle who changed a tile that nobody touched first, under "To decide". Done when a crowd that has cut every tree near the chest finds wood there again later. Planting trees could be a job for a forester after that.
-8. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+Then it's complete.
 
 ### Track B: the panel
 
-Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files beside them. For development only, like the rest of `/core.html`.
+Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files beside them. For development only, like the rest of `/core.html`. The new panel is done.
 
-Nothing is left here for now. Ask Dave.
+1. **An inventory that explains itself.** It mixes things with slots, and never says that a slot holds only so many of one material. Draw the bag as its slots, each with its material's color and how full it is, such as 7 of 10, with a total. Show what's in the main chest the same way, by material, as now only its total is shown. That takes a little more from `core/wasm/exports.cpp`, but changes no rules. Done when it's clear at a glance what someone has and how near they are to a trip to the chest.
+
+Then it's complete. Editing the inventory and digging faster are in stage 2, as they change the rules.
 
 ### Track C: the game on the C++
 
-Mostly `vite.config.ts`, `package.json`, `.github/workflows`, and new files for saves.
+**Complete.** `core.wasm` ships with the game, and a world is kept in the browser. What was left waits for the game to run on the C++, at the end of stage 2.
 
-1. **Remove the prototype's rules,** and the tests that go with them. This waits until the game itself runs on the C++. Dave decides first what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
+## Stage 2: core structure and cleanup
 
-### After these
+One at a time, in this order.
 
-Building, roles and managers come after, as in the plan. Break them into items once these are done.
+1. **Put the prototype in a folder of its own.** It's about 3,700 lines in `src/` and 2,600 of tests, beside the new code and with names that are easy to mix up, such as `carrying.ts` and `carried.ts`, or `tunnel.ts` and `core/src/tunnel.cpp`. It still builds, as it's what is released. Done when all that's left in `src/` and `test/` is for the C++, and the release comes out the same.
+2. **A report from the lab.** It only gives a hash and how long ticks take, so nothing says whether a change made miners better. Add `lab report`, for several seeds, with how people's time is spent, how many trips home used a way already open, tiles dug on the way home and tiles lost, how long a tick takes, and a picture of the world every so often. Have it run the crowd that `src/busywork.ts` orders, so that it's the same one as in the page. `lab bench` for 1,200 ticks no longer times any hauling, as nobody's bag is full by then, so run it for longer. Done when one command shows what a change did, against the figures under "How it's going".
+3. **Jobs that can be interrupted.** A full bag is a special case now: a `trip` flag on jobs, and `giveUp()` in `core/src/sim.cpp`, which knows about it. Fetching wood, sleeping and curiosity all need the same: put a job off, do another first, then carry on, or give up on both. Make it one general thing. Give the count of ticks spent waiting for someone its own name too, as it shares `tries` with looks for a way. Done when `trip` is gone, and the report comes out about the same.
+4. **One list of what's in a save.** Everything about a person, a job and an order is written out three times by hand, to save, load and hash, and a new kind of job is spread over many files (`place` took 13 and `clear` 19). Done when a new field is added in one place for all three, and a test fails if the names of jobs, or of what someone is doing, differ between C++ and `src/core.ts`, as it does for orders now.
+5. **Get the speed back.** Putting floors in rooms (#51) made an average tick nearly twice as long, even with no rooms being cleared: 0.10 to 0.18 ms for 1,000 miners, natively. Find out why. Drop chunks that nobody has changed from memory too, as only tests call `World::forget()`. Done when it's near 0.10 again, or there's a good reason that it isn't. This is well inside the 50 ms there are, so do it once and move on.
+6. **Mend a way instead of digging a new one.** Nearly every trip home digs a new way, though they came down by one that's still there. A search for an open way needs all of it to be open, and one drop into a cave breaks it: of 98 drops on 40 first ways down that couldn't be climbed back, 93 were at caves. Then they dig from there, seeing only 12 tiles.
+   - Measure it again first, as ladders may have helped.
+   - Try this before anything else: let the search for an open way cross a small gap, at the cost of a ladder or a few tiles. Nobody has to remember anything, so it takes no memory, and could save time, as they'd search and dig less.
+   - Only if that isn't enough, have each remember a few places on their way down, and head for the last one.
+   - Making long drops cost more was tried, and made no difference.
 
-Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick in WebAssembly, and 30 at worst, not counting the first tick, when they all arrive. Walking is small, so a walk can stay an event a tile. Don't work on speed again until something is slow.
+   Done when most trips home use a way that was there, and a tick takes no longer than before. If it costs more than it saves, take it out and say so here.
+7. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. They come after 4, which makes them cheap:
+   - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
+   - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
+   - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
+8. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (`looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+9. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
+
+Then stage 2 is complete.
+
+## Stage 3: the game
+
+Not to be started yet. Dave goes over these first, settles their order and numbers, and splits them into new tracks, each with a list that ends.
+
+What it should come to: **wood is only at the surface, and the best ore is deep.** Wood makes ladders and pickaxes, which get them deeper, to ore for better pickaxes. Going deeper makes the way home longer, so they dig rooms down there to sleep and work in. Every material needs a use, as now the chest only fills up.
+
+**Making and tools**
+
+1. **Making things.** A short list of recipes, as data, and a `make` order. The first is 3 ladders from a piece of wood, as in the prototype. They make them wherever they are, from what they carry, with no workbench. A bag holds only tiles now, so it has to hold things that aren't. Done when someone told to cut a tree and make ladders can climb with them.
+2. **Getting what a job needs.** Someone digging a shaft works out how many ladders it needs, and takes wood from the chest if there is any, or else cuts a tree. With none in reach they cut steps, so nobody is stuck for want of wood. Tools and torches would work the same way, so keep it general. Done when a miner told only to clear a deep shaft comes back up it on ladders they made, and one in a land with no trees still gets out.
+3. **Pickaxes, each needed for the next.** Now anyone digs anything by hand. The prototype's chain is a start: bare hands dig earth and trees, a wooden one (4 wood) stone, coal and copper, a copper one (2 wood, 5 copper) iron, and an iron one (2 wood, 5 iron) granite, each faster than the last. A miner fetches or makes the one a job needs. Done when a few miners left with orders for deep ore work their way up to an iron one.
+4. **More to find.** There's only coal, copper and iron, and coal has no use. Choose a few more, each at its own depth and each needed for something (see "To decide"). It changes the generator. Done when going deeper always gives a new reason to.
+
+**Digging and places**
+
+5. **Digging with a plan.** A crowd left digging makes a mesh, with no places in it. Have them share main shafts with ladders, dig level tunnels off them, and turn off for ore they see. It builds on mending ways. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
+6. **Rooms that are for something.** `clear` digs a rectangle, and then nothing knows it was a room. A room is a place, a size and what it's for, listed by its chunk, with things in it such as a bed or a second chest. Done when miners can be told to make one, and others find and use it.
+7. **Sleep,** the first need. They tire, go to a bed in a room, and wake up. With no room near they sleep where they are, and worse. So a long way from home is a reason to dig a room. Done when a crowd that works deep makes itself somewhere to sleep.
+
+**Living**
+
+8. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out, and take it to the chest when they're full. Try it first as a script of orders in place of `src/busywork.ts`, which needs no change to the rules. Done when a world left alone with a few miners is worth looking at, and the script is gone.
+9. **Trees that grow back.** A stump that's left in the ground sprouts again after a long while, so trees stay where the land put them. The world has no end, so until then wood only gets further away. Do it sooner if wood runs short, once ladders and pickaxes use it. Settle who changed a tile that nobody touched first, under "To decide". Done when a crowd that has cut every tree near the chest finds wood there again later. Planting trees could be a job for a forester after that.
+10. **Loose piles.** What someone digs with no room for it is left lying there, and not lost. Miners can also drop what they carry, by an order that takes a material, and later by their own choice, such as to make room for something better. They don't pick up again what they've just dropped. A pile is an object listed by its chunk, and not a layer of tiles: a place, and how many of what. It falls when what's under it is dug. Building where one lies mustn't leave anyone stuck, so it's pushed up or picked up. Done when nothing that's dug is lost, anyone can be told to drop something, and anyone with room who comes to a pile picks it up.
+
+Roles and managers come after, as in the plan.
+
+## How it's going
+
+Measured on 24 December 2026, after #51, with the 20 miners that `src/busywork.ts` keeps digging, to compare with later:
+
+- **Time spent on trips to the chest and back:** 64% after 20 minutes of play, and 77% after an hour, with seed 1.
+- **Trips home by a way already open:** 0 to 2% in 20 minutes, with seeds 1 to 4. About two thirds of the time going home is spent digging, and 41 to 47% of all the tiles dug are dug on the way home.
+- **A tick:** 0.18 ms on average for 1,000 miners, natively, from `npm run lab -- bench 1 4000 scatter:999:4096:1024`. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
 
 ## To decide
 
-- Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. The few could be those who see further, as each has their own `sight`. Still open: how others learn of a path and choose it over digging, and what makes someone see further.
+- Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. The few could be those who see further, as each has their own `sight`. Mending ways, in stage 2, comes first, as it may be enough for everyone to follow what's there. Still open: how others learn of a path they haven't seen, and what makes someone see further.
 - How much can someone carry, and what raises it: bags, or something else? For now it's 8 slots of 10, set in `core/src/items.hpp`, which takes about a minute of digging to fill. Each inventory keeps its own number of slots, so that something can add to it.
-- Why does someone go back: food, sleep, sharing with others, a full bag? A full bag is done. The rest is needed by step 3.
+- Why does someone go back? Decided so far: a full bag, which is done, then wood, which is only at the surface, and sleep. Food and sharing with others are still open.
+- Which new materials are there, how deep, and what is each for? Coal could be for torches, as in the prototype, or for smelting ore. Needed for stage 3.
+- What does being tired do: work slower, stop, or something else? And does a bed have to be made? Needed for sleep, in stage 3.
+- With one chest, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Look again once ways are mended.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
 - Who changed a tile that nobody touched directly? Suggested: a planted tree is an object in its chunk, with its place, kind, planter and the tick it was planted. Growing is an event that marks only the tiles it reaches, as the planter's. A tree or roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything grows, falls or flows.
-- How do players and managers tell miners what to do? Suggested, in three layers: an order ("dig here"), a job that turns into orders ("keep this chest full of coal"), and a behavior, which is a short ranked list ("if hungry, eat; if the bag's full, unload; otherwise dig ore nearby"). Behaviors would be data that a player can edit and a manager can hand out, and stop well short of a programming language. Curious miners (track A) will be the first, so find the shape there.
+- How do players and managers tell miners what to do? Suggested, in three layers: an order ("dig here"), a job that turns into orders ("keep this chest full of coal"), and a behavior, which is a short ranked list ("if hungry, eat; if the bag's full, unload; otherwise dig ore nearby"). Behaviors would be data that a player can edit and a manager can hand out, and stop well short of a programming language. Curious miners (stage 3) will be the first, so find the shape there.
 - What does taking control of a manager mean? Not needed until step 4.
 
 ## Small things
