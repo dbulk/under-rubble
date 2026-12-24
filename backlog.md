@@ -44,12 +44,6 @@ Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files b
 2. **Pause, and a tick at a time,** with the chosen miner's jobs and path drawn. They have to be sent from `core/wasm/exports.cpp` first, which is the one C++ file this track changes. Done when it's possible to see why someone did something silly.
 3. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
 
-### Track C: tools
-
-Only `.github/workflows` and `core/Dockerfile`.
-
-1. **Downloads that recover.** The emsdk and apt ones in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
-
 ### After these
 
 Building, roles and managers come after, as in the plan. Break them into items once these are done.
