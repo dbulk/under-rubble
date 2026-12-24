@@ -12,7 +12,7 @@ target_compile_options(options INTERFACE
   # arm64 would otherwise merge a multiply and an add, and round differently from x86 and WebAssembly
   -ffp-contract=off)
 
-add_library(core STATIC src/generate.cpp src/items.cpp src/paths.cpp src/save.cpp src/sim.cpp src/world.cpp)
+add_library(core STATIC src/generate.cpp src/items.cpp src/paths.cpp src/save.cpp src/sim.cpp src/tunnel.cpp src/world.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC options)
 target_compile_options(core PRIVATE -fno-exceptions -fno-rtti)

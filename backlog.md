@@ -11,20 +11,22 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 ## Where it is
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
-- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig and unload into chests by order, and give up on what can't be reached.
+- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig and unload into chests by order, and dig towards what's buried by looking 12 tiles ahead at a time (`core/src/tunnel.cpp`). They give up when they stop getting closer.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who and what is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chests, and the page can add miners and chests and give anyone orders.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
 ## Step 3: the lab
 
-1. **Dig to something buried.** The prototype works out what to dig on the way, but the C++ miner gives up unless the tile is in the open. Done when an order to dig ore inside solid rock gets it dug.
-2. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Needs 1. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
-3. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+1. **Place what they dug.** An order to put a tile they carry somewhere in reach, or to walk there and do it. Done when a miner can fill a hole, and build a step to climb out of a pit.
+2. **Get unstuck.** They strand themselves, and only an order to dig gets them out, up a step at a time. In a test of 41 deep digs, 38 got out that way. Walking and unloading should dig, or place tiles, when there's no open way. Done when a miner at the bottom of a pit gets back to a chest at the top by themselves. Climbing may come into it later.
+3. **Dig more than staircases.** Shafts, level tunnels and rooms, made by removing and placing, as the shape of what they dig is most of what there is to watch. Break it into smaller items first.
+4. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
+5. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
 
 Building, roles and managers come after, as in the plan. Break them into items once these are done.
 
-Step 2, scale, is done. 10,000 miners digging and hauling take 2 to 8 ms a tick in WebAssembly, and up to 21 ms at worst with every tunnel blocked at once, after the first tick, when they all arrive. Most of it is searching for paths, and walking is small, so a walk can stay an event a tile. Don't work on speed again until something is slow.
+Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick in WebAssembly, and 30 at worst, not counting the first tick, when they all arrive. Walking is small, so a walk can stay an event a tile. Don't work on speed again until something is slow.
 
 ## Before the game uses the C++
 
@@ -35,6 +37,7 @@ Step 2, scale, is done. 10,000 miners digging and hauling take 2 to 8 ms a tick 
 
 ## To decide
 
+- Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. Still open: how others learn of a path and choose it over digging, and whether seeing further is a skill.
 - How much can someone carry, and what raises it: bags, chests, something else? For now it's 16 slots of 99, and 64 in a chest, all set in `core/src/items.hpp`. Each inventory keeps its own number of slots, so that something can add to it. With no room for a tile, they don't dig it.
 - Why does someone go back: food, sleep, sharing with others, a full bag? For now only because an order says to unload. Needed by step 3.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.

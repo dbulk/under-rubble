@@ -12,10 +12,6 @@ namespace {
 
 constexpr std::int64_t furthest = 512; // tiles to the target, either way
 constexpr std::int64_t around = 64;    // tiles past the start and the target that a way can go
-constexpr std::size_t most = 1 << 15;  // tiles to look at
-
-// Each tile looked at adds two at most, so this is never more than half full
-constexpr std::size_t slotCount = 4 * most;
 
 bool solid(World& world, std::int32_t x, std::int32_t y) { return kind(world.front(x, y)).solid; }
 

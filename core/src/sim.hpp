@@ -17,7 +17,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 3;
+inline constexpr std::uint32_t saveVersion = 4;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -50,8 +50,12 @@ struct Person {
   std::uint64_t start = 0;
   std::uint64_t end = 0;
   std::deque<Job> jobs;
-  /** The rest of the way to the first job, last move first */
+  /** The rest of the way to the first job, or the start of it when that's to dig, last move first */
   std::vector<Point> path;
+  /** The fewest steps there have been left to what they're digging towards, and how many times they've looked
+   * since without getting closer, as they give up after a few */
+  std::uint32_t closest = UINT32_MAX;
+  std::uint32_t tries = 0;
   /** What they dug and still have. With no room for a tile, they don't dig it. */
   Inventory carried{personSlots};
 };
@@ -107,6 +111,8 @@ private:
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
   void choose(Person& person);
+  /** The way to someone's first job, or nothing if they give up on it */
+  std::optional<std::vector<Point>> look(Person& person);
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;
 };
 
