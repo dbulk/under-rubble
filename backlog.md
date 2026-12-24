@@ -1,6 +1,16 @@
 # Backlog
 
-What's next for Under Rubble, in order. This is the only task list for this game. The tracks can go on at the same time, each in a session of its own, from the top of its list. If you haven't been given a track, ask Dave which.
+What's next for Under Rubble, in order. This is the only task list for this game. The tracks can go on at the same time, each in a session of its own, from the top of its list.
+
+**Given only a track, such as "track a", do its top item,** from start to open PR:
+
+1. Work in the track's own worktree, `../under-rubble-<letter>`. If the session is in another one, say so and stop.
+2. Run `git fetch`, and look at the track's last PR. If it's merged, start a new branch from `origin/dev`. If it's still open, start from its branch when the item builds on it, and from `origin/dev` when it doesn't. If there are changes that aren't committed, ask before touching them.
+3. Read this file again from the new branch, as the top item may have changed. Run `npm install` if `package-lock.json` did.
+4. Do the item. If it's too big for one PR, break it into smaller ones here, and do the first.
+5. Run every check, merge `origin/dev` in, and open a PR into `dev`. Merging is Dave's.
+
+With no track given, ask Dave which.
 
 The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.md`. Read that first. How to build and run is in the [README](README.md).
 
@@ -26,7 +36,7 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 - Each track has its own worktree and branch from `dev`, such as `git worktree add ../under-rubble-b -b feat/panel dev`. Run `npm install` in it. It gets its own `core/build`, and shares the Docker image. Start the page with `npm start -- --port <one that's free>`.
 - Only track A changes the rules, and so the hashes in `core/test/replays.txt`. If another track finds it needs to, stop and tell Dave.
 - Stay in your track's files. In this one, change only your own track's items, and add what you find to Small things.
-- Merge `dev` into your branch before opening a PR, and again if another track is merged first.
+- If another track is merged while your PR is open, merge `origin/dev` into your branch again.
 
 ### Track A: miners
 
