@@ -6,6 +6,7 @@
 #include "sim.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <fstream>
 #include <limits>
@@ -63,6 +64,30 @@ TEST_CASE("replays come out as recorded") {
     CHECK(replay::play(asked, 37) == expected);
   }
   CHECK(replays > 0);
+}
+
+TEST_CASE("the lab reads every kind of order, and what it's given wrong is refused") {
+  for (const auto& kind : core::orderKinds) {
+    const auto text = "7:2:" + std::string(kind.name) + ":-3:4";
+    CHECK(replay::readOrder(text).has_value() == !kind.material);
+    const auto order = replay::readOrder(text + ":coal").value_or(Order{});
+    CHECK(order.tick == 7);
+    CHECK(order.person == 2);
+    CHECK(order.kind == kind.kind);
+    CHECK(order.at == Point{-3, 4});
+    CHECK(order.material == Tile::coal);
+  }
+  for (const auto* wrong : {"", "1:1:walk:0", "1:1:fly:0:0", "1:1:walk:0:0:", "1:1:walk:0:0:cheese",
+                            "1:1:walk:0:0:air", "1:1:walk:0:0:coal:1", "x:1:walk:0:0"})
+    CHECK_FALSE(replay::readOrder(wrong));
+}
+
+TEST_CASE("the lab takes orders from a file where there's a -") {
+  std::istringstream file("1:1:dig:1:24\n\n2:1:stop:0:0\r\n3:1:walk:0:0");
+  const std::array args{"run", "1", "200", "-", "4:1:stop:0:0"};
+  CHECK(replay::gather(args, file) == std::vector<std::string>{"run", "1", "200", "1:1:dig:1:24",
+                                                               "2:1:stop:0:0", "3:1:walk:0:0",
+                                                               "4:1:stop:0:0"});
 }
 
 TEST_CASE("land is the same whatever order it's made in") {
@@ -182,6 +207,7 @@ TEST_CASE("an order for a tick that has been is refused, and changes nothing") {
   const auto before = sim.hash();
   CHECK_FALSE(sim.order({10, 1, Kind::walk, {5, 0}}));
   CHECK(sim.hash() == before);
+  CHECK_FALSE(sim.order({11, 1, static_cast<Kind>(core::orderKinds.size()), {5, 0}}));
   CHECK(sim.order({11, 1, Kind::walk, {5, 0}}));
   CHECK(sim.hash() != before);
 }

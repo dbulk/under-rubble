@@ -9,6 +9,8 @@ add_library(options INTERFACE)
 target_compile_features(options INTERFACE cxx_std_23)
 target_compile_options(options INTERFACE
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wdouble-promotion
+  # So that a new kind of order can't be left out of what obeys them
+  -Werror=switch
   # arm64 would otherwise merge a multiply and an add, and round differently from x86 and WebAssembly
   -ffp-contract=off)
 

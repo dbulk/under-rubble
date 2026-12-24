@@ -196,6 +196,7 @@ std::vector<std::uint8_t> Sim::save() const {
     writer.add(order.person);
     writer.add(order.kind);
     add(writer, order.at);
+    writer.add(order.material);
   }
   world.save(writer);
   writer.add(checksum(writer.bytes));
@@ -234,8 +235,9 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
     Order order{};
     order.tick = reader.take<std::uint64_t>();
     order.person = reader.take<std::uint32_t>();
-    order.kind = reader.take(Order::Kind::unload);
+    order.kind = reader.take(orderKinds.back().kind);
     order.at = takePoint(reader);
+    order.material = reader.take(static_cast<Tile>(kinds.size() - 1));
     if (!sim.order(order)) reader.refuse(); // its tick has been
   }
   sim.world.load(reader);

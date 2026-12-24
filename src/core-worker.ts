@@ -98,7 +98,7 @@ async function handle (request: Request): Promise<void> {
   await started; // the rest wait for it, and stay in order
   switch (request.type) {
     case 'watch': watch.move(request.area); break;
-    case 'order': give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y }); break;
+    case 'order': give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y, material: request.material }); break;
     case 'find': find(request.person); break;
     case 'play':
       if (request.on && !playing) due = performance.now() + TICK;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "items.hpp"
+#include "orders.hpp"
 #include "paths.hpp"
 #include "presence.hpp"
 #include "world.hpp"
@@ -17,24 +18,12 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 4;
+inline constexpr std::uint32_t saveVersion = 5;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
   /** Unload puts everything they carry in the chest there, as far as it fits */
   enum class Kind : std::uint8_t { walk, dig, unload };
-  Kind kind;
-  Point at;
-};
-
-/** What someone outside asks for, which is all that a replay needs besides the seed */
-struct Order {
-  /** Stop drops every job, and any digging that's half done. Join brings in someone new, who gets the next
-   * number, whoever the order names. Chest puts an empty one there, and is nobody's in particular. */
-  enum class Kind : std::uint8_t { walk, dig, stop, join, chest, unload };
-  /** The tick it happens on */
-  std::uint64_t tick;
-  std::uint32_t person;
   Kind kind;
   Point at;
 };
@@ -77,8 +66,8 @@ public:
   [[nodiscard]] std::uint64_t now() const { return ticks; }
 
   /**
-   * Takes an order for a tick still to come, or refuses one for a tick that has been. Those for the same tick
-   * happen as they came. One that can't be done when its tick comes does nothing.
+   * Takes an order for a tick still to come, or refuses one for a tick that has been, or of no known kind.
+   * Those for the same tick happen as they came. One that can't be done when its tick comes does nothing.
    */
   bool order(const Order& order);
 

@@ -1,6 +1,6 @@
 # Backlog
 
-What's next for Under Rubble, in order. This is the only task list for this game. The top unfinished item is the one to do.
+What's next for Under Rubble, in order. This is the only task list for this game. The tracks can go on at the same time, each in a session of its own, from the top of its list. If you haven't been given a track, ask Dave which.
 
 The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.md`. Read that first. How to build and run is in the [README](README.md).
 
@@ -13,16 +13,45 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
 - The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig and unload into chests by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who and what is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chests, and the page can add miners and chests and give anyone orders.
+- The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. An order has room for a material, which none takes yet.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
 ## Step 3: the lab
 
-1. **Place what they dug.** An order to put a tile they carry somewhere in reach, or to walk there and do it. Done when a miner can fill a hole, and build a step to climb out of a pit.
+### Working in parallel
+
+- Each track has its own worktree and branch from `dev`, such as `git worktree add ../under-rubble-b -b feat/panel dev`. Run `npm install` in it. It gets its own `core/build`, and shares the Docker image. Start the page with `npm start -- --port <one that's free>`.
+- Only track A changes the rules, and so the hashes in `core/test/replays.txt`. If another track finds it needs to, stop and tell Dave.
+- Stay in your track's files. In this one, change only your own track's items, and add what you find to Small things.
+- Merge `dev` into your branch before opening a PR, and again if another track is merged first.
+
+### Track A: miners
+
+Mostly `core/src`, its tests, and the replays.
+
+1. **Place what they dug.** An order, `place`, to put a tile they carry somewhere in reach, or to walk there and do it. Done when a miner can fill a hole, and build a step to climb out of a pit.
 2. **Get unstuck.** They strand themselves, and only an order to dig gets them out, up a step at a time. In a test of 41 deep digs, 38 got out that way. Walking and unloading should dig, or place tiles, when there's no open way. Done when a miner at the bottom of a pit gets back to a chest at the top by themselves. Climbing may come into it later.
 3. **Dig more than staircases.** Shafts, level tunnels and rooms, made by removing and placing, as the shape of what they dig is most of what there is to watch. Break it into smaller items first.
 4. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to a chest. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
 5. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+
+### Track B: the panel
+
+Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files beside them. For development only, like the rest of `/core.html`.
+
+1. **A panel for the simulator.** Plain DOM beside the view, to set the seed and how many miners, choose someone, and give any order. It's made from the definition of orders, so a new kind shows up by itself. Done when everything the keys do can be done from it, and `place` needs no work here.
+2. **Pause, and a tick at a time,** with the chosen miner's jobs and path drawn. They have to be sent from `core/wasm/exports.cpp` first, which is the one C++ file this track changes. Done when it's possible to see why someone did something silly.
+3. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
+
+### Track C: tools
+
+Only `.github/workflows` and `core/Dockerfile`.
+
+1. **Keep the C++ tools image between CI runs.** It's built from nothing for every PR, which took 8 minutes once when apt was slow. Done when a PR that doesn't change the Dockerfile doesn't build it.
+2. **Downloads that recover.** The emsdk and apt ones in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
+
+### After these
 
 Building, roles and managers come after, as in the plan. Break them into items once these are done.
 
@@ -43,16 +72,15 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
 - Who changed a tile that nobody touched directly? Suggested: a planted tree is an object in its chunk, with its place, kind, planter and the tick it was planted. Growing is an event that marks only the tiles it reaches, as the planter's. A tree or roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything grows, falls or flows.
+- How do players and managers tell miners what to do? Suggested, in three layers: an order ("dig here"), a job that turns into orders ("keep this chest full of coal"), and a behavior, which is a short ranked list ("if hungry, eat; if the bag's full, unload; otherwise dig ore nearby"). Behaviors would be data that a player can edit and a manager can hand out, and stop well short of a programming language. Curious miners (track A) will be the first, so find the shape there.
 - What does taking control of a manager mean? Not needed until step 4.
 
 ## Small things
 
 - A chest stays in the air when what's under it is dug.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
-- CI builds the C++ tools image from nothing for every PR, which took 8 minutes once when apt was slow. Keep it between runs.
 - The miners in `lab bench` can get stuck in a long run. A lone one hauled nothing more between ticks 12,000 and 120,000. Keep runs short until that's found.
-- Play back a run in `/core.html`, for finding out why someone did something: from the `lab run` line that C copies there, with pause, a tick at a time, and a miner's jobs and path shown. With a crowd kept busy by `?miners=200`, the line is 150 KB within 20 seconds, which is too long for a shell to take, so the lab should read orders from a file too.
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
-- The emsdk and apt downloads in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
+- When one order in a file is wrong, the lab only prints its usage. It should say which.
 - `core/clangd` was checked from the command line, but not yet inside VS Code.
