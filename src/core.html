@@ -13,6 +13,7 @@
   p { margin: 0.5rem 0 }
   aside output { display: block; margin: 0.5rem 0; white-space: pre-line; overflow-wrap: anywhere }
   form, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem }
+  form + .row { margin-top: 0.5rem }
   [hidden] { display: none }
   label { display: flex; align-items: center; gap: 0.4rem }
   input { width: 5.5rem }
@@ -29,6 +30,10 @@
       <label>busy miners<input name="miners" type="number" required min="0" step="1"></label>
       <button>Start again</button>
     </form>
+    <div class="row">
+      <button id="pause" type="button">Pause</button>
+      <button id="step" type="button">One tick</button>
+    </div>
     <output id="world"></output>
     <button id="copy" type="button">Copy run for the lab</button>
   </section>
@@ -47,6 +52,8 @@
     <h2>In the world</h2>
     <p>Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. With an order held, a click gives that instead.</p>
     <p>Drag to look around, scroll to zoom.</p>
+    <p>Space pauses and plays, and a full stop goes on by one tick, or more when held. An order given while paused starts with the next tick.</p>
+    <p>The chosen miner's way is a line, and their jobs are numbered boxes: white to dig, blue to walk, orange to unload, green to place. The dashed square is how far they see when they dig. They know nothing of what's outside it.</p>
     <p>At the pointer: M adds a miner, B puts a chest, U has the chosen miner unload into it. Esc stops them, Home goes to them, and C copies the run.</p>
   </section>
 </aside>

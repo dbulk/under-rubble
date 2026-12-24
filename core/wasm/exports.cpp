@@ -14,7 +14,7 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  std::vector<std::int32_t> crowd{};                   // and sim_person or sim_crowd
+  std::vector<std::int32_t> crowd{};                   // and sim_person, sim_plan or sim_crowd
   std::vector<std::uint8_t> saved{};                   // and sim_save
 };
 
@@ -108,6 +108,26 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
   handle->crowd.clear();
   describe(*handle, number, *person);
   return handle->crowd.data();
+}
+/** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
+ * the fewest steps there have been left to what they're digging towards, or -1, their tries, and how far they
+ * see. Then where each step is, the next one first, and for each job its kind, where it is, and its material.
+ */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t number) {
+  const auto* person = handle->sim.person(number);
+  if (person == nullptr) return nullptr;
+  auto& plan = handle->crowd;
+  plan = {static_cast<std::int32_t>(person->path.size()), static_cast<std::int32_t>(person->jobs.size()),
+          static_cast<std::int32_t>(person->closest), static_cast<std::int32_t>(person->tries),
+          person->sight};
+  for (auto step = person->path.rbegin(); step != person->path.rend(); ++step) {
+    plan.insert(plan.end(), {step->x, step->y});
+  }
+  for (const auto& job : person->jobs) {
+    plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), job.at.x, job.at.y,
+                             static_cast<std::int32_t>(job.material)});
+  }
+  return plan.data();
 }
 /** Everyone in a rectangle of chunks, and the chests: how many of each, then 10 numbers a person, then for
  * each chest where it is and how many things are in it */

@@ -57,6 +57,44 @@ test('an order can be given and watched from TypeScript', async () => {
   sim.free();
 });
 
+test('what someone means to do can be seen, and seeing it changes nothing', async () => {
+  const { start } = await core();
+  const [sim, alone] = [start(1n), start(1n)];
+  assert.equal(sim.plan(2), undefined);
+  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, sight: 12 });
+  const { x, y } = sim.person(1)!.at;
+  const wanted = [
+    { kind: 'dig', x: x + 6, y: y + 6 },
+    { kind: 'walk', x, y },
+    { kind: 'unload', x, y },
+    { kind: 'place', x, y, material: 'coal' }
+  ] as const;
+  for (const job of wanted) {
+    const order = { tick: 1, person: 1, ...job };
+    assert.ok(sim.order(order) && alone.order(order));
+  }
+  sim.tick();
+  alone.tick();
+  const { path, jobs, closest } = sim.plan(1)!;
+  assert.deepEqual(jobs, wanted);
+  assert.ok(closest !== undefined && closest > 0);
+  // The next step is the first, and each is beside the one before
+  let last = sim.person(1)!.doing === 'moving' ? sim.person(1)!.to : { x, y };
+  assert.ok(path.length > 0);
+  for (const step of path) {
+    assert.ok(Math.abs(step.x - last.x) <= 1 && Math.abs(step.y - last.y) <= 1);
+    last = step;
+  }
+  for (let i = 0; i < 300; i++) {
+    sim.plan(1);
+    sim.tick();
+    alone.tick();
+  }
+  assert.equal(sim.hash(), alone.hash());
+  sim.free();
+  alone.free();
+});
+
 test('a run is written the way the lab reads it', () => {
   const orders = [{ tick: 3, person: 1, kind: 'walk', x: -4, y: 22 }, { tick: 9, person: 1, kind: 'stop', x: 0, y: 0 }] as const;
   assert.equal(labLine(1n, 20, orders), 'npm run lab -- run 1 20 3:1:walk:-4:22 9:1:stop:0:0');
