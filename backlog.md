@@ -67,7 +67,14 @@ Then it's complete. Editing the inventory and digging faster are in stage 2, as 
 
 ## Stage 2: core structure and cleanup
 
-One at a time, in this order.
+**First, go back to one folder,** if `git worktree list` shows any but `../under-rubble`. A track's session can't do this, as it's working in the folder that goes.
+
+1. Ask Dave whether every track's session is closed.
+2. In `../under-rubble`, run `git switch dev` and `git pull --ff-only`.
+3. For each other worktree, check that nothing in it is uncommitted, and that its branch is in `origin/dev`, with `git merge-base --is-ancestor <branch> origin/dev`. If not, leave it and tell Dave what's in it.
+4. Then run `git worktree remove <folder>` and `git branch -d <branch>`. Never force either.
+
+Then the items, one at a time, in this order.
 
 1. **Put the prototype in a folder of its own.** It's about 3,700 lines in `src/` and 2,600 of tests, beside the new code and with names that are easy to mix up, such as `carrying.ts` and `carried.ts`, or `tunnel.ts` and `core/src/tunnel.cpp`. It still builds, as it's what is released. Done when all that's left in `src/` and `test/` is for the C++, and the release comes out the same.
 2. **A report from the lab.** It only gives a hash and how long ticks take, so nothing says whether a change made miners better. Add `lab report`, for several seeds, with how people's time is spent, how many trips home used a way already open, tiles dug on the way home and tiles lost, how long a tick takes, and a picture of the world every so often. Have it run the crowd that `src/busywork.ts` orders, so that it's the same one as in the page. `lab bench` for 1,200 ticks no longer times any hauling, as nobody's bag is full by then, so run it for longer. Done when one command shows what a change did, against the figures under "How it's going".
