@@ -1,0 +1,162 @@
+#include "sim.hpp"
+
+#include "generate.hpp"
+#include "hash.hpp"
+
+#include <algorithm>
+
+namespace core {
+
+namespace {
+
+constexpr std::uint32_t walking = 3; // ticks a tile
+constexpr std::uint32_t falling = 1;
+
+void add(Hash& hash, Point point) {
+  hash.add(point.x);
+  hash.add(point.y);
+}
+
+}
+
+Sim::Sim(std::uint64_t seed) : world(seed) {
+  Person first;
+  first.at = first.to = {0, surface(seed, 0) - 1};
+  people.push_back(first);
+}
+
+bool Sim::order(const Order& order) {
+  if (order.tick <= ticks) return false;
+  orders.emplace(order.tick, order);
+  return true;
+}
+
+const Person* Sim::person(std::uint32_t number) const {
+  return number >= 1 && number <= people.size() ? &people[number - 1] : nullptr;
+}
+
+void Sim::tick() {
+  ++ticks;
+  while (!orders.empty() && orders.begin()->first == ticks) {
+    obey(orders.begin()->second);
+    orders.erase(orders.begin());
+  }
+  std::uint32_t number = 0;
+  for (auto& person : people) {
+    ++number;
+    if (person.doing != Person::Doing::nothing) {
+      if (person.end > ticks) continue;
+      finish(person, number);
+    }
+    choose(person);
+  }
+}
+
+void Sim::obey(const Order& order) {
+  if (person(order.person) == nullptr) return;
+  auto& person = people[order.person - 1];
+  switch (order.kind) {
+  case Order::Kind::walk: person.jobs.push_back({Job::Kind::walk, order.at}); break;
+  case Order::Kind::dig: person.jobs.push_back({Job::Kind::dig, order.at}); break;
+  case Order::Kind::stop:
+    person.jobs.clear();
+    person.path.clear();
+    if (person.doing == Person::Doing::digging) person.doing = Person::Doing::nothing;
+    break;
+  }
+}
+
+void Sim::finish(Person& person, std::uint32_t number) {
+  if (person.doing == Person::Doing::moving) {
+    person.at = person.to;
+  } else {
+    world.set(person.to.x, person.to.y, Tile::air, number);
+    person.jobs.pop_front();
+  }
+  person.doing = Person::Doing::nothing;
+}
+
+/** Starts on whatever is next. It looks for a way at most once, so that a tick can't take long. */
+void Sim::choose(Person& person) {
+  using Doing = Person::Doing;
+  if (!stands(world, person.at)) {
+    const Point below{person.at.x, person.at.y + 1};
+    if (!person.path.empty() && person.path.back() == below) {
+      person.path.pop_back();
+    } else {
+      person.path.clear(); // it wasn't meant to go this way
+    }
+    begin(person, Doing::moving, below, falling);
+    return;
+  }
+  while (!person.jobs.empty()) {
+    const auto [kind, target] = person.jobs.front();
+    const bool digs = kind == Job::Kind::dig;
+    const auto ticksToDig = digs ? core::kind(world.front(target.x, target.y)).digging : 0;
+    const bool pointless = digs ? ticksToDig == 0 : person.at == target;
+    if (pointless) { // or done
+      person.jobs.pop_front();
+      person.path.clear();
+      continue;
+    }
+    if (digs && reaches(world, person.at, target)) {
+      person.path.clear();
+      begin(person, Doing::digging, target, ticksToDig);
+      return;
+    }
+    // The way may have changed since it was found
+    if (person.path.empty() || !std::ranges::contains(moves(world, person.at), person.path.back())) {
+      auto path = findPath(world, person.at, target, [&](Point at) {
+        return digs ? stands(world, at) && reaches(world, at, target) : at == target;
+      });
+      if (!path) { // give up on it, and see to the next one next tick
+        person.jobs.pop_front();
+        person.path.clear();
+        return;
+      }
+      person.path = std::move(*path);
+    }
+    const auto next = person.path.back();
+    person.path.pop_back();
+    begin(person, Doing::moving, next, walking);
+    return;
+  }
+}
+
+void Sim::begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const {
+  person.doing = doing;
+  person.to = to;
+  person.start = ticks;
+  person.end = ticks + lasting;
+}
+
+std::uint64_t Sim::hash() const {
+  Hash hash;
+  hash.add(ticks);
+  hash.add(world.hash());
+  for (const auto& person : people) {
+    add(hash, person.at);
+    hash.add(person.doing);
+    if (person.doing != Person::Doing::nothing) { // what's left over from before makes no difference
+      add(hash, person.to);
+      hash.add(person.start);
+      hash.add(person.end);
+    }
+    hash.add(static_cast<std::uint32_t>(person.jobs.size()));
+    for (const auto& job : person.jobs) {
+      hash.add(job.kind);
+      add(hash, job.at);
+    }
+    hash.add(static_cast<std::uint32_t>(person.path.size()));
+    for (const auto step : person.path) add(hash, step);
+  }
+  for (const auto& [tick, order] : orders) {
+    hash.add(tick);
+    hash.add(order.person);
+    hash.add(order.kind);
+    add(hash, order.at);
+  }
+  return hash.value();
+}
+
+}

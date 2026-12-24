@@ -1,0 +1,211 @@
+#include <doctest/doctest.h>
+
+#include "generate.hpp"
+#include "replay.hpp"
+#include "sim.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using core::Order;
+using core::Point;
+using core::Sim;
+using core::Tile;
+using Kind = core::Order::Kind;
+
+namespace {
+
+const core::Person& miner(const Sim& sim) { return *sim.person(1); }
+
+bool idle(const Sim& sim) {
+  return miner(sim).jobs.empty() && miner(sim).doing == core::Person::Doing::nothing;
+}
+
+/** Until there's nothing left to do, or far too long has gone by */
+void settle(Sim& sim) {
+  sim.tick();
+  for (int i = 0; i < 5000 && !idle(sim); ++i) sim.tick();
+  REQUIRE(idle(sim));
+}
+
+void run(Sim& sim, int ticks) {
+  for (int i = 0; i < ticks; ++i) sim.tick();
+}
+
+Point ground(std::uint64_t seed, std::int32_t x) { return {x, core::surface(seed, x)}; }
+Point above(Point at) { return {at.x, at.y - 1}; }
+
+}
+
+TEST_CASE("replays come out as recorded") {
+  std::ifstream file(REPLAYS);
+  int replays = 0;
+  for (std::string line; std::getline(file, line); ++replays) {
+    CAPTURE(line);
+    std::istringstream stream(line);
+    std::vector<std::string> words;
+    for (std::string word; stream >> word;) words.push_back(word);
+    REQUIRE(!words.empty());
+    std::uint64_t expected = 0;
+    const auto& last = words.back();
+    REQUIRE(std::from_chars(last.data(), last.data() + last.size(), expected, 16).ec == std::errc{});
+    const std::vector<std::string_view> asked(words.begin(), words.end() - 1);
+    const auto hash = replay::play(asked);
+    REQUIRE(hash.has_value());
+    CHECK(hash == expected);
+  }
+  CHECK(replays > 0);
+}
+
+TEST_CASE("land is the same whatever order it's made in") {
+  core::World forwards(9), backwards(9);
+  for (auto x = 7; x >= -8; --x) {
+    for (auto y = 7; y >= -3; --y) backwards.chunk({x, y});
+  }
+  CHECK(forwards.landHash({-8, -3}, 16, 11) == backwards.landHash({-8, -3}, 16, 11));
+}
+
+TEST_CASE("with no orders they stay where they are") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  CHECK(start == above(ground(1, 0)));
+  run(sim, 200);
+  CHECK(miner(sim).at == start);
+  CHECK(sim.now() == 200);
+}
+
+TEST_CASE("they walk where they're told, over hills, in about the time it should take") {
+  Sim sim(1);
+  const auto target = above(ground(1, 60));
+  REQUIRE(sim.order({1, 1, Kind::walk, target}));
+  settle(sim);
+  CHECK(miner(sim).at == target);
+  CHECK(sim.now() > 3 * 60);
+  CHECK(sim.now() < 4 * 60); // each step down has a tick of falling as well
+}
+
+TEST_CASE("they walk to what they're told to dig, dig it, and are named as who did") {
+  Sim sim(1);
+  const auto target = ground(1, 20);
+  sim.order({1, 1, Kind::dig, target});
+  settle(sim);
+  CHECK(sim.land().front(target.x, target.y) == Tile::air);
+  CHECK(sim.land().changedBy(target.x, target.y) == 1);
+  CHECK(miner(sim).at.x == 19); // as soon as it's in reach
+}
+
+TEST_CASE("digging takes the time that the tile does") {
+  Sim sim(1);
+  const auto under = ground(1, 0);
+  sim.order({1, 1, Kind::dig, under});
+  run(sim, 6);
+  CHECK(sim.land().front(under.x, under.y) == Tile::earth);
+  run(sim, 1);
+  CHECK(sim.land().front(under.x, under.y) == Tile::air);
+}
+
+TEST_CASE("they fall into a hole dug under them, and can't climb out of a deep one") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  for (auto deep = 0; deep < 4; ++deep) sim.order({1, 1, Kind::dig, {0, start.y + 1 + deep}});
+  settle(sim);
+  CHECK(miner(sim).at.y >= start.y + 4);
+  const auto down = miner(sim).at;
+  sim.order({sim.now() + 1, 1, Kind::walk, start});
+  settle(sim);
+  CHECK(miner(sim).at == down);
+}
+
+TEST_CASE("jobs are done in the order they came, and stop drops them all") {
+  Sim sim(1), stopped(1);
+  const auto near = ground(1, 1), far = ground(1, 12);
+  for (auto* each : {&sim, &stopped}) {
+    each->order({1, 1, Kind::dig, far});
+    each->order({1, 1, Kind::dig, near});
+  }
+  stopped.order({5, 1, Kind::stop, {}});
+  settle(sim);
+  CHECK(miner(sim).at.x < 5); // it came back for the second
+  settle(stopped);
+  CHECK(stopped.now() < 10);
+  CHECK(stopped.land().front(near.x, near.y) != Tile::air);
+}
+
+TEST_CASE("stopping in the middle of a dig leaves the tile whole") {
+  Sim sim(1);
+  const auto under = ground(1, 0);
+  sim.order({1, 1, Kind::dig, under});
+  sim.order({4, 1, Kind::stop, {}});
+  run(sim, 50);
+  CHECK(sim.land().front(under.x, under.y) == Tile::earth);
+  CHECK(sim.land().changedBy(under.x, under.y) == 0);
+}
+
+TEST_CASE("a way that's cut off is looked for again") {
+  Sim sim(1);
+  const auto target = above(ground(1, 30));
+  sim.order({1, 1, Kind::walk, target});
+  run(sim, 10);
+  const auto gap = ground(1, 15);
+  sim.land().set(gap.x, gap.y, Tile::air, 2);
+  settle(sim);
+  CHECK(miner(sim).at == target);
+}
+
+TEST_CASE("an order for a tick that has been is refused, and changes nothing") {
+  Sim sim(1);
+  run(sim, 10);
+  const auto before = sim.hash();
+  CHECK_FALSE(sim.order({10, 1, Kind::walk, {5, 0}}));
+  CHECK(sim.hash() == before);
+  CHECK(sim.order({11, 1, Kind::walk, {5, 0}}));
+  CHECK(sim.hash() != before);
+}
+
+TEST_CASE("orders that can't be done are given up on, and the next one is still done") {
+  using Limits = std::numeric_limits<std::int32_t>;
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  sim.order({1, 99, Kind::walk, {5, 0}});
+  sim.order({1, 0, Kind::stop, {}});
+  sim.order({1, 1, Kind::walk, {0, start.y + 200}});
+  sim.order({1, 1, Kind::walk, {Limits::min(), Limits::max()}});
+  sim.order({1, 1, Kind::dig, {Limits::max(), Limits::min()}});
+  sim.order({1, 1, Kind::dig, {0, start.y - 20}}); // the sky
+  const auto target = above(ground(1, 3));
+  sim.order({1, 1, Kind::walk, target});
+  settle(sim);
+  CHECK(miner(sim).at == target);
+}
+
+TEST_CASE("when an order was given makes no difference, only the tick it names") {
+  Sim early(4), late(4);
+  const Order order{100, 1, Kind::dig, ground(4, -25)};
+  early.order(order);
+  run(early, 60);
+  run(late, 60);
+  CHECK(early.hash() != late.hash()); // one is waiting
+  late.order(order);
+  CHECK(early.hash() == late.hash());
+  run(early, 300);
+  run(late, 300);
+  CHECK(early.hash() == late.hash());
+}
+
+TEST_CASE("looking around while it runs changes nothing") {
+  Sim watched(2), alone(2);
+  for (auto* sim : {&watched, &alone}) sim->order({5, 1, Kind::dig, ground(2, 40)});
+  for (int i = 0; i < 300; ++i) {
+    watched.land().chunk({i % 40 - 20, i % 7});
+    if (i % 50 == 0) watched.land().forget();
+    watched.tick();
+    alone.tick();
+  }
+  CHECK(watched.hash() == alone.hash());
+}

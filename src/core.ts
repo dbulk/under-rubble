@@ -2,35 +2,73 @@
 interface Exports {
   memory: WebAssembly.Memory
   _initialize? (): void
-  world_new (seed: bigint): number
-  world_free (world: number): void
-  world_set (world: number, x: number, y: number, tile: number, who: number): void
-  world_hash (world: number): bigint
-  world_land_hash (world: number, x: number, y: number, wide: number, tall: number): bigint
-  world_look (world: number, x: number, y: number): number
+  sim_new (seed: bigint): number
+  sim_free (sim: number): void
+  sim_tick (sim: number, times: number): void
+  sim_now (sim: number): bigint
+  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number): number
+  sim_hash (sim: number): bigint
+  sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
+  sim_look (sim: number, x: number, y: number): number
+  sim_person (sim: number, number: number): number
 }
 
 /** Tiles along each side of a chunk, as in core/src/chunk.hpp */
 export const CHUNK = 32;
+/** As in core/src/sim.hpp */
+export const TICKS_PER_SECOND = 20;
 
-export interface World {
-  /** Digs or builds a tile. Who did it is their number, from 1. */
-  set (x: number, y: number, tile: number, who: number): void
-  /** Everything that has changed, as one number */
+// In the order of their numbers in core/src/sim.hpp
+const ORDERS = ['walk', 'dig', 'stop'] as const;
+const DOING = ['nothing', 'moving', 'digging'] as const;
+export type OrderKind = typeof ORDERS[number];
+
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
+
+export interface Order extends Point {
+  /** The tick it happens on, which has to be still to come */
+  readonly tick: number
+  /** Whose it is, by number, from 1 */
+  readonly person: number
+  readonly kind: OrderKind
+}
+
+export interface Person {
+  readonly doing: typeof DOING[number]
+  /** The tile they're in, or are moving out of */
+  readonly at: Point
+  /** The tile being moved into or dug */
+  readonly to: Point
+  /** How far through that they are, from 0 to 1 */
+  readonly part: number
+  readonly jobs: number
+}
+
+export interface Sim {
+  tick (times?: number): void
+  /** How many ticks there have been */
+  now (): number
+  /** Returns whether it was taken. One for a tick that has been is refused. */
+  order (order: Order): boolean
+  /** Everything the next tick depends on, as one number */
   hash (): string
   /** What the land is in a rectangle of chunks, as one number */
   landHash (x: number, y: number, wide: number, tall: number): string
   /** One chunk's tiles, row by row, straight from the simulation's memory: read them, but don't keep them */
   look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
+  person (number: number): Person | undefined
   free (): void
 }
 
-export type NewWorld = (seed: bigint) => World;
+export type NewSim = (seed: bigint) => Sim;
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
 /** Loads core.wasm, from its bytes or from a fetch of it */
-export async function loadCore (source: BufferSource | Promise<Response>): Promise<NewWorld> {
+export async function loadCore (source: BufferSource | Promise<Response>): Promise<NewSim> {
   const imports = { env: { emscripten_notify_memory_growth () {} } };
   const { instance } = source instanceof Promise
     ? await WebAssembly.instantiateStreaming(source, imports)
@@ -38,17 +76,25 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
   const core = instance.exports as unknown as Exports;
   core._initialize?.();
   return seed => {
-    const world = core.world_new(seed);
+    const sim = core.sim_new(seed);
     return {
-      set: (x, y, tile, who) => core.world_set(world, x, y, tile, who),
-      hash: () => hex(core.world_hash(world)),
-      landHash: (x, y, wide, tall) => hex(core.world_land_hash(world, x, y, wide, tall)),
+      tick: (times = 1) => core.sim_tick(sim, times),
+      now: () => Number(core.sim_now(sim)),
+      order: ({ tick, person, kind, x, y }) => core.sim_order(sim, BigInt(tick), person, ORDERS.indexOf(kind), x, y) !== 0,
+      hash: () => hex(core.sim_hash(sim)),
+      landHash: (x, y, wide, tall) => hex(core.sim_land_hash(sim, x, y, wide, tall)),
       look: (x, y) => {
-        const start = core.world_look(world, x, y);
+        const start = core.sim_look(sim, x, y);
         const tiles = CHUNK * CHUNK;
         return { front: new Uint8Array(core.memory.buffer, start, tiles), back: new Uint8Array(core.memory.buffer, start + tiles, tiles) };
       },
-      free: () => core.world_free(world)
+      person: number => {
+        const start = core.sim_person(sim, number);
+        if (start === 0) return undefined;
+        const [doing, x, y, toX, toY, gone, lasts, jobs] = new Int32Array(core.memory.buffer, start, 8);
+        return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: doing === 0 ? 0 : gone / lasts, jobs };
+      },
+      free: () => core.sim_free(sim)
     };
   };
 }
