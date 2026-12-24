@@ -42,24 +42,19 @@ Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files b
 
 1. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
 
-### Track C: tools
+### Track C: the game on the C++
 
-Only `.github/workflows` and `core/Dockerfile`.
+Mostly `vite.config.ts`, `package.json`, `.github/workflows`, and new files for saves.
 
-1. **Downloads that recover.** The emsdk and apt ones in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
+1. **Ship `core.wasm` with the game.** `npm run build` builds it, so the `check` job in `ci.yml` and the release workflow need the tools image too. Done when `core.wasm` is in the release zip, and loads by a relative path from another site's folder.
+2. **Keep a world in the browser.** Compressed, and writing only the chunks that changed since the last save. A changed chunk takes about 430 bytes, or a third of that with gzip, so size isn't a worry yet. Time may be: all of a 21 MB save, from 10,000 miners, took 128 ms to write natively. It needs a small change in `src/core-worker.ts`, which is track B's, so wait for its scenarios. Done when a world carries on after the page is closed and opened again, and the game still works when storage is blocked.
+3. **Remove the prototype's rules,** and the tests that go with them. This waits until the game itself runs on the C++. Dave decides first what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
 
 ### After these
 
 Building, roles and managers come after, as in the plan. Break them into items once these are done.
 
 Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick in WebAssembly, and 30 at worst, not counting the first tick, when they all arrive. Walking is small, so a walk can stay an event a tile. Don't work on speed again until something is slow.
-
-## Before the game uses the C++
-
-- Keep saves in the browser compressed, and write only the chunks that changed since the last one. A changed chunk takes about 430 bytes, or a third of that with gzip, so size isn't a worry yet. Time may be: all of a 21 MB save, from 10,000 miners, took 128 ms to write natively.
-- `npm run build` will then build `core.wasm`, so the `check` job in `ci.yml` and the release workflow need the container too. Check that `core.wasm` is in the release zip and loads by a relative path from another site's folder.
-- Decide what happens to worlds saved by the prototype. There has been no release, so dropping them may be fine.
-- Remove the prototype's rules, and the tests that go with them.
 
 ## To decide
 
