@@ -155,16 +155,15 @@ TEST_CASE("digging takes the time that the tile does") {
   CHECK(sim.land().front(under.x, under.y) == Tile::air);
 }
 
-TEST_CASE("they fall into a hole dug under them, and can't climb out of a deep one") {
+TEST_CASE("they fall into a hole dug under them, and fill it again to get back up") {
   Sim sim(1);
   const auto start = miner(sim).at;
   for (auto deep = 0; deep < 4; ++deep) sim.order({1, 1, Kind::dig, {0, start.y + 1 + deep}});
   settle(sim);
   CHECK(miner(sim).at.y >= start.y + 4);
-  const auto down = miner(sim).at;
   sim.order({sim.now() + 1, 1, Kind::walk, start});
   settle(sim);
-  CHECK(miner(sim).at == down);
+  CHECK(miner(sim).at == start);
 }
 
 TEST_CASE("jobs are done in the order they came, and stop drops them all") {
@@ -375,7 +374,7 @@ void climbOut(Sim& sim, std::uint64_t seed) {
 
 }
 
-TEST_CASE("what's buried nearly always gets dug, and they can nearly always dig their way up again") {
+TEST_CASE("what's buried nearly always gets dug, and they can always dig their way up again") {
   int buried = 0, dug = 0, out = 0;
   for (std::uint64_t seed = 1; seed <= 12; ++seed) {
     for (const auto& [across, deep] : {Point{0, 25}, Point{30, 12}, Point{-20, 45}, Point{6, 60}}) {
@@ -392,7 +391,7 @@ TEST_CASE("what's buried nearly always gets dug, and they can nearly always dig 
   }
   CHECK(buried > 24);
   CHECK(dug >= buried * 19 / 20);
-  CHECK(out >= buried * 9 / 10);
+  CHECK(out == buried);
 }
 
 TEST_CASE("a tunnel that's blocked or loses its floor while it's dug is finished another way") {
@@ -447,14 +446,15 @@ TEST_CASE("what's shut in by bedrock is given up on") {
 
 namespace {
 
-/** Digs enough earth from the ground nearby to build with, and comes back */
+/** Has them dig up earth put beside them, until they have enough to build with */
 void gather(Sim& sim, int count) {
-  const auto start = miner(sim).at;
-  for (std::int32_t x = -20; x > -20 - count; --x) sim.order({sim.now() + 1, 1, Kind::dig, ground(1, x)});
-  sim.order({sim.now() + 1, 1, Kind::walk, start});
-  settle(sim);
-  REQUIRE(miner(sim).at == start);
-  REQUIRE(carries(sim) >= static_cast<std::uint32_t>(count));
+  const Point beside{miner(sim).at.x + 1, miner(sim).at.y};
+  for (int i = 0; i < count; ++i) {
+    sim.land().set(beside.x, beside.y, Tile::earth, 1);
+    sim.order({sim.now() + 1, 1, Kind::dig, beside});
+    settle(sim);
+  }
+  REQUIRE(carries(sim) == static_cast<std::uint32_t>(count));
 }
 
 /** Open from the ground down, with solid sides and floor, whatever caves there are */
@@ -496,7 +496,7 @@ TEST_CASE("a hole deeper than they are is filled from inside, and they come up w
   CHECK(std::ranges::contains(sim.in(core::World::placeOf(start.x, start.y)).people, 1U));
 }
 
-TEST_CASE("they build a step to climb out of a pit") {
+TEST_CASE("a step they're told to build is a way out of a pit") {
   Sim sim(1);
   gather(sim, 3);
   constexpr std::int32_t left = 3; // where the ground is level
@@ -505,13 +505,137 @@ TEST_CASE("they build a step to climb out of a pit") {
   pit(sim, left, 3, top, 2);
   const Point out{left - 1, top - 1}, middle{left + 1, top + 1};
   sim.order({sim.now() + 1, 1, Kind::walk, middle});
-  sim.order({sim.now() + 1, 1, Kind::walk, out});
-  settle(sim);
-  REQUIRE(miner(sim).at == middle); // stuck at the bottom
   sim.order({sim.now() + 1, 1, Kind::place, {left, top + 1}, Tile::earth});
+  settle(sim);
+  REQUIRE(miner(sim).at == middle);
+  const auto had = carries(sim);
   sim.order({sim.now() + 1, 1, Kind::walk, out});
   settle(sim);
   CHECK(miner(sim).at == out);
+  CHECK(carries(sim) == had); // with nothing more dug or built
+}
+
+namespace {
+
+constexpr std::int32_t pitLeft = 3; // where the ground is level
+
+/** Makes a pit with a chest beside the top of it, and sends them to the bottom. Returns where the chest is.
+ */
+Point intoPit(Sim& sim, std::int32_t wide, std::int32_t deep) {
+  const auto top = ground(1, pitLeft).y;
+  pit(sim, pitLeft, wide, top, deep);
+  const Point chest{pitLeft - 1, top - 1};
+  sim.order({sim.now() + 1, 0, Kind::chest, chest});
+  sim.order({sim.now() + 1, 1, Kind::walk, {pitLeft + wide / 2, top + deep - 1}});
+  settle(sim);
+  REQUIRE(miner(sim).at.y == top + deep - 1);
+  return chest;
+}
+
+/** Changes what the sides and the floor of a pit are made of, all the way around and too thick to dig past */
+void line(Sim& sim, std::int32_t wide, std::int32_t deep, Tile tile) {
+  const auto top = ground(1, pitLeft).y;
+  for (auto y = top; y <= top + deep; ++y) {
+    sim.land().set(pitLeft - 1, y, tile, 2);
+    sim.land().set(pitLeft + wide, y, tile, 2);
+  }
+  for (auto x = pitLeft; x < pitLeft + wide; ++x) sim.land().set(x, top + deep, tile, 2);
+}
+
+}
+
+TEST_CASE("from the bottom of a pit they get back to a chest at the top by themselves") {
+  for (const auto tiles : {0, 3, 30}) {
+    for (const auto wide : {1, 3, 9, 30}) {
+      for (const auto deep : {2, 5, 20, 45}) {
+        CAPTURE(tiles);
+        CAPTURE(wide);
+        CAPTURE(deep);
+        Sim sim(1);
+        if (tiles > 0) gather(sim, tiles);
+        const auto chest = intoPit(sim, wide, deep);
+        const auto down = sim.now();
+        // Someone with nothing has no reason to unload
+        sim.order({sim.now() + 1, 1, tiles > 0 ? Kind::unload : Kind::walk, chest});
+        settle(sim);
+        CHECK(core::reaches(sim.land(), miner(sim).at, chest));
+        CHECK((carries(sim) == 0 || tiles == 0));
+        CHECK(sim.now() < down + 100 * static_cast<std::uint64_t>(deep));
+      }
+    }
+  }
+}
+
+TEST_CASE("between walls they can't dig, it takes enough tiles to get out, and without them they give up") {
+  constexpr std::int32_t deep = 6;
+  for (const auto tiles : {0, 3, 12}) {
+    CAPTURE(tiles);
+    Sim sim(1);
+    if (tiles > 0) gather(sim, tiles);
+    const auto chest = intoPit(sim, 2, deep);
+    line(sim, 2, deep, Tile::bedrock);
+    const auto had = carries(sim);
+    sim.order({sim.now() + 1, 1, Kind::walk, chest});
+    settle(sim);
+    CHECK((miner(sim).at == chest) == (had >= deep));
+    if (had < deep) CHECK(miner(sim).at.y > chest.y);
+  }
+}
+
+TEST_CASE("everyone gets out of a pit, though they start on the same tile") {
+  for (const auto wide : {1, 4}) {
+    CAPTURE(wide);
+    constexpr std::uint32_t crowd = 12;
+    Sim sim(1);
+    const auto top = ground(1, pitLeft).y;
+    pit(sim, pitLeft, wide, top, 15);
+    const Point out{pitLeft - 1, top - 1};
+    for (std::uint32_t i = 0; i < crowd; ++i) sim.order({1, 0, Kind::join, {pitLeft, top + 14}});
+    for (std::uint32_t i = 0; i < crowd; ++i) sim.order({2, i + 2, Kind::walk, out});
+    run(sim, 4000);
+    for (std::uint32_t number = 2; number < crowd + 2; ++number) {
+      CAPTURE(number);
+      CHECK(sim.person(number)->jobs.empty());
+      CHECK(sim.person(number)->at == out);
+    }
+    CHECK(core::stands(sim.land(), out));
+  }
+}
+
+TEST_CASE("after digging deep they get back to a chest on the ground, in any land") {
+  int trips = 0, dug = 0, back = 0;
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    for (const auto& [across, deep] : {Point{0, 25}, Point{30, 12}, Point{-20, 45}, Point{6, 60}}) {
+      Sim sim(seed);
+      const auto home = miner(sim).at;
+      const Point target{across, home.y + deep};
+      if (core::kind(sim.land().front(target.x, target.y)).digging == 0) continue; // a cave
+      ++trips;
+      sim.order({1, 0, Kind::chest, home});
+      sim.order({1, 1, Kind::dig, target});
+      sim.order({1, 1, Kind::unload, home});
+      settle(sim);
+      if (sim.land().front(target.x, target.y) == Tile::air) ++dug;
+      if (carries(sim) == 0 && sim.allChests().at(home).total() > 0) ++back;
+    }
+  }
+  CHECK(trips > 24);
+  CHECK(dug >= trips * 19 / 20); // and not filled in again on the way
+  CHECK(back == trips);
+}
+
+TEST_CASE("nobody walks into solid ground, and an open way is taken without changing anything") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  sim.order({1, 1, Kind::walk, {5, start.y + 10}});
+  REQUIRE(core::kind(sim.land().front(5, start.y + 10)).solid);
+  settle(sim);
+  CHECK(miner(sim).at == start);
+  const auto before = sim.land().hash();
+  sim.order({sim.now() + 1, 1, Kind::walk, above(ground(1, 60))});
+  settle(sim);
+  CHECK(miner(sim).at == above(ground(1, 60)));
+  CHECK(sim.land().hash() == before);
 }
 
 TEST_CASE("what can't be placed is given up on, and costs nothing") {
