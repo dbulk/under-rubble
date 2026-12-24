@@ -14,8 +14,7 @@ namespace {
 static_assert(chunkSize == 1 << 5);
 
 Chunk make(std::uint64_t seed, Place place) {
-  constexpr auto edge = World::reach / chunkSize;
-  if (place.x < -edge || place.x >= edge || place.y < -edge || place.y >= edge) {
+  if (!World::holds(place)) {
     std::array<Tile, chunkTiles> bedrock{};
     bedrock.fill(Tile::bedrock);
     return {.front = Layer<Tile>(bedrock), .back = Layer<Tile>(bedrock), .water = {}, .changedBy = {}};
@@ -59,15 +58,19 @@ void World::forget() {
   std::erase_if(chunks, [](const auto& entry) { return entry.second.changes == 0; });
 }
 
-std::uint64_t World::hash() const {
-  std::vector<Place> changed;
+std::vector<Place> World::changed() const {
+  std::vector<Place> places;
   for (const auto& [place, chunk] : chunks) {
-    if (chunk.changes > 0) changed.push_back(place);
+    if (chunk.changes > 0) places.push_back(place);
   }
-  std::ranges::sort(changed, {}, [](Place place) { return std::tuple(place.y, place.x); });
+  std::ranges::sort(places, {}, [](Place place) { return std::tuple(place.y, place.x); });
+  return places;
+}
+
+std::uint64_t World::hash() const {
   Hash hash;
   hash.add(seed);
-  for (const auto place : changed) {
+  for (const auto place : changed()) {
     const auto& chunk = chunks.at(place);
     hash.add(place.x);
     hash.add(place.y);

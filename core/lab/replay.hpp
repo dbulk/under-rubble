@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bytes.hpp"
 #include "sim.hpp"
 
 #include <array>
@@ -10,12 +11,14 @@
 #include <ranges>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /**
  * What the lab is asked to do, which is also a line of test/replays.txt with the hash left off:
  *   land <seed> <x> <y> <wide> <tall>, in chunks
  *   run <seed> <ticks> [<tick>:<person>:<walk, dig or stop>:<x>:<y>]...
+ *   save, and the same as for run, for the checksum at the end of a save made then
  */
 namespace replay {
 
@@ -39,8 +42,10 @@ inline std::optional<core::Order> readOrder(std::string_view text) {
   return std::nullopt;
 }
 
-/** The hash it comes to, or nothing if it makes no sense */
-inline std::optional<std::uint64_t> play(std::span<const std::string_view> words) {
+/** The hash it comes to, or nothing if it makes no sense. A run can be saved and loaded again every so many
+ * ticks, which should make no difference. */
+inline std::optional<std::uint64_t> play(std::span<const std::string_view> words,
+                                         std::uint64_t reloadEvery = 0) {
   std::uint64_t seed = 0;
   if (words.size() < 3 || !read(words[1], seed)) return std::nullopt;
   if (words[0] == "land" && words.size() == 6) {
@@ -53,14 +58,22 @@ inline std::optional<std::uint64_t> play(std::span<const std::string_view> words
     return core::World(seed).landHash({x, y}, wide, tall);
   }
   std::uint64_t ticks = 0;
-  if (words[0] != "run" || !read(words[2], ticks)) return std::nullopt;
+  if ((words[0] != "run" && words[0] != "save") || !read(words[2], ticks)) return std::nullopt;
   core::Sim sim(seed);
   for (const auto word : words.subspan(3)) {
     const auto order = readOrder(word);
     if (!order || !sim.order(*order)) return std::nullopt;
   }
-  while (sim.now() < ticks) sim.tick();
-  return sim.hash();
+  while (sim.now() < ticks) {
+    sim.tick();
+    if (reloadEvery == 0 || sim.now() % reloadEvery != 0) continue;
+    auto loaded = core::Sim::load(sim.save());
+    if (!loaded) return std::nullopt;
+    sim = std::move(*loaded);
+  }
+  if (words[0] == "run") return sim.hash();
+  const auto save = sim.save();
+  return core::Reader(std::span(save).last(sizeof(std::uint64_t))).take<std::uint64_t>();
 }
 
 }

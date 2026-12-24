@@ -6,11 +6,16 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace core {
 
 inline constexpr int ticksPerSecond = 20;
+
+/** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
+inline constexpr std::uint32_t saveVersion = 1;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -66,6 +71,11 @@ public:
 
   /** Everything the next tick depends on, as one number */
   [[nodiscard]] std::uint64_t hash() const;
+
+  /** Everything needed to carry on later, in either build, exactly as if it had never stopped */
+  [[nodiscard]] std::vector<std::uint8_t> save() const;
+  /** Nothing if the save is damaged, or from another version of saves or of the generator */
+  static std::optional<Sim> load(std::span<const std::uint8_t> bytes);
 
   /** To look at. Only orders may change it. */
   [[nodiscard]] World& land() { return world; }

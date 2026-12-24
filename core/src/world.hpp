@@ -1,10 +1,12 @@
 #pragma once
 
+#include "bytes.hpp"
 #include "chunk.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace core {
 
@@ -23,6 +25,9 @@ public:
   static constexpr std::int32_t reach = 1 << 30;
 
   explicit World(std::uint64_t from) : seed(from) {}
+
+  /** The seed it's made from */
+  [[nodiscard]] std::uint64_t from() const { return seed; }
 
   [[nodiscard]] Tile front(std::int32_t x, std::int32_t y) {
     return chunk(placeOf(x, y)).front.get(at(x, y));
@@ -50,6 +55,16 @@ public:
   /** What the land is in a rectangle of chunks, whether or not anyone has changed it */
   [[nodiscard]] std::uint64_t landHash(Place first, std::int32_t wide, std::int32_t tall);
 
+  /** Writes the chunks that changed. The rest can be made again. */
+  void save(Writer& writer) const;
+  /** Takes them back, in place of any there are now. After a refusal it's not to be used. */
+  void load(Reader& reader);
+
+  /** Whether a chunk is within reach */
+  static constexpr bool holds(Place place) {
+    constexpr auto edge = reach / chunkSize;
+    return place.x >= -edge && place.x < edge && place.y >= -edge && place.y < edge;
+  }
   static constexpr Place placeOf(std::int32_t x, std::int32_t y) { return {x >> 5, y >> 5}; }
 
 private:
@@ -62,6 +77,8 @@ private:
   std::unordered_map<Place, Chunk, Spread> chunks;
 
   Chunk& find(Place place);
+  /** Where the chunks that changed are, always in the same order */
+  [[nodiscard]] std::vector<Place> changed() const;
   static constexpr std::size_t at(std::int32_t x, std::int32_t y) {
     return static_cast<std::size_t>(y & (chunkSize - 1)) * chunkSize +
            static_cast<std::size_t>(x & (chunkSize - 1));

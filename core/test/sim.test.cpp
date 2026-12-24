@@ -59,6 +59,7 @@ TEST_CASE("replays come out as recorded") {
     const auto hash = replay::play(asked);
     REQUIRE(hash.has_value());
     CHECK(hash == expected);
+    CHECK(replay::play(asked, 37) == expected);
   }
   CHECK(replays > 0);
 }

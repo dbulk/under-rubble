@@ -6,7 +6,7 @@ const ZOOM = 8; // pixels a tile
 // By tile number: air, earth, stone, coal, copper, iron, granite, trunk, bedrock
 const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22]];
 
-const sim = (await loadCore(fetch(url)))(BigInt(new URLSearchParams(location.search).get('seed') ?? 1));
+const sim = (await loadCore(fetch(url))).start(BigInt(new URLSearchParams(location.search).get('seed') ?? 1));
 const start = sim.person(1)!.at;
 const [left, top] = [Math.floor(start.x / CHUNK) - WIDE / 2, Math.floor(start.y / CHUNK) - 1];
 const canvas = document.querySelector('canvas')!;
