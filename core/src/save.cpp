@@ -1,0 +1,246 @@
+// What a save is made of, all in one place. Raise saveVersion whenever any of it changes.
+//
+// It starts with a mark, the two versions, the seed and the tick, then has the people, the chests, the
+// orders waiting and the chunks that changed, and ends with a checksum of everything before it.
+#include "bytes.hpp"
+#include "generate.hpp"
+#include "hash.hpp"
+#include "sim.hpp"
+
+#include <array>
+#include <cstdlib>
+#include <tuple>
+#include <utility>
+
+namespace core {
+
+namespace {
+
+constexpr std::uint32_t mark = 0x4C425552; // "RUBL"
+constexpr std::uint8_t fullOfWater = 240;
+
+std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
+  Hash hash;
+  for (const auto byte : bytes) hash.add(byte);
+  return hash.value();
+}
+
+void add(Writer& writer, Point point) {
+  writer.add(point.x);
+  writer.add(point.y);
+}
+
+Point takePoint(Reader& reader) {
+  const auto x = reader.take<std::int32_t>();
+  const auto y = reader.take<std::int32_t>();
+  return {x, y};
+}
+
+/** As runs of the same value: how many, and what */
+template <typename Value> void add(Writer& writer, const Layer<Value>& layer) {
+  for (std::size_t at = 0; at < chunkTiles;) {
+    const auto start = at;
+    const auto value = layer.get(start);
+    while (at < chunkTiles && layer.get(at) == value) ++at;
+    writer.add(static_cast<std::uint16_t>(at - start));
+    writer.add(value);
+  }
+}
+
+template <typename Value> Layer<Value> takeLayer(Reader& reader, Value last) {
+  std::array<Value, chunkTiles> values{};
+  for (std::size_t at = 0; at < chunkTiles;) {
+    const std::size_t count = reader.take<std::uint16_t>();
+    const auto value = reader.take(last);
+    if (count == 0 || count > chunkTiles - at) reader.refuse();
+    if (!reader.good()) return {};
+    for (const auto end = at + count; at < end; ++at) values.at(at) = value;
+  }
+  return Layer<Value>(values);
+}
+
+void add(Writer& writer, const Inventory& inventory) {
+  writer.add(inventory.size());
+  writer.add(static_cast<std::uint32_t>(inventory.stacks().size()));
+  for (const auto& stack : inventory.stacks()) {
+    writer.add(stack.what);
+    writer.add(stack.count);
+  }
+}
+
+Inventory takeInventory(Reader& reader) {
+  const auto slots = reader.take<std::uint32_t>();
+  const auto used = reader.take(slots);
+  std::vector<Stack> stacks;
+  for (std::uint32_t i = 0; i < used && reader.good(); ++i) {
+    const auto what = reader.take(static_cast<Tile>(kinds.size() - 1));
+    const auto count = reader.take(mostInSlot);
+    if (count == 0) reader.refuse();
+    stacks.push_back({what, count});
+  }
+  return {slots, std::move(stacks)};
+}
+
+void add(Writer& writer, const Person& person) {
+  add(writer, person.at);
+  writer.add(person.doing);
+  if (person.doing != Person::Doing::nothing) {
+    add(writer, person.to);
+    writer.add(person.start);
+    writer.add(person.end);
+  }
+  writer.add(static_cast<std::uint32_t>(person.jobs.size()));
+  for (const auto& job : person.jobs) {
+    writer.add(job.kind);
+    add(writer, job.at);
+  }
+  writer.add(static_cast<std::uint32_t>(person.path.size()));
+  for (const auto step : person.path) add(writer, step);
+  writer.add(person.closest);
+  writer.add(person.tries);
+  writer.add(person.sight);
+  add(writer, person.carried);
+}
+
+/** Refuses anyone who couldn't be as they are, as the rules count on it */
+Person takePerson(Reader& reader, std::uint64_t now) {
+  using Doing = Person::Doing;
+  Person person;
+  person.at = person.to = takePoint(reader);
+  if (!World::holds(World::placeOf(person.at.x, person.at.y))) reader.refuse();
+  person.doing = reader.take(Doing::digging);
+  if (person.doing != Doing::nothing) {
+    person.to = takePoint(reader);
+    person.start = reader.take<std::uint64_t>();
+    person.end = reader.take<std::uint64_t>();
+    const auto across = std::abs(std::int64_t{person.to.x} - person.at.x);
+    const auto down = std::abs(std::int64_t{person.to.y} - person.at.y);
+    if (across > 1 || down > 1 || person.start > now || person.end <= now) reader.refuse();
+  }
+  const auto jobs = reader.take<std::uint32_t>();
+  for (std::uint32_t i = 0; i < jobs && reader.good(); ++i) {
+    const auto kind = reader.take(Job::Kind::unload);
+    person.jobs.push_back({kind, takePoint(reader)});
+  }
+  const auto steps = reader.take<std::uint32_t>();
+  for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
+  person.closest = reader.take<std::uint32_t>();
+  person.tries = reader.take<std::uint32_t>();
+  person.sight = reader.take<std::int32_t>();
+  if (person.sight < 1 || person.sight > furthestSight) reader.refuse();
+  person.carried = takeInventory(reader);
+  // Digging is always for the first job, though it may be something in the way
+  if (person.doing == Doing::digging && (person.jobs.empty() || person.jobs.front().kind != Job::Kind::dig))
+    reader.refuse();
+  return person;
+}
+
+}
+
+void World::save(Writer& writer) const {
+  const auto places = changed();
+  writer.add(static_cast<std::uint32_t>(places.size()));
+  for (const auto place : places) {
+    const auto& chunk = chunks.at(place);
+    writer.add(place.x);
+    writer.add(place.y);
+    writer.add(chunk.changes);
+    add(writer, chunk.front);
+    add(writer, chunk.back);
+    add(writer, chunk.water);
+    add(writer, chunk.changedBy);
+  }
+}
+
+void World::load(Reader& reader) {
+  last = nullptr;
+  chunks.clear();
+  const auto count = reader.take<std::uint32_t>();
+  Place before{0, 0};
+  for (std::uint32_t i = 0; i < count && reader.good(); ++i) {
+    const auto x = reader.take<std::int32_t>();
+    const auto y = reader.take<std::int32_t>();
+    const Place place{x, y};
+    const bool inOrder = i == 0 || std::tuple(before.y, before.x) < std::tuple(y, x);
+    if (!inOrder || !holds(place)) reader.refuse();
+    before = place;
+    constexpr auto lastTile = static_cast<Tile>(kinds.size() - 1);
+    Chunk chunk;
+    chunk.changes = reader.take<std::uint32_t>();
+    if (chunk.changes == 0) reader.refuse();
+    chunk.front = takeLayer(reader, lastTile);
+    chunk.back = takeLayer(reader, lastTile);
+    chunk.water = takeLayer(reader, fullOfWater);
+    chunk.changedBy = takeLayer(reader, UINT32_MAX);
+    if (reader.good()) chunks.emplace(place, std::move(chunk));
+  }
+}
+
+std::vector<std::uint8_t> Sim::save() const {
+  Writer writer;
+  writer.add(mark);
+  writer.add(saveVersion);
+  writer.add(generatorVersion);
+  writer.add(world.from());
+  writer.add(ticks);
+  writer.add(static_cast<std::uint32_t>(people.size()));
+  for (const auto& person : people) add(writer, person);
+  writer.add(static_cast<std::uint32_t>(chests.size()));
+  for (const auto& [at, held] : chests) {
+    add(writer, at);
+    add(writer, held);
+  }
+  writer.add(static_cast<std::uint32_t>(orders.size()));
+  for (const auto& [tick, order] : orders) {
+    writer.add(tick);
+    writer.add(order.person);
+    writer.add(order.kind);
+    add(writer, order.at);
+  }
+  world.save(writer);
+  writer.add(checksum(writer.bytes));
+  return std::move(writer.bytes);
+}
+
+std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
+  constexpr auto ending = sizeof(std::uint64_t);
+  if (bytes.size() < ending) return std::nullopt;
+  const auto body = bytes.first(bytes.size() - ending);
+  if (Reader(bytes.last(ending)).take<std::uint64_t>() != checksum(body)) return std::nullopt;
+
+  Reader reader(body);
+  if (reader.take<std::uint32_t>() != mark || reader.take<std::uint32_t>() != saveVersion ||
+      reader.take<std::uint32_t>() != generatorVersion)
+    return std::nullopt;
+  Sim sim(reader.take<std::uint64_t>());
+  sim.ticks = reader.take<std::uint64_t>();
+  sim.people.clear();
+  sim.presence = {};
+  const auto count = reader.take<std::uint32_t>();
+  for (std::uint32_t i = 0; i < count && reader.good(); ++i) {
+    sim.people.push_back(takePerson(reader, sim.ticks));
+    sim.presence.enter(i + 1, sim.people.back().at);
+  }
+  const auto stores = reader.take<std::uint32_t>();
+  for (std::uint32_t i = 0; i < stores && reader.good(); ++i) {
+    const auto at = takePoint(reader);
+    const bool inOrder = sim.chests.empty() || RowByRow{}(sim.chests.rbegin()->first, at);
+    if (!inOrder || !World::holds(World::placeOf(at.x, at.y))) reader.refuse();
+    sim.chests.emplace(at, takeInventory(reader));
+    sim.presence.put(at);
+  }
+  const auto waiting = reader.take<std::uint32_t>();
+  for (std::uint32_t i = 0; i < waiting && reader.good(); ++i) {
+    Order order{};
+    order.tick = reader.take<std::uint64_t>();
+    order.person = reader.take<std::uint32_t>();
+    order.kind = reader.take(Order::Kind::unload);
+    order.at = takePoint(reader);
+    if (!sim.order(order)) reader.refuse(); // its tick has been
+  }
+  sim.world.load(reader);
+  if (!reader.good() || !reader.finished()) return std::nullopt;
+  return sim;
+}
+
+}

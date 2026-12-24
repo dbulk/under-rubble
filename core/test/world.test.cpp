@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "generate.hpp"
+#include "paths.hpp"
 #include "world.hpp"
 
 #include <array>
@@ -55,6 +56,23 @@ TEST_CASE("looking around changes nothing, and what's forgotten comes back the s
   CHECK(world.landHash({-2, -2}, 5, 5) == land);
 }
 
+TEST_CASE("looking keeps nothing, and sees what's there, changed or not") {
+  World world(1);
+  std::array<Tile, 2 * core::chunkTiles> seen{};
+  const auto y = core::surface(1, 5);
+  const auto place = World::placeOf(5, y);
+  const auto at = static_cast<std::size_t>(y - place.y * core::chunkSize) * core::chunkSize + 5;
+  world.look(place, seen);
+  CHECK(world.changes(place) == 0);
+  CHECK(world.held() == 0);
+  CHECK(seen.at(at) == world.front(5, y));
+  CHECK(seen.at(core::chunkTiles + at) == world.back(5, y));
+  world.set(5, y, Tile::air, 1);
+  CHECK(world.changes(place) == 1);
+  world.look(place, seen);
+  CHECK(seen.at(at) == Tile::air);
+}
+
 TEST_CASE("a change is kept, with who made it") {
   World world(1);
   const auto y = core::surface(1, -1);
@@ -95,4 +113,18 @@ TEST_CASE("the furthest numbers there are give bedrock, and the last land is sti
   CHECK(world.front(World::reach - 1, -1000) == Tile::air);
   CHECK(world.front(-World::reach, -1000) == Tile::air);
   CHECK(world.front(0, -World::reach) == Tile::air);
+}
+
+TEST_CASE("a search comes out the same whatever was searched for before it") {
+  core::World world(1);
+  const auto above = [](std::int32_t x) { return core::Point{x, core::surface(1, x) - 1}; };
+  const auto look = [&](core::Search& search, core::Point to) {
+    return search.find(world, above(0), to, [to](core::Point at) { return at == to; });
+  };
+  core::Search used, fresh;
+  CHECK_FALSE(look(used, {0, core::surface(1, 0) + 100}).has_value());
+  CHECK(look(used, above(-60)).has_value());
+  const auto way = look(used, above(80));
+  CHECK(way.has_value());
+  CHECK(way == look(fresh, above(80)));
 }

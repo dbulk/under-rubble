@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
-#include <unordered_map>
 
 namespace core {
 
@@ -13,15 +12,6 @@ namespace {
 
 constexpr std::int64_t furthest = 512; // tiles to the target, either way
 constexpr std::int64_t around = 64;    // tiles past the start and the target that a way can go
-constexpr std::size_t most = 1 << 15;  // tiles to look at
-
-struct Spread {
-  std::size_t operator()(Point at) const {
-    const auto both =
-        std::uint64_t{static_cast<std::uint32_t>(at.y)} << 32 | static_cast<std::uint32_t>(at.x);
-    return static_cast<std::size_t>(mix(both));
-  }
-};
 
 bool solid(World& world, std::int32_t x, std::int32_t y) { return kind(world.front(x, y)).solid; }
 
@@ -34,15 +24,18 @@ bool near(std::int64_t value, std::int64_t a, std::int64_t b) {
 
 bool stands(World& world, Point at) { return solid(world, at.x, at.y + 1); }
 
-std::vector<Point> moves(World& world, Point from) {
+Moves moves(World& world, Point from) {
   const auto [x, y] = from;
-  if (!stands(world, from)) return {{x, y + 1}};
-  std::vector<Point> found;
+  Moves found;
+  if (!stands(world, from)) {
+    found.add({x, y + 1});
+    return found;
+  }
   for (const auto side : {x - 1, x + 1}) {
     if (!solid(world, side, y)) {
-      found.push_back({side, y});
+      found.add({side, y});
     } else if (!solid(world, x, y - 1) && !solid(world, side, y - 1)) {
-      found.push_back({side, y - 1});
+      found.add({side, y - 1});
     }
   }
   return found;
@@ -55,25 +48,45 @@ bool reaches(World& world, Point from, Point target) {
   return across + down < 2 || !solid(world, from.x, target.y) || !solid(world, target.x, from.y);
 }
 
-std::optional<std::vector<Point>> findPath(World& world, Point from, Point target,
-                                           const std::function<bool(Point)>& willDo) {
+std::size_t Search::slotOf(Point at) const {
+  const auto both = std::uint64_t{static_cast<std::uint32_t>(at.y)} << 32 | static_cast<std::uint32_t>(at.x);
+  auto slot = static_cast<std::size_t>(mix(both)) % slotCount;
+  while (slots[slot] != 0 && seen[slots[slot] - 1].at != at) slot = (slot + 1) % slotCount;
+  return slot;
+}
+
+void Search::visit(Point at, std::uint32_t before) {
+  const auto slot = slotOf(at);
+  if (slots[slot] != 0) return;
+  seen.push_back({at, before});
+  slots[slot] = static_cast<std::uint32_t>(seen.size());
+}
+
+void Search::clear() {
+  // Last first, as looking for one goes past those that came before it
+  for (; !seen.empty(); seen.pop_back()) slots[slotOf(seen.back().at)] = 0;
+}
+
+std::optional<std::vector<Point>> Search::find(World& world, Point from, Point target,
+                                               const std::function<bool(Point)>& willDo) {
   if (std::abs(std::int64_t{from.x} - target.x) > furthest) return std::nullopt;
   if (std::abs(std::int64_t{from.y} - target.y) > furthest) return std::nullopt;
-  std::unordered_map<Point, Point, Spread> before{{from, from}};
-  std::vector<Point> queue{from};
-  for (std::size_t next = 0; next < queue.size() && next < most; ++next) { // it grows as it goes
-    const auto here = queue[next];
+  slots.resize(slotCount);
+  std::optional<std::vector<Point>> path;
+  visit(from, 0);
+  for (std::uint32_t next = 0; next < seen.size() && next < most; ++next) { // it grows as it goes
+    const auto here = seen[next].at;
     if (willDo(here)) {
-      std::vector<Point> path;
-      for (auto step = here; step != from; step = before.at(step)) path.push_back(step);
-      return path;
+      path.emplace();
+      for (auto step = next; step != 0; step = seen[step].before) path->push_back(seen[step].at);
+      break;
     }
     for (const auto to : moves(world, here)) {
-      if (!near(to.x, from.x, target.x) || !near(to.y, from.y, target.y)) continue;
-      if (before.emplace(to, here).second) queue.push_back(to);
+      if (near(to.x, from.x, target.x) && near(to.y, from.y, target.y)) visit(to, next);
     }
   }
-  return std::nullopt;
+  clear();
+  return path;
 }
 
 }

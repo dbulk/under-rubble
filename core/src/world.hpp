@@ -1,10 +1,13 @@
 #pragma once
 
+#include "bytes.hpp"
 #include "chunk.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <unordered_map>
+#include <vector>
 
 namespace core {
 
@@ -22,7 +25,16 @@ public:
   /** The furthest tile from the middle, any way. Past it is bedrock, so that sums can't overflow. */
   static constexpr std::int32_t reach = 1 << 30;
 
+  /** For a map by place. std::hash is different on each machine. Even so, nothing may depend on the order
+   * things are in one. */
+  struct Spread {
+    std::size_t operator()(Place place) const;
+  };
+
   explicit World(std::uint64_t from) : seed(from) {}
+
+  /** The seed it's made from */
+  [[nodiscard]] std::uint64_t from() const { return seed; }
 
   [[nodiscard]] Tile front(std::int32_t x, std::int32_t y) {
     return chunk(placeOf(x, y)).front.get(at(x, y));
@@ -38,6 +50,13 @@ public:
   /** The chunk at a place, made now if it isn't there. It's only good until the next forget(). */
   const Chunk& chunk(Place place) { return find(place); }
 
+  /** Copies a chunk's fronts, then its walls behind. One that isn't in memory is made and not kept, so that
+   * looking around takes no room. */
+  void look(Place place, std::span<Tile, 2 * chunkTiles> seen) const;
+
+  /** How many times a chunk has been changed, without making it */
+  [[nodiscard]] std::uint32_t changes(Place place) const;
+
   /** Throws away every chunk that nobody has changed */
   void forget();
 
@@ -50,18 +69,36 @@ public:
   /** What the land is in a rectangle of chunks, whether or not anyone has changed it */
   [[nodiscard]] std::uint64_t landHash(Place first, std::int32_t wide, std::int32_t tall);
 
+  /** Writes the chunks that changed. The rest can be made again. */
+  void save(Writer& writer) const;
+  /** Takes them back, in place of any there are now. After a refusal it's not to be used. */
+  void load(Reader& reader);
+
+  /** Whether a chunk is within reach */
+  static constexpr bool holds(Place place) {
+    constexpr auto edge = reach / chunkSize;
+    return place.x >= -edge && place.x < edge && place.y >= -edge && place.y < edge;
+  }
   static constexpr Place placeOf(std::int32_t x, std::int32_t y) { return {x >> 5, y >> 5}; }
 
 private:
-  // std::hash is different on each machine. Even so, nothing may depend on the order things are in here.
-  struct Spread {
-    std::size_t operator()(Place place) const;
-  };
-
   std::uint64_t seed;
   std::unordered_map<Place, Chunk, Spread> chunks;
 
-  Chunk& find(Place place);
+  /** The last chunk found, as what's asked for next is nearly always in it too. Null once it may be gone. */
+  Chunk* last = nullptr;
+  Place lastPlace{0, 0};
+
+  Chunk& find(Place place) {
+    if (last == nullptr || place != lastPlace) {
+      last = &lookUp(place);
+      lastPlace = place;
+    }
+    return *last;
+  }
+  Chunk& lookUp(Place place);
+  /** Where the chunks that changed are, always in the same order */
+  [[nodiscard]] std::vector<Place> changed() const;
   static constexpr std::size_t at(std::int32_t x, std::int32_t y) {
     return static_cast<std::size_t>(y & (chunkSize - 1)) * chunkSize +
            static_cast<std::size_t>(x & (chunkSize - 1));

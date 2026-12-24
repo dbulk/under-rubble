@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "bench.hpp"
 #include "generate.hpp"
 #include "replay.hpp"
 #include "sim.hpp"
@@ -59,6 +60,7 @@ TEST_CASE("replays come out as recorded") {
     const auto hash = replay::play(asked);
     REQUIRE(hash.has_value());
     CHECK(hash == expected);
+    CHECK(replay::play(asked, 37) == expected);
   }
   CHECK(replays > 0);
 }
@@ -98,6 +100,22 @@ TEST_CASE("they walk to what they're told to dig, dig it, and are named as who d
   CHECK(sim.land().front(target.x, target.y) == Tile::air);
   CHECK(sim.land().changedBy(target.x, target.y) == 1);
   CHECK(miner(sim).at.x == 19); // as soon as it's in reach
+}
+
+TEST_CASE("told to walk to a tile in mid-air, they pass through it once and carry on") {
+  Sim sim(1);
+  const Point beside{0, 22}; // a step up from where they start, over the ground
+  REQUIRE(miner(sim).at.x == beside.x);
+  REQUIRE(sim.land().front(beside.x, beside.y) == Tile::air);
+  REQUIRE_FALSE(core::stands(sim.land(), beside));
+  const auto next = above(ground(1, 10));
+  sim.order({1, 1, Kind::walk, beside});
+  settle(sim);
+  CHECK(core::stands(sim.land(), miner(sim).at));
+  sim.order({sim.now() + 1, 1, Kind::walk, beside});
+  sim.order({sim.now() + 1, 1, Kind::walk, next});
+  settle(sim);
+  CHECK(miner(sim).at == next);
 }
 
 TEST_CASE("digging takes the time that the tile does") {
@@ -198,6 +216,66 @@ TEST_CASE("when an order was given makes no difference, only the tick it names")
   CHECK(early.hash() == late.hash());
 }
 
+TEST_CASE("someone who joins gets the next number, and orders of their own") {
+  Sim sim(1);
+  const auto start = above(ground(1, 40));
+  sim.order({1, 0, Kind::join, ground(1, 30)}); // in solid ground, so it's nobody
+  sim.order({1, 0, Kind::join, {std::numeric_limits<std::int32_t>::max(), 0}});
+  sim.order({1, 0, Kind::join, start});
+  sim.order({1, 2, Kind::dig, ground(1, 41)});
+  const auto first = miner(sim).at;
+  run(sim, 30);
+  REQUIRE(sim.person(2) != nullptr);
+  CHECK(sim.person(3) == nullptr);
+  CHECK(miner(sim).at == first);
+  CHECK(sim.land().changedBy(41, ground(1, 41).y) == 2);
+}
+
+TEST_CASE("scattered miners start on their feet, inside the area, and in the same places each time") {
+  Sim sim(5), again(5), refused(5);
+  REQUIRE(replay::scatter(sim, "scatter:200:2000:300"));
+  REQUIRE(replay::scatter(again, "scatter:200:2000:300"));
+  for (const auto* wrong :
+       {"scatter:200:2000", "scatter:0:2000:300", "scatter:200:0:300", "scatter:200:2000:5000"})
+    CHECK_FALSE(replay::scatter(refused, wrong));
+  sim.tick();
+  again.tick();
+  CHECK(sim.hash() == again.hash());
+  CHECK(sim.person(202) == nullptr);
+  int deep = 0;
+  for (std::uint32_t number = 2; number <= 201; ++number) {
+    REQUIRE(sim.person(number) != nullptr);
+    const auto at = sim.person(number)->at;
+    CHECK(core::stands(sim.land(), at));
+    CHECK_FALSE(core::kind(sim.land().front(at.x, at.y)).solid);
+    CHECK(at.x >= -1000);
+    CHECK(at.x < 1000);
+    const auto depth = at.y - core::surface(5, at.x);
+    CHECK(depth >= -1);
+    CHECK(depth < 299);
+    if (depth > 20) ++deep;
+  }
+  CHECK(deep > 100);
+}
+
+TEST_CASE("timing a run keeps everyone busy, and comes out the same each time") {
+  const std::vector<std::string_view> asked{"bench", "1", "300", "scatter:20:500:100", "1:0:join:0:0"};
+  const auto result = bench::time(asked).value_or(bench::Result{});
+  CHECK(result.miners == 22);
+  CHECK(result.milliseconds.size() == 300);
+  CHECK(result.busy > 0.8);
+  CHECK(result.hauled > 0);
+  CHECK(bench::time(asked).value_or(bench::Result{}).hash == result.hash);
+  auto collapsing = asked;
+  collapsing.emplace_back("collapse:100");
+  const auto collapsed = bench::time(collapsing).value_or(bench::Result{});
+  CHECK(collapsed.collapsed == 100);
+  CHECK(collapsed.hauled < result.hauled);
+  for (const auto* wrong : {"collapse:300", "collapse:1", "collapse:"})
+    CHECK_FALSE(bench::time(std::vector<std::string_view>{"bench", "1", "300", wrong}).has_value());
+  CHECK_FALSE(bench::time(std::vector<std::string_view>{"bench", "1", "1"}).has_value());
+}
+
 TEST_CASE("looking around while it runs changes nothing") {
   Sim watched(2), alone(2);
   for (auto* sim : {&watched, &alone}) sim->order({5, 1, Kind::dig, ground(2, 40)});
@@ -208,4 +286,133 @@ TEST_CASE("looking around while it runs changes nothing") {
     alone.tick();
   }
   CHECK(watched.hash() == alone.hash());
+}
+
+TEST_CASE("each chunk lists who and what is in it, however they got there") {
+  Sim sim(3);
+  REQUIRE(replay::scatter(sim, "scatter:60:300:80"));
+  for (std::uint32_t number = 1; number <= 61; ++number) {
+    const auto x = static_cast<std::int32_t>(number * 37 % 300) - 150;
+    sim.order({2, number, Kind::walk, above(ground(3, x))});
+    sim.order({2, 0, Kind::chest, above(ground(3, x))});
+    sim.order({3, 0, Kind::chest, above(ground(3, x))}); // there's one already
+  }
+  const auto check = [](const Sim& checked) {
+    std::size_t people = 0, chests = 0;
+    for (std::int32_t y = -8; y < 16; ++y) {
+      for (std::int32_t x = -12; x < 12; ++x) {
+        const core::Place place{x, y};
+        const auto& here = checked.in(place);
+        CHECK(std::ranges::is_sorted(here.people));
+        people += here.people.size();
+        chests += here.chests.size();
+        for (const auto number : here.people) {
+          const auto at = checked.person(number)->at;
+          CHECK(core::World::placeOf(at.x, at.y) == place);
+        }
+        for (const auto at : here.chests) {
+          CHECK(core::World::placeOf(at.x, at.y) == place);
+          CHECK(checked.allChests().contains(at));
+        }
+      }
+    }
+    CHECK(people == 61);
+    CHECK(chests == checked.allChests().size());
+  };
+  sim.tick();
+  const auto from = core::World::placeOf(miner(sim).at.x, miner(sim).at.y);
+  for (int i = 0; i < 40; ++i) {
+    run(sim, 10);
+    check(sim);
+    const auto loaded = Sim::load(sim.save());
+    REQUIRE(loaded.has_value());
+    if (loaded) check(*loaded);
+  }
+  CHECK_FALSE(std::ranges::contains(sim.in(from).people, 1U)); // so someone did cross
+}
+
+namespace {
+
+/** Told to dig at the surface, a gentle slope away on one side and then the other */
+void climbOut(Sim& sim, std::uint64_t seed) {
+  for (std::int32_t turn = 0; turn < 12; ++turn) {
+    const auto at = miner(sim).at;
+    const auto deep = at.y - core::surface(seed, at.x);
+    if (deep <= 2) return;
+    const auto along = (turn % 2 == 0 ? 1 : -1) * (20 + (2 + turn / 4) * deep);
+    sim.order({sim.now() + 1, 1, Kind::dig, ground(seed, at.x + along)});
+    settle(sim);
+  }
+}
+
+}
+
+TEST_CASE("what's buried nearly always gets dug, and they can nearly always dig their way up again") {
+  int buried = 0, dug = 0, out = 0;
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    for (const auto& [across, deep] : {Point{0, 25}, Point{30, 12}, Point{-20, 45}, Point{6, 60}}) {
+      Sim sim(seed);
+      const Point target{across, miner(sim).at.y + deep};
+      if (core::kind(sim.land().front(target.x, target.y)).digging == 0) continue; // a cave
+      ++buried;
+      sim.order({1, 1, Kind::dig, target});
+      settle(sim); // which they always do, even if it's by giving up
+      if (sim.land().front(target.x, target.y) == Tile::air) ++dug;
+      climbOut(sim, seed);
+      if (miner(sim).at.y <= core::surface(seed, miner(sim).at.x) + 2) ++out;
+    }
+  }
+  CHECK(buried > 24);
+  CHECK(dug >= buried * 19 / 20);
+  CHECK(out >= buried * 9 / 10);
+}
+
+TEST_CASE("a tunnel that's blocked or loses its floor while it's dug is finished another way") {
+  for (const auto tile : {Tile::bedrock, Tile::air}) {
+    Sim sim(1);
+    const auto start = miner(sim).at;
+    const Point target{12, start.y + 14};
+    REQUIRE(core::kind(sim.land().front(target.x, target.y)).solid);
+    sim.order({1, 1, Kind::dig, target});
+    run(sim, 60);
+    const auto at = miner(sim).at;
+    REQUIRE(at != start);
+    for (std::int32_t x = -1; x <= 3; ++x) sim.land().set(at.x + x, at.y + 3, tile, 2);
+    settle(sim);
+    CHECK(sim.land().front(target.x, target.y) == Tile::air);
+  }
+}
+
+TEST_CASE("a crowd digging through each other's ways gets things done, and nobody keeps at it forever") {
+  Sim sim(2);
+  constexpr std::uint32_t crowd = 40;
+  for (std::uint32_t i = 0; i < crowd; ++i)
+    sim.order({1, 0, Kind::join, above(ground(2, static_cast<std::int32_t>(i) - 20))});
+  std::vector<Point> targets;
+  for (std::uint32_t i = 0; i < crowd; ++i) { // each under someone on the other side
+    const auto x = 20 - static_cast<std::int32_t>(i);
+    targets.push_back({x, ground(2, x).y + 6 + static_cast<std::int32_t>(i % 5) * 4});
+    sim.order({2, i + 2, Kind::dig, targets.back()});
+  }
+  run(sim, 3000);
+  std::size_t open = 0;
+  for (const auto at : targets) open += core::kind(sim.land().front(at.x, at.y)).solid ? 0 : 1;
+  CHECK(open >= crowd * 4 / 5);
+  for (std::uint32_t number = 2; number < crowd + 2; ++number) {
+    CHECK(sim.person(number)->jobs.empty());
+  }
+}
+
+TEST_CASE("what's shut in by bedrock is given up on") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  const Point target{10, start.y + 10};
+  for (std::int32_t y = -1; y <= 1; ++y) {
+    for (std::int32_t x = -1; x <= 1; ++x) {
+      sim.land().set(target.x + x, target.y + y, x == 0 && y == 0 ? Tile::coal : Tile::bedrock, 2);
+    }
+  }
+  sim.order({1, 1, Kind::dig, target});
+  settle(sim);
+  CHECK(sim.land().front(target.x, target.y) == Tile::coal);
 }

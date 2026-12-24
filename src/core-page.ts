@@ -1,74 +1,249 @@
-import url from 'core.wasm';
-import { CHUNK, TICKS_PER_SECOND, loadCore } from './core.ts';
+import wasm from 'core.wasm';
+import { CHUNK, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
+import type { News, Reply, Request } from './core-worker.ts';
+import { holds, keyOf, type Area, type Piece } from './watch.ts';
 
-const [WIDE, TALL] = [4, 3]; // chunks
-const ZOOM = 8; // pixels a tile
+const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
+const STILL = 4; // pixels the pointer can move and still be clicking
 // By tile number: air, earth, stone, coal, copper, iron, granite, trunk, bedrock
 const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22]];
 
-const sim = (await loadCore(fetch(url)))(BigInt(new URLSearchParams(location.search).get('seed') ?? 1));
-const start = sim.person(1)!.at;
-const [left, top] = [Math.floor(start.x / CHUNK) - WIDE / 2, Math.floor(start.y / CHUNK) - 1];
 const canvas = document.querySelector('canvas')!;
 const output = document.querySelector('output')!;
-canvas.width = WIDE * CHUNK * ZOOM;
-canvas.height = TALL * CHUNK * ZOOM;
 const context = canvas.getContext('2d')!;
-context.imageSmoothingEnabled = false;
-const land = new OffscreenCanvas(WIDE * CHUNK, TALL * CHUNK);
-const tiles = land.getContext('2d')!;
-const image = tiles.createImageData(CHUNK, CHUNK);
+const worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
+const ask = (request: Request): void => { worker.postMessage(request); };
 
-function drawLand (): void {
-  for (let y = top; y < top + TALL; y++) {
-    for (let x = left; x < left + WIDE; x++) {
-      const { front, back } = sim.look(x, y);
-      for (let i = 0; i < front.length; i++) {
-        const wall = front[i] === 0 && back[i] !== 0; // a cave, which shows the wall behind it in the dark
-        const [red, green, blue] = COLORS[wall ? back[i] : front[i]];
-        const light = wall ? 0.35 : 1;
-        image.data[i * 4] = red * light;
-        image.data[i * 4 + 1] = green * light;
-        image.data[i * 4 + 2] = blue * light;
-        image.data[i * 4 + 3] = 255;
-      }
-      tiles.putImageData(image, (x - left) * CHUNK, (y - top) * CHUNK);
+/** Only the chunks on screen, as the worker counts on the rest being thrown away */
+const chunks = new Map<string, Piece & { readonly picture: OffscreenCanvas }>();
+let area: Area = { left: 0, top: 0, wide: 0, tall: 0 };
+const camera = { x: 0, y: 0, zoom: 12 }; // the tile in the middle, and pixels a tile
+let news: News | undefined;
+let crowd: Crowd = { people: [], chests: [] }; // on screen, or nearly
+let heard = 0; // when the last tick came
+let hash: News['hash'];
+const asked = new URLSearchParams(location.search);
+const seed = BigInt(asked.get('seed') ?? 1);
+const miners = Number(asked.get('miners') ?? 0);
+let chosen = 1; // whose orders are being given
+const orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
+let copied = 0; // when
+let drawing = false; // which waits to know where to look
+
+function paint ({ front, back }: Piece): OffscreenCanvas {
+  const picture = new OffscreenCanvas(CHUNK, CHUNK);
+  const tiles = picture.getContext('2d')!;
+  const image = tiles.createImageData(CHUNK, CHUNK);
+  for (let i = 0; i < front.length; i++) {
+    const wall = front[i] === 0 && back[i] !== 0; // a cave, which shows the wall behind it in the dark
+    const [red, green, blue] = COLORS[wall ? back[i] : front[i]];
+    const light = wall ? 0.35 : 1;
+    image.data.set([red * light, green * light, blue * light, 255], i * 4);
+  }
+  tiles.putImageData(image, 0, 0);
+  return picture;
+}
+
+worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+  if (data.type === 'failed') {
+    output.textContent = data.why;
+    return;
+  }
+  if (data.type === 'found') {
+    camera.x = data.at.x + 0.5;
+    camera.y = data.at.y + 0.5;
+    if (!drawing) requestAnimationFrame(frame);
+    drawing = true;
+    return;
+  }
+  if (data.tick !== news?.tick) heard = performance.now();
+  news = data;
+  crowd = readCrowd(data.crowd);
+  orders.push(...data.orders);
+  hash = data.hash ?? hash;
+  for (const piece of data.pieces) {
+    if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
+  }
+});
+worker.addEventListener('error', ({ message }) => { output.textContent = message || 'The worker could not start.'; });
+
+/** The place in the world, in tiles, under one on the page */
+function toWorld (x: number, y: number): Point {
+  return { x: camera.x + (x - canvas.clientWidth / 2) / camera.zoom, y: camera.y + (y - canvas.clientHeight / 2) / camera.zoom };
+}
+
+function watchScreen (): void {
+  const first = toWorld(0, 0);
+  const last = toWorld(canvas.clientWidth, canvas.clientHeight);
+  // With a tile to spare, as someone moving into view is still listed where they came from
+  const left = Math.floor((first.x - 1) / CHUNK);
+  const top = Math.floor((first.y - 1) / CHUNK);
+  const wide = Math.ceil((last.x + 1) / CHUNK) - left;
+  const tall = Math.ceil((last.y + 1) / CHUNK) - top;
+  if (left === area.left && top === area.top && wide === area.wide && tall === area.tall) return;
+  area = { left, top, wide, tall };
+  for (const [key, chunk] of chunks) {
+    if (!holds(area, chunk)) chunks.delete(key);
+  }
+  ask({ type: 'watch', area });
+}
+
+/** How far through what they're doing someone is by now. Nothing changes between ticks, so the part of one gone
+ * by since can be filled in. */
+function progress ({ part, lasts }: Person, time: number): number {
+  const since = Math.min(1, Math.max(0, time - heard) / 1000 * TICKS_PER_SECOND);
+  return lasts === 0 ? 0 : Math.min(1, part + since / lasts);
+}
+
+/** The top left corner of someone, who may be between tiles */
+function corner (person: Person, time: number): Point {
+  const { doing, at, to } = person;
+  const moved = doing === 'moving' ? progress(person, time) : 0;
+  return { x: at.x + (to.x - at.x) * moved, y: at.y + (to.y - at.y) * moved };
+}
+
+function frame (time: number): void {
+  requestAnimationFrame(frame);
+  const width = Math.round(canvas.clientWidth * devicePixelRatio);
+  const height = Math.round(canvas.clientHeight * devicePixelRatio);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  watchScreen();
+
+  const scale = camera.zoom * devicePixelRatio;
+  const across = (x: number) => Math.round((x - camera.x) * scale + width / 2);
+  const down = (y: number) => Math.round((y - camera.y) * scale + height / 2);
+  // From edge to edge in whole pixels, so there are no gaps between neighbours
+  const box = (x: number, y: number, size: number) => [across(x), down(y), across(x + size) - across(x), down(y + size) - down(y)] as const;
+  context.clearRect(0, 0, width, height);
+  context.imageSmoothingEnabled = false;
+  for (const { x, y, picture } of chunks.values()) context.drawImage(picture, ...box(x * CHUNK, y * CHUNK, CHUNK));
+
+  for (const { at, holding } of crowd.chests) {
+    context.fillStyle = holding > 0 ? '#e0803a' : '#8a5a34';
+    context.fillRect(...box(at.x, at.y, 1));
+  }
+  for (const person of crowd.people) {
+    if (person.doing !== 'digging') continue;
+    context.fillStyle = `rgb(255 255 255 / ${progress(person, time) * 0.6})`;
+    context.fillRect(...box(person.to.x, person.to.y, 1));
+  }
+  // The chosen one last, so that nobody hides them
+  let mine: Person | undefined;
+  const drawPerson = (person: Person, color: string) => {
+    const { x, y } = corner(person, time);
+    context.fillStyle = color;
+    context.fillRect(...box(x, y, 1));
+  };
+  for (const person of crowd.people) {
+    if (person.number === chosen) mine = person;
+    else drawPerson(person, '#ffc933');
+  }
+  if (mine) drawPerson(mine, '#ff5fa2');
+
+  output.textContent = [
+    'Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. Esc stops them.',
+    'At the pointer: M adds a miner, B puts a chest, U has the chosen miner unload into it.',
+    'Drag to look around, scroll to zoom. Home goes to the chosen miner.',
+    `C copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.`,
+    `tick ${news?.tick ?? 0}, ${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
+    `miner ${chosen}: ${mine ? `${mine.doing}, ${mine.jobs} to do, carrying ${mine.carrying}` : 'not around here'}`,
+    hash ? `${hash.value} at tick ${hash.tick}` : ''
+  ].join('\n');
+}
+
+let press: { readonly id: number, readonly x: number, readonly y: number, dragging: boolean } | undefined;
+canvas.addEventListener('pointerdown', event => {
+  if (press !== undefined || event.button !== 0) return;
+  press = { id: event.pointerId, x: event.offsetX, y: event.offsetY, dragging: false };
+  canvas.setPointerCapture(event.pointerId);
+});
+let last: Point = { x: 0, y: 0 };
+let pointer: Point | undefined; // where it is on the canvas
+canvas.addEventListener('pointermove', event => {
+  const here = { x: event.offsetX, y: event.offsetY };
+  pointer = here;
+  if (press?.id === event.pointerId) {
+    if (!press.dragging && Math.hypot(here.x - press.x, here.y - press.y) > STILL) {
+      press.dragging = true;
+      last = press;
+    }
+    if (press.dragging) {
+      camera.x -= (here.x - last.x) / camera.zoom;
+      camera.y -= (here.y - last.y) / camera.zoom;
+      last = here;
     }
   }
-}
-
-canvas.addEventListener('pointerdown', event => {
-  const x = left * CHUNK + Math.floor(event.offsetX / canvas.clientWidth * WIDE * CHUNK);
-  const y = top * CHUNK + Math.floor(event.offsetY / canvas.clientHeight * TALL * CHUNK);
-  const { front } = sim.look(Math.floor(x / CHUNK), Math.floor(y / CHUNK));
-  const open = front[(y - Math.floor(y / CHUNK) * CHUNK) * CHUNK + x - Math.floor(x / CHUNK) * CHUNK] === 0;
-  sim.order({ tick: sim.now() + 1, person: 1, kind: open ? 'walk' : 'dig', x, y });
 });
-addEventListener('keydown', ({ key }) => {
-  if (key === 'Escape') sim.order({ tick: sim.now() + 1, person: 1, kind: 'stop', x: 0, y: 0 });
+canvas.addEventListener('pointerup', event => {
+  if (press?.id !== event.pointerId) return;
+  if (!press.dragging) click(toWorld(press.x, press.y));
+  press = undefined;
+});
+canvas.addEventListener('pointercancel', event => {
+  if (press?.id === event.pointerId) press = undefined;
 });
 
-let last = performance.now();
-let owed = 0; // ticks, and the part of one gone by
-function frame (time: number): void {
-  owed = Math.min(owed + (time - last) / 1000 * TICKS_PER_SECOND, 5); // a page that was hidden doesn't catch up
-  last = time;
-  if (owed >= 1) {
-    sim.tick(Math.floor(owed));
-    owed %= 1;
-    drawLand();
+canvas.addEventListener('pointerleave', () => { pointer = undefined; });
+
+const order = (kind: OrderKind, { x, y }: Point): void => {
+  ask({ type: 'order', person: chosen, kind, x: Math.floor(x), y: Math.floor(y) });
+};
+
+function click (place: Point): void {
+  const now = performance.now();
+  const under = crowd.people.filter(person => {
+    const { x, y } = corner(person, now);
+    return place.x >= x && place.x < x + 1 && place.y >= y && place.y < y + 1;
+  });
+  if (under.length > 0) { // clicking again goes through those in the same place
+    chosen = under[(under.findIndex(({ number }) => number === chosen) + 1) % under.length].number;
+    return;
   }
-  const { doing, at, to, part, jobs } = sim.person(1)!;
-  const moved = doing === 'moving' ? part : 0;
-  context.drawImage(land, 0, 0, canvas.width, canvas.height);
-  if (doing === 'digging') {
-    context.fillStyle = `rgb(255 255 255 / ${part * 0.6})`;
-    context.fillRect((to.x - left * CHUNK) * ZOOM, (to.y - top * CHUNK) * ZOOM, ZOOM, ZOOM);
-  }
-  context.fillStyle = '#ffc933';
-  context.fillRect((at.x + (to.x - at.x) * moved - left * CHUNK) * ZOOM, (at.y + (to.y - at.y) * moved - top * CHUNK) * ZOOM, ZOOM, ZOOM);
-  output.textContent = `Click to dig, or to walk to somewhere open. Esc stops.\ntick ${sim.now()}, ${doing}, ${jobs} to do, ${sim.hash()}`;
-  requestAnimationFrame(frame);
+  const [x, y] = [Math.floor(place.x), Math.floor(place.y)];
+  const [chunkX, chunkY] = [Math.floor(x / CHUNK), Math.floor(y / CHUNK)];
+  const chunk = chunks.get(keyOf(chunkX, chunkY));
+  if (chunk === undefined) return; // it isn't there to be seen yet
+  const open = chunk.front[(y - chunkY * CHUNK) * CHUNK + x - chunkX * CHUNK] === 0;
+  order(open ? 'walk' : 'dig', place);
 }
-drawLand();
-requestAnimationFrame(frame);
+
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  const pixels = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 30);
+  const before = toWorld(event.offsetX, event.offsetY);
+  camera.zoom = Math.min(LARGEST, Math.max(SMALLEST, camera.zoom * Math.exp(-pixels / 500)));
+  const after = toWorld(event.offsetX, event.offsetY);
+  camera.x += before.x - after.x; // what's under the pointer stays there
+  camera.y += before.y - after.y;
+}, { passive: false });
+
+async function copyRun (): Promise<void> {
+  if (news === undefined) return;
+  const line = labLine(seed, news.tick, orders);
+  try {
+    await navigator.clipboard.writeText(line);
+    copied = performance.now();
+  } catch { // it needs permission, and an address that's secure or on this machine
+    prompt('Copy this:', line);
+  }
+}
+
+const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['b', 'chest'], ['u', 'unload']]);
+addEventListener('keydown', ({ key, ctrlKey, metaKey }) => {
+  if (key === 'Escape') order('stop', { x: 0, y: 0 });
+  if (key === 'Home') ask({ type: 'find', person: chosen });
+  if (ctrlKey || metaKey) return;
+  if (key.toLowerCase() === 'c') void copyRun();
+  const kind = AT_POINTER.get(key.toLowerCase());
+  if (kind !== undefined && pointer !== undefined) order(kind, toWorld(pointer.x, pointer.y));
+});
+
+// The world waits while nobody can see it
+const play = (): void => { ask({ type: 'play', on: !document.hidden }); };
+document.addEventListener('visibilitychange', play);
+
+ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed, miners });
+play();
