@@ -109,10 +109,12 @@ std::optional<std::vector<Point>> Search::ahead(World& world, Point from, Point 
 
     if (stepsLeft(here, target) < stepsLeft(tileOf(seen[end].at), target)) end = place;
     arrives = means.willDo(here);
-    if (arrives || distance(here) == sight) {
+    const bool edge = distance(here) == sight;
+    if (arrives || (edge && stepsLeft(here, target) < means.within)) {
       end = place;
       break;
     }
+    if (edge) continue;
 
     /** Digs what's in the way of a step, takes it, and falls as far as it goes */
     const auto step = [&](Point to, Mode next) {

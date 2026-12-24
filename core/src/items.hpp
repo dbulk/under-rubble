@@ -2,6 +2,8 @@
 
 #include "tiles.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
@@ -10,9 +12,9 @@
 namespace core {
 
 // First guesses, to be tuned. Each inventory keeps its own number of slots, so that something can add to one.
-inline constexpr std::uint32_t personSlots = 16;
-inline constexpr std::uint32_t chestSlots = 64;
-inline constexpr std::uint32_t mostInSlot = 99;
+// A bag takes about a minute of digging to fill, and is enough tiles to build a way out of most holes.
+inline constexpr std::uint32_t personSlots = 8;
+inline constexpr std::uint32_t mostInSlot = 10;
 
 /** What's in one slot. All there is to carry so far is what tiles are made of. */
 struct Stack {
@@ -20,7 +22,7 @@ struct Stack {
   std::uint32_t count;
 };
 
-/** What a person carries or a chest holds. Only slots in use take any room. */
+/** What a person carries. Only slots in use take any room. */
 class Inventory {
 public:
   explicit Inventory(std::uint32_t most) : slots(most) {}
@@ -38,12 +40,25 @@ public:
   std::uint32_t add(Tile what, std::uint32_t count);
   /** Takes one out, if there is one */
   void remove(Tile what);
-  /** Moves everything there's room for, and keeps the rest */
-  void moveTo(Inventory& other);
+  /** Takes everything out */
+  void clear() { used.clear(); }
 
 private:
   std::uint32_t slots;
   std::vector<Stack> used;
+};
+
+/** What the main chest holds, which has room for as much as anyone brings: how many of each kind of tile */
+class Hoard {
+public:
+  [[nodiscard]] std::uint64_t count(Tile what) const { return counts.at(static_cast<std::size_t>(what)); }
+  [[nodiscard]] std::uint64_t total() const;
+  void add(Tile what, std::uint64_t count) { counts.at(static_cast<std::size_t>(what)) += count; }
+  /** Takes everything someone carries */
+  void takeAll(Inventory& from);
+
+private:
+  std::array<std::uint64_t, kinds.size()> counts{};
 };
 
 }

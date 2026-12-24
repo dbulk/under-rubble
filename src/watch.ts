@@ -46,7 +46,7 @@ export class Watch {
     }
   }
 
-  /** Everyone there now, and the chests, for readCrowd */
+  /** Everyone there now, and the main chest, for readCrowd */
   crowd (): Int32Array<ArrayBuffer> {
     const { left, top, wide, tall } = this.area;
     return this.sim.crowd(left, top, wide, tall);

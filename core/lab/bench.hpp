@@ -24,16 +24,16 @@ struct Result {
   std::uint64_t collapsed = 0;
   /** How much of the time people were doing something, from 0 to 1 */
   double busy = 0;
-  /** How many things are in chests at the end */
+  /** How many things are in the chest at the end */
   std::uint64_t hauled = 0;
   std::size_t chunks = 0;
   std::uint64_t hash = 0;
 };
 
 /**
- * Each has a chest at the start of an old tunnel, which is made for them, and works at the far end of it.
- * They dig a few tiles further, bring them back to the chest, and go again. When it's long enough, or they've
- * fallen out of it, they start another from there, with a chest of its own.
+ * Each starts by an old tunnel, which is made for them, and works at the far end of it. They dig a few tiles
+ * further at a time, and see to it themselves when their bag is full. When it's long enough, or they've
+ * fallen out of it, they start another from there.
  */
 class Work {
 public:
@@ -47,7 +47,6 @@ public:
         tunnels.push_back(
             {.home = person->at, .way = number % 2 == 0 ? 1 : -1, .length = length, .end = length + further});
         hollow(sim.land(), tunnels.back(), number);
-        order(sim, number, core::Order::Kind::chest, person->at);
       }
       // They begin over the first second, so as not to all be in step
       if (sim.now() < number % core::ticksPerSecond) continue;
@@ -56,7 +55,7 @@ public:
     }
   }
 
-  /** Blocks every tunnel halfway along, so that nobody can get back */
+  /** Blocks every tunnel halfway along */
   void collapse(core::World& land) const {
     std::uint32_t number = 0;
     for (const auto& tunnel : tunnels) {
@@ -66,7 +65,7 @@ public:
   }
 
 private:
-  static constexpr std::int32_t trip = 4; // tiles dug before going back
+  static constexpr std::int32_t trip = 4; // tiles dug before they're told to dig more
   // How long the old tunnels are, in tiles
   static constexpr std::int32_t shortest = 16;
   static constexpr std::int32_t longest = 256;
@@ -80,8 +79,8 @@ private:
   };
   std::vector<Tunnel> tunnels;
 
-  static void order(core::Sim& sim, std::uint32_t number, core::Order::Kind kind, core::Point at) {
-    sim.order({sim.now() + 1, number, kind, at});
+  static void order(core::Sim& sim, std::uint32_t number, core::Point at) {
+    sim.order({sim.now() + 1, number, core::Order::Kind::dig, at});
   }
 
   /** With a floor all along it, as it may cross caves */
@@ -96,15 +95,17 @@ private:
   void dig(core::Sim& sim, std::uint32_t number, core::Point at) {
     auto& tunnel = tunnels[number - 1];
     if (tunnel.length >= tunnel.end || at.y != tunnel.home.y) {
-      const auto way = at == tunnel.home ? -tunnel.way : tunnel.way; // they got nowhere that way
-      tunnel = {.home = at, .way = way, .length = 0, .end = further};
-      order(sim, number, core::Order::Kind::chest, at);
+      const bool nowhere = at == tunnel.home; // as when it's all open that way
+      tunnel = {.home = at, .way = nowhere ? -tunnel.way : tunnel.way, .length = 0, .end = further};
+      if (nowhere) { // so the next is the other way, and a tile lower
+        ++tunnel.home.y;
+        order(sim, number, tunnel.home);
+      }
     }
     for (std::int32_t i = 0; i < trip; ++i) {
       ++tunnel.length;
-      order(sim, number, core::Order::Kind::dig, {tunnel.home.x + tunnel.way * tunnel.length, tunnel.home.y});
+      order(sim, number, {tunnel.home.x + tunnel.way * tunnel.length, tunnel.home.y});
     }
-    if (tunnel.length < tunnel.end) order(sim, number, core::Order::Kind::unload, tunnel.home);
   }
 };
 
@@ -142,7 +143,7 @@ inline std::optional<Result> time(std::span<const std::string_view> words) {
     present += result.miners;
   }
   result.busy = static_cast<double>(busy) / static_cast<double>(present);
-  for (const auto& [at, held] : sim.allChests()) result.hauled += held.total();
+  result.hauled = sim.chest().total();
   result.chunks = sim.land().held();
   result.hash = sim.hash();
   return result;

@@ -24,8 +24,7 @@ Sim busy() {
   Sim sim(1);
   for (std::int32_t x = 1; x < 6; ++x) sim.order({1, 1, Kind::dig, {x, core::surface(1, x)}});
   sim.order({1, 1, Kind::walk, {40, core::surface(1, 40) - 1}});
-  sim.order({1, 0, Kind::chest, {4, core::surface(1, 4) - 1}});
-  sim.order({2, 1, Kind::unload, {4, core::surface(1, 4) - 1}});
+  sim.order({2, 1, Kind::unload, {}});
   sim.order({400, 1, Kind::dig, {30, core::surface(1, 30)}});
   sim.order({400, 1, Kind::stop, {}});
   while (sim.land().changedBy(3, core::surface(1, 3)) == 0) sim.tick();
@@ -95,6 +94,32 @@ TEST_CASE("someone who's placing a tile, or waiting to, carries on from a save")
   }
   CHECK(placing > 0);
   CHECK(waiting > 0);
+}
+
+TEST_CASE("someone on a trip to the chest, or on the way back, carries on from a save") {
+  Sim sim(1);
+  const auto start = sim.person(1)->at;
+  for (std::int32_t y = 1; y <= 3; ++y) { // more than a bag holds
+    for (std::int32_t x = 1; x <= 40; ++x)
+      sim.order({1, 1, Kind::dig, {start.x + x, core::surface(1, x) + y}});
+  }
+  int there = 0, back = 0;
+  for (int i = 0; i < 6000 && back < 20; ++i) {
+    const auto& jobs = sim.person(1)->jobs;
+    if (!jobs.empty() && jobs.front().trip) {
+      ++(jobs.front().kind == core::Job::Kind::unload ? there : back);
+      auto loaded = load(sim.save());
+      REQUIRE(loaded.hash() == sim.hash());
+      loaded.tick();
+      sim.tick();
+      REQUIRE(loaded.hash() == sim.hash());
+    } else {
+      sim.tick();
+    }
+  }
+  CHECK(there > 0);
+  CHECK(back > 0);
+  CHECK(sim.chest().total() > 0);
 }
 
 TEST_CASE("saving changes nothing, and land that has only been seen isn't saved") {

@@ -43,9 +43,15 @@ void Inventory::remove(Tile what) {
   }
 }
 
-void Inventory::moveTo(Inventory& other) {
-  for (auto& stack : used) stack.count = other.add(stack.what, stack.count);
-  std::erase_if(used, [](const Stack& stack) { return stack.count == 0; });
+std::uint64_t Hoard::total() const {
+  std::uint64_t sum = 0;
+  for (const auto count : counts) sum += count;
+  return sum;
+}
+
+void Hoard::takeAll(Inventory& from) {
+  for (const auto& stack : from.stacks()) add(stack.what, stack.count);
+  from.clear();
 }
 
 }

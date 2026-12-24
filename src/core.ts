@@ -31,8 +31,7 @@ export const ORDERS = {
   dig: ['person', 'tile'],
   stop: ['person'],
   join: ['tile'],
-  chest: ['tile'],
-  unload: ['person', 'tile'],
+  unload: ['person'],
   place: ['person', 'tile', 'material']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material')[]>;
 export type OrderKind = keyof typeof ORDERS;
@@ -54,7 +53,7 @@ export interface Point {
 export interface Order extends Point {
   /** The tick it happens on, which has to be still to come */
   readonly tick: number
-  /** Whose it is, by number, from 1. For a join or a chest it makes no difference. */
+  /** Whose it is, by number, from 1. For a join it makes no difference. */
   readonly person: number
   readonly kind: OrderKind
   /** Only for a kind that takes one */
@@ -110,7 +109,8 @@ export interface Chest {
 /** Who and what is in part of the world */
 export interface Crowd {
   readonly people: readonly Person[]
-  readonly chests: readonly Chest[]
+  /** The main chest, if it's there */
+  readonly chest: Chest | undefined
 }
 
 export interface Sim {
@@ -129,7 +129,7 @@ export interface Sim {
   changes (x: number, y: number): number
   person (number: number): Person | undefined
   plan (number: number): Plan | undefined
-  /** Everyone in a rectangle of chunks, and the chests, as numbers that are quick to send. readCrowd reads them. */
+  /** Everyone in a rectangle of chunks, and the main chest, as numbers that are quick to send. readCrowd reads them. */
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
   save (): Uint8Array<ArrayBuffer>
@@ -157,7 +157,7 @@ export function labLine (seed: bigint, ticks: number, orders: readonly Order[]):
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
 const EACH_PERSON = 10; // numbers
-const EACH_CHEST = 3;
+const THE_CHEST = 3;
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
@@ -192,14 +192,11 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
 }
 
 export function readCrowd (numbers: Int32Array): Crowd {
-  const [people, chests] = numbers;
+  const [people, chest] = numbers;
   const after = 2 + people * EACH_PERSON;
   return {
     people: Array.from({ length: people }, (_, i) => readPerson(numbers, 2 + i * EACH_PERSON)),
-    chests: Array.from({ length: chests }, (_, i) => {
-      const [x, y, holding] = numbers.subarray(after + i * EACH_CHEST);
-      return { at: { x, y }, holding };
-    })
+    chest: chest === 0 ? undefined : { at: { x: numbers[after], y: numbers[after + 1] }, holding: numbers[after + 2] }
   };
 }
 
@@ -235,8 +232,8 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       },
       crowd: (x, y, wide, tall) => {
         const start = core.sim_crowd(sim, x, y, wide, tall);
-        const [people, chests] = new Int32Array(core.memory.buffer, start, 2);
-        return new Int32Array(core.memory.buffer, start, 2 + people * EACH_PERSON + chests * EACH_CHEST).slice();
+        const [people, chest] = new Int32Array(core.memory.buffer, start, 2);
+        return new Int32Array(core.memory.buffer, start, 2 + people * EACH_PERSON + chest * THE_CHEST).slice();
       },
       save: () => {
         const size = core.sim_save(sim);

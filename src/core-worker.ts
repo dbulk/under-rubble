@@ -18,7 +18,7 @@ export type Request =
 export interface News {
   readonly type: 'news'
   readonly tick: number
-  /** Everyone in the chunks being watched, and the chests, for readCrowd */
+  /** Everyone in the chunks being watched, and the main chest, for readCrowd */
   readonly crowd: Int32Array<ArrayBuffer>
   /** Undefined if there's nobody with that number */
   readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined }
