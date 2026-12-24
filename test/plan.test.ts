@@ -10,7 +10,7 @@ test('a plan says what they are at, how the search goes, and each job', () => {
   const jobs: Job[] = [{ kind: 'dig', x: 9, y: 20 }, { kind: 'place', x: 1, y: 2, material: 'coal' }];
   assert.deepEqual(planLines(person, { ...plan, jobs, closest: 8, tries: 2 }), [
     'at 0, 20, digging 1, 20',
-    'carrying 3, sees 12 tiles',
+    'sees 12 tiles',
     '1 steps planned, 2 jobs',
     'got within about 8 steps, and has looked 2 times since without getting closer',
     '1. dig 9, 20',

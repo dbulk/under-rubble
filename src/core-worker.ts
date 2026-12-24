@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Order, type Person, type Plan, type Point, type Sim } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Carried, type Order, type Person, type Plan, type Point, type Sim } from './core.ts';
 import { Busywork } from './busywork.ts';
 import { Watch, type Area, type Piece } from './watch.ts';
 
@@ -21,7 +21,7 @@ export interface News {
   /** Everyone in the chunks being watched, and the chests, for readCrowd */
   readonly crowd: Int32Array<ArrayBuffer>
   /** Undefined if there's nobody with that number */
-  readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined }
+  readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined, readonly carried: Carried | undefined }
   /** Those given since the last news */
   readonly orders: readonly Order[]
   /** Chunks being watched that are new or have changed */
@@ -85,7 +85,7 @@ function turn (step = false): void {
   }
   if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold) {
     const crowd = watch.crowd();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
