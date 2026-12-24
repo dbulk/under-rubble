@@ -13,8 +13,8 @@ const SPEEDS = [1, 2, 5, 20, Infinity]; // times
 const GLIDE = 250; // ms or so for the view to catch up with someone it follows
 const BRIEFLY = 4000; // ms
 const STILL = 4; // pixels the pointer can move and still be clicking
-// By tile number: air, earth, stone, coal, copper, iron, granite, trunk, bedrock
-const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22]];
+// By tile number: air, earth, stone, coal, copper, iron, granite, trunk, bedrock, ladder
+const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22], [217, 165, 95]];
 
 const canvas = document.querySelector('canvas')!;
 const message = document.querySelector<HTMLOutputElement>('#message')!;

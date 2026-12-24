@@ -17,7 +17,7 @@ test('every kind of order has a button, and can be given', () => {
   const { form, given, press } = open(ORDERS);
   for (const kind of Object.keys(ORDERS)) {
     press(kind);
-    form.click({ x: 3, y: -4 });
+    if (!form.click({ x: 3, y: -4 })) press('Give'); // as it takes no tile
     form.putDown();
   }
   assert.deepEqual(given.map(({ kind }) => kind), Object.keys(ORDERS));

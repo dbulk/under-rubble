@@ -22,7 +22,12 @@ bool near(std::int64_t value, std::int64_t a, std::int64_t b) {
 
 bool blocked(World& world, Point at) { return kind(world.front(at.x, at.y)).solid; }
 
-bool stands(World& world, Point at) { return kind(world.front(at.x, at.y + 1)).solid; }
+bool climbs(World& world, Point at) { return kind(world.front(at.x, at.y)).climbs; }
+
+bool stands(World& world, Point at) {
+  const auto& under = kind(world.front(at.x, at.y + 1));
+  return under.solid || under.climbs || climbs(world, at);
+}
 
 std::optional<Point> inTheWay(World& world, Point from, Step step) {
   const Point above{from.x, from.y - 1};
@@ -40,7 +45,9 @@ bool follows(Point from, Step step) {
   case How::bridge: return across == 1 && down == 0;
   case How::up: return across == 1 && down == -1;
   case How::fall: return across == 0 && down == 1;
-  case How::rise: return across == 0 && down == -1;
+  case How::rise:
+  case How::ladder: return across == 0 && down == -1;
+  case How::climb: return across == 0 && std::abs(down) == 1;
   }
   return false;
 }
@@ -59,6 +66,10 @@ Moves moves(World& world, Point from) {
       found.add(up);
     }
   }
+  const Point above{x, y - 1}, under{x, y + 1};
+  if (climbs(world, from) && !blocked(world, above)) found.add({above, How::climb});
+  // They only stand over nothing solid by holding a ladder, or on top of one
+  if (!blocked(world, under)) found.add({under, climbs(world, under) ? How::climb : How::fall});
   return found;
 }
 

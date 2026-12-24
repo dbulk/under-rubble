@@ -10,6 +10,12 @@ std::uint32_t Inventory::total() const {
   return sum;
 }
 
+std::uint32_t Inventory::count(Tile what) const {
+  std::uint32_t sum = 0;
+  for (const auto& stack : used) sum += stack.what == what ? stack.count : 0;
+  return sum;
+}
+
 bool Inventory::hasRoom(Tile what) const {
   return used.size() < slots ||
          std::ranges::any_of(

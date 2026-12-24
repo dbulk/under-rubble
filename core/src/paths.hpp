@@ -41,7 +41,11 @@ enum class How : std::uint8_t {
   /** Straight up, by placing a tile where they stand */
   rise,
   /** Along, onto a floor that they place first */
-  bridge
+  bridge,
+  /** Straight up or down a ladder that's there */
+  climb,
+  /** Straight up, by placing a ladder where they stand and climbing it */
+  ladder
 };
 
 /** One step of a way */
@@ -52,10 +56,12 @@ struct Step {
   bool operator==(const Step&) const = default;
 };
 
-// What can be walked through and stood on. Every way, open or made, goes by these two.
+// What can be walked through and stood on. Every way, open or made, goes by these.
 /** Whether a tile has to be dug before anyone can be in it */
 bool blocked(World& world, Point at);
-/** Whether someone here stays up */
+/** Whether there's a ladder here */
+bool climbs(World& world, Point at);
+/** Whether someone here stays up, on the ground, on a ladder or on top of one */
 bool stands(World& world, Point at);
 
 /** The few moves there are from a tile. Not a vector, as a search makes one for every tile it looks at. */
@@ -66,12 +72,12 @@ public:
   [[nodiscard]] const Step* end() const { return std::next(found.data(), count); }
 
 private:
-  std::array<Step, 2> found{};
+  std::array<Step, 4> found{};
   std::uint8_t count = 0;
 };
 
-/** Every single move there is from a tile: along, or up or down a step. With nothing underfoot, the only way
- * is down. */
+/** Every single move there is from a tile: along, up a step, or up or down a ladder. With nothing to stand
+ * on, the only way is down. */
 Moves moves(World& world, Point from);
 
 /** Whether someone standing here can dig a tile, which is one next to them, and not around a closed corner */
@@ -98,6 +104,9 @@ struct Means {
   std::function<bool(Point)> fills;
   /** How many tiles they have to place */
   std::uint32_t tiles;
+  /** How many ladders they have, and whether one can go somewhere, once it's empty */
+  std::uint32_t ladders;
+  std::function<bool(Point)> hangs;
   /** Whether somewhere is as far as they need to go */
   std::function<bool(Point)> willDo;
   /** Where what they can see ends, only somewhere with fewer steps left than this is worth going to. Or else
@@ -139,15 +148,19 @@ private:
   /** Where each tile is in `seen`, plus one, or 0 for none, at the first free slot from where it hashes to */
   std::vector<std::uint32_t> slots;
 
-  // For ahead() alone: how many ticks it takes to get to each place in `seen`, how many tiles they'd have
-  // left to place by then, and which to look at next
+  // For ahead() alone: how many ticks it takes to get to each place in `seen`, what they'd have left to place
+  // by then, and which to look at next
+  struct Spare {
+    std::uint32_t tiles;
+    std::uint32_t ladders;
+  };
   struct Next {
     /** About how many ticks to the target, through here */
     std::uint32_t estimate;
     std::uint32_t place;
   };
   std::vector<std::uint32_t> costs;
-  std::vector<std::uint32_t> spares;
+  std::vector<Spare> spares;
   std::vector<Next> queue;
 
   static constexpr std::size_t most = 1 << 15; // tiles to look at

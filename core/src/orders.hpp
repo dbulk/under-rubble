@@ -23,9 +23,10 @@ inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can 
 struct Order {
   /** Stop drops every job, and any digging that's half done. Join brings in someone new, who gets the next
    * number. Unload has them take what they carry to the main chest, full or not. Place builds with something
-   * they carry. Clear digs everything in a rectangle, which can be a shaft, a tunnel or a room. Saves hold
-   * these: add to the end, and to orderKinds below, which is all that the lab and saves need. */
-  enum class Kind : std::uint8_t { walk, dig, stop, join, unload, place, clear };
+   * they carry. Clear digs everything in a rectangle, which can be a shaft, a tunnel or a room. Give puts a
+   * slotful of something in their bag, or as much as there's room for, from nowhere, to try things with.
+   * Saves hold these: add to the end, and to orderKinds below, which is all that the lab and saves need. */
+  enum class Kind : std::uint8_t { walk, dig, stop, join, unload, place, clear, give };
   /** The tick it happens on */
   std::uint64_t tick;
   std::uint32_t person;
@@ -87,6 +88,12 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
      .tile = true,
      .material = false,
      .size = true},
+    {.kind = Order::Kind::give,
+     .name = "give",
+     .person = true,
+     .tile = false,
+     .material = true,
+     .size = false},
 });
 static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);

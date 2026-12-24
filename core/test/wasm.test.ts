@@ -121,6 +121,14 @@ test('what someone carries can be seen, and changes as they dig, place and unloa
   sim.free();
 });
 
+test('someone can be given ladders, as many as fill a slot', async () => {
+  const sim = (await core()).start(1n);
+  assert.ok(sim.order({ tick: 1, person: 1, kind: 'give', x: 0, y: 0, material: 'ladder' }));
+  sim.tick();
+  assert.deepEqual(sim.carried(1)!.stacks, [{ material: 'ladder', count: 10 }]);
+  sim.free();
+});
+
 test('a run is written the way the lab reads it', () => {
   const orders = [{ tick: 3, person: 1, kind: 'walk', x: -4, y: 22 }, { tick: 9, person: 1, kind: 'stop', x: 0, y: 0 }] as const;
   assert.equal(labLine(1n, 20, orders), 'npm run lab -- run 1 20 3:1:walk:-4:22 9:1:stop:0:0');
