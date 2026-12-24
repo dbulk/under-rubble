@@ -3,6 +3,7 @@ import { CHUNK, ORDERS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type O
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { OrderForm } from './order-form.ts';
+import { carriedLines } from './carried.ts';
 import { drawPlan, planLines } from './plan.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
@@ -14,6 +15,7 @@ const canvas = document.querySelector('canvas')!;
 const message = document.querySelector<HTMLOutputElement>('#message')!;
 const worldText = document.querySelector<HTMLOutputElement>('#world')!;
 const minerText = document.querySelector<HTMLOutputElement>('#miner')!;
+const carriedText = document.querySelector<HTMLOutputElement>('#carried')!;
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause')!;
@@ -176,7 +178,10 @@ function frame (time: number): void {
     `pointer at ${over ? `${over.x}, ${over.y}` : '-'}`,
     hash ? `${hash.value} at tick ${hash.tick}` : ''
   ]);
-  if (about) say(minerText, about.person && about.plan ? planLines(about.person, about.plan) : [`There's no miner ${chosen}`]);
+  if (about) {
+    say(carriedText, about.carried ? carriedLines(about.carried) : []);
+    say(minerText, about.person && about.plan ? planLines(about.person, about.plan) : [`There's no miner ${chosen}`]);
+  }
 }
 
 /** Around the outside, so that even a small tile can still be seen, with a dark edge to show up on any color */

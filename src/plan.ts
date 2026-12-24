@@ -8,10 +8,10 @@ const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: 
 
 /** What they're at, and what comes after it */
 export function planLines (person: Person, { path, jobs, closest, tries, sight }: Plan): string[] {
-  const { doing, at, to, carrying } = person;
+  const { doing, at, to } = person;
   const lines = [
     `at ${at.x}, ${at.y}, ${doing === 'nothing' ? 'doing nothing' : `${doing} ${to.x}, ${to.y}`}`,
-    `carrying ${carrying}, sees ${sight} tiles`,
+    `sees ${sight} tiles`,
     `${path.length} steps planned, ${jobs.length} jobs`
   ];
   if (closest !== undefined) lines.push(`got within about ${closest} steps, and has looked ${tries} times since without getting closer`);

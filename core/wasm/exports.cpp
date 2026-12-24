@@ -14,7 +14,7 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  std::vector<std::int32_t> crowd{};                   // and sim_person, sim_plan or sim_crowd
+  std::vector<std::int32_t> crowd{};                   // and sim_person, sim_plan, sim_carried or sim_crowd
   std::vector<std::uint8_t> saved{};                   // and sim_save
 };
 
@@ -128,6 +128,20 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
                              static_cast<std::int32_t>(job.material)});
   }
   return plan.data();
+}
+/** What someone has on them, or null if there's nobody with that number: how many slots they have and how
+ * many are in use, then for each of those its material and how many there are */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_carried(Handle* handle, std::uint32_t number) {
+  const auto* person = handle->sim.person(number);
+  if (person == nullptr) return nullptr;
+  const auto stacks = person->carried.stacks();
+  auto& carried = handle->crowd;
+  carried = {static_cast<std::int32_t>(person->carried.size()), static_cast<std::int32_t>(stacks.size())};
+  for (const auto& stack : stacks) {
+    carried.insert(carried.end(),
+                   {static_cast<std::int32_t>(stack.what), static_cast<std::int32_t>(stack.count)});
+  }
+  return carried.data();
 }
 /** Everyone in a rectangle of chunks, and the main chest: how many people, whether the chest is there too,
  * then 10 numbers a person, then for the chest where it is and how many things are in it */
