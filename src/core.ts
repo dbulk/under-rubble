@@ -16,6 +16,7 @@ interface Exports {
   sim_look (sim: number, x: number, y: number): number
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
+  sim_plan (sim: number, number: number): number
   sim_crowd (sim: number, x: number, y: number, wide: number, tall: number): number
 }
 
@@ -43,6 +44,7 @@ export type Material = Exclude<typeof TILES[number], 'air'>;
 
 // In the order of their numbers in core/src/sim.hpp
 const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
+const JOBS = ['walk', 'dig', 'unload', 'place'] as const;
 
 export interface Point {
   readonly x: number
@@ -76,6 +78,29 @@ export interface Person {
   readonly carrying: number
 }
 
+/** Something in a person's queue to do */
+export interface Job extends Point {
+  readonly kind: typeof JOBS[number]
+  /** What to place */
+  readonly material?: Material
+}
+
+/** What someone means to do */
+export interface Plan {
+  /** The rest of the way to the first job, as far as they've worked it out, next step first. When that's to dig,
+   * some of it may still be solid. */
+  readonly path: readonly Point[]
+  /** The one they're on first */
+  readonly jobs: readonly Job[]
+  /** About the fewest steps there have been left to what they're digging towards. Undefined when they aren't. */
+  readonly closest: number | undefined
+  /** How many times they've looked for a way since without getting closer, or when placing, how many ticks they've
+   * waited for someone in the way. They give up after a few. */
+  readonly tries: number
+  /** How many tiles away they see when they dig, each way */
+  readonly sight: number
+}
+
 export interface Chest {
   readonly at: Point
   /** How many things are in it */
@@ -103,6 +128,7 @@ export interface Sim {
   /** How many times a chunk has been changed, to tell whether to look again */
   changes (x: number, y: number): number
   person (number: number): Person | undefined
+  plan (number: number): Plan | undefined
   /** Everyone in a rectangle of chunks, and the chests, as numbers that are quick to send. readCrowd reads them. */
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
@@ -138,6 +164,31 @@ function readPerson (numbers: Int32Array, start: number): Person {
   const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying] = numbers.subarray(start, start + EACH_PERSON);
   const idle = doing === 0;
   return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying };
+}
+
+const PLAN_START = 5; // numbers, before the steps
+const EACH_STEP = 2;
+const EACH_JOB = 4;
+
+/** As sim_plan() in core/wasm/exports.cpp writes it */
+function readPlan (memory: ArrayBuffer, start: number): Plan {
+  const [steps, jobs, closest, tries, sight] = new Int32Array(memory, start, PLAN_START);
+  const after = PLAN_START + steps * EACH_STEP;
+  const numbers = new Int32Array(memory, start, after + jobs * EACH_JOB);
+  return {
+    path: Array.from({ length: steps }, (_, i) => {
+      const [x, y] = numbers.subarray(PLAN_START + i * EACH_STEP);
+      return { x, y };
+    }),
+    jobs: Array.from({ length: jobs }, (_, i) => {
+      const [kind, x, y, tile] = numbers.subarray(after + i * EACH_JOB);
+      const material = TILES[tile];
+      return { kind: JOBS[kind], x, y, ...material === 'air' ? {} : { material } };
+    }),
+    closest: closest < 0 ? undefined : closest,
+    tries,
+    sight
+  };
 }
 
 export function readCrowd (numbers: Int32Array): Crowd {
@@ -177,6 +228,10 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       person: number => {
         const start = core.sim_person(sim, number);
         return start === 0 ? undefined : readPerson(new Int32Array(core.memory.buffer, start, EACH_PERSON), 0);
+      },
+      plan: number => {
+        const start = core.sim_plan(sim, number);
+        return start === 0 ? undefined : readPlan(core.memory.buffer, start);
       },
       crowd: (x, y, wide, tall) => {
         const start = core.sim_crowd(sim, x, y, wide, tall);

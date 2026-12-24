@@ -3,6 +3,7 @@ import { CHUNK, ORDERS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type O
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { OrderForm } from './order-form.ts';
+import { drawPlan, planLines } from './plan.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
 const STILL = 4; // pixels the pointer can move and still be clicking
@@ -15,6 +16,7 @@ const worldText = document.querySelector<HTMLOutputElement>('#world')!;
 const minerText = document.querySelector<HTMLOutputElement>('#miner')!;
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
+const pauseButton = document.querySelector<HTMLButtonElement>('#pause')!;
 const context = canvas.getContext('2d')!;
 const worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
 const ask = (request: Request): void => { worker.postMessage(request); };
@@ -32,6 +34,7 @@ const seed = BigInt(asked.get('seed') ?? 1);
 const miners = Number(asked.get('miners') ?? 0);
 let chosen = 1; // whose orders are being given
 const orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
+let paused = false;
 let drawing = false; // which waits to know where to look
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
@@ -152,21 +155,18 @@ function frame (time: number): void {
     if (person.number === chosen) mine = person;
     else drawPerson(person, '#ffc933');
   }
+  const about = news?.chosen.number === chosen ? news.chosen : undefined; // and not whoever was before
+  if (about?.person && about.plan) drawPlan(context, { across, down, scale }, about.person, corner(about.person, time), about.plan);
   if (mine) drawPerson(mine, '#ff5fa2');
 
   const over = pointer && toWorld(pointer.x, pointer.y);
   say(worldText, [
-    `tick ${news?.tick ?? 0}`,
+    `tick ${news?.tick ?? 0}${paused ? ', paused' : ''}`,
     `${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
     `pointer at ${over ? `${Math.floor(over.x)}, ${Math.floor(over.y)}` : '-'}`,
     hash ? `${hash.value} at tick ${hash.tick}` : ''
   ]);
-  if (news?.chosen.number === chosen) { // and not whoever was before
-    const { person } = news.chosen;
-    say(minerText, person
-      ? [`${person.doing} at ${person.at.x}, ${person.at.y}`, `${person.jobs} to do, carrying ${person.carrying}`]
-      : [`There's no miner ${chosen}`]);
-  }
+  if (about) say(minerText, about.person && about.plan ? planLines(about.person, about.plan) : [`There's no miner ${chosen}`]);
 }
 
 /** Only when it's different, so that it can be selected */
@@ -267,12 +267,18 @@ async function copyRun (): Promise<void> {
 
 const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['b', 'chest'], ['u', 'unload']]);
 const find = (): void => { ask({ type: 'find', person: chosen }); };
-addEventListener('keydown', ({ key, ctrlKey, metaKey, target }) => {
+addEventListener('keydown', event => {
+  const { key, ctrlKey, metaKey, target } = event;
   if (key === 'Escape' && orderForm.putDown()) return;
   if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return; // they're typing
   if (key === 'Escape') order('stop', { x: 0, y: 0 });
   if (key === 'Home') find();
   if (ctrlKey || metaKey) return;
+  if (key === ' ' && !(target instanceof HTMLButtonElement)) { // which it presses
+    event.preventDefault(); // or it scrolls
+    if (!event.repeat) pause(!paused);
+  }
+  if (key === '.') step();
   if (key.toLowerCase() === 'c') void copyRun();
   const kind = AT_POINTER.get(key.toLowerCase());
   if (kind !== undefined && pointer !== undefined) order(kind, toWorld(pointer.x, pointer.y));
@@ -288,7 +294,18 @@ document.querySelector<HTMLInputElement>('[name=seed]')!.value = String(seed);
 document.querySelector<HTMLInputElement>('[name=miners]')!.value = String(miners);
 
 // The world waits while nobody can see it
-const play = (): void => { ask({ type: 'play', on: !document.hidden }); };
+function play (): void { ask({ type: 'play', on: !paused && !document.hidden }); }
+function pause (on: boolean): void {
+  paused = on;
+  pauseButton.textContent = paused ? 'Play' : 'Pause';
+  play();
+}
+function step (): void {
+  if (!paused) pause(true);
+  ask({ type: 'step' });
+}
+pauseButton.addEventListener('click', () => { pause(!paused); });
+document.querySelector('#step')!.addEventListener('click', step);
 document.addEventListener('visibilitychange', play);
 
 ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed, miners });
