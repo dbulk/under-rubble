@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, TICKS_PER_SECOND, type Point } from './core.ts';
+import { CHUNK, TICKS_PER_SECOND, labLine, type Order, type Point } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 
@@ -21,6 +21,9 @@ const camera = { x: 0, y: 0, zoom: 12 }; // the tile in the middle, and pixels a
 let news: News | undefined;
 let heard = 0; // when its tick came
 let hash: News['hash'];
+const seed = BigInt(new URLSearchParams(location.search).get('seed') ?? 1);
+const orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
+let copied = 0; // when
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
   const picture = new OffscreenCanvas(CHUNK, CHUNK);
@@ -39,6 +42,10 @@ function paint ({ front, back }: Piece): OffscreenCanvas {
 worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
   if (data.type === 'failed') {
     output.textContent = data.why;
+    return;
+  }
+  if (data.type === 'ordered') {
+    orders.push(data.order);
     return;
   }
   if (news === undefined) {
@@ -109,7 +116,7 @@ function frame (time: number): void {
   const moved = doing === 'moving' ? done : 0;
   context.fillStyle = '#ffc933';
   context.fillRect(...box(at.x + (to.x - at.x) * moved, at.y + (to.y - at.y) * moved, 1));
-  output.textContent = `Click to dig, or to walk to somewhere open. Esc stops.\nDrag to look around, scroll to zoom. Home goes back to the miner.\ntick ${tick}, ${doing}, ${jobs} to do\n${hash ? `${hash.value} at tick ${hash.tick}` : ''}`;
+  output.textContent = `Click to dig, or to walk to somewhere open. Esc stops.\nDrag to look around, scroll to zoom. Home goes back to the miner.\nC copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.\ntick ${tick}, ${doing}, ${jobs} to do\n${hash ? `${hash.value} at tick ${hash.tick}` : ''}`;
 }
 
 let press: { readonly id: number, readonly x: number, readonly y: number, dragging: boolean } | undefined;
@@ -161,7 +168,19 @@ canvas.addEventListener('wheel', event => {
   camera.y += before.y - after.y;
 }, { passive: false });
 
-addEventListener('keydown', ({ key }) => {
+async function copyRun (): Promise<void> {
+  if (news === undefined) return;
+  const line = labLine(seed, news.tick, orders);
+  try {
+    await navigator.clipboard.writeText(line);
+    copied = performance.now();
+  } catch { // it needs permission, and an address that's secure or on this machine
+    prompt('Copy this:', line);
+  }
+}
+
+addEventListener('keydown', ({ key, ctrlKey, metaKey }) => {
+  if (key.toLowerCase() === 'c' && !ctrlKey && !metaKey) void copyRun();
   if (key === 'Escape') ask({ type: 'order', kind: 'stop', x: 0, y: 0 });
   if (key === 'Home' && news !== undefined) goToMiner(news);
 });
@@ -170,5 +189,5 @@ addEventListener('keydown', ({ key }) => {
 const play = (): void => { ask({ type: 'play', on: !document.hidden }); };
 document.addEventListener('visibilitychange', play);
 
-ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed: BigInt(new URLSearchParams(location.search).get('seed') ?? 1) });
+ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed });
 play();

@@ -39,6 +39,7 @@ Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here 
 
 ## Small things
 
+- Play back a run in `/core.html`, for finding out why someone did something: from the `lab run` line that C copies there, with pause, a tick at a time, and a miner's jobs and path shown.
 - Digging to something buried. The prototype works out what to dig on the way, but the C++ miner gives up unless the tile is in the open. Needed by step 2 if miners are to dig by themselves.
 - `/core.html` asks the worker only about person 1, and is sent them every tick. With more, it should be sent the people in the chunks on screen, from each chunk's list.
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.

@@ -69,6 +69,12 @@ void Sim::obey(const Order& order) {
 void Sim::finish(Person& person, std::uint32_t number) {
   if (person.doing == Person::Doing::moving) {
     person.at = person.to;
+    // Seen to here, as they may be about to fall from it
+    if (!person.jobs.empty() && person.jobs.front().kind == Job::Kind::walk &&
+        person.jobs.front().at == person.at) {
+      person.jobs.pop_front();
+      person.path.clear();
+    }
   } else {
     world.set(person.to.x, person.to.y, Tile::air, number);
     person.jobs.pop_front();
