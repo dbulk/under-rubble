@@ -11,6 +11,7 @@ import { drawPlan } from './plan.ts';
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
 const SPEEDS = [1, 2, 5, 20, Infinity]; // times
 const GLIDE = 250; // ms or so for the view to catch up with someone it follows
+const BRIEFLY = 4000; // ms
 const STILL = 4; // pixels the pointer can move and still be clicking
 // By tile number: air, earth, stone, coal, copper, iron, granite, trunk, bedrock
 const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22]];
@@ -30,6 +31,8 @@ const stepButton = document.querySelector<HTMLButtonElement>('#step')!;
 const speedButtons = document.querySelector<HTMLElement>('#speeds')!;
 const runMenu = document.querySelector<HTMLElement>('#run-menu')!;
 const notice = document.querySelector<HTMLElement>('#notice')!;
+const keepingText = document.querySelector<HTMLOutputElement>('#keeping')!;
+const startForm = document.querySelector<HTMLFormElement>('#start')!;
 const runText = document.querySelector<HTMLOutputElement>('#run')!;
 const saveButton = document.querySelector<HTMLButtonElement>('#save')!;
 const fileInput = document.querySelector<HTMLInputElement>('#file')!;
@@ -58,6 +61,7 @@ let speed = 1;
 let following = false; // the chosen miner, with the view
 let drawn = 0; // when the last frame was
 let drawing = false; // which waits to know where to look
+let telling: ReturnType<typeof setTimeout> | undefined; // until it goes by itself
 let begun = false; // that there's a frame to come
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
@@ -89,6 +93,18 @@ function hear (data: Reply): void {
     begun = true;
     return;
   }
+  if (data.type === 'opened') {
+    ({ seed, miners } = data.about);
+    showAbout();
+    if (data.kept) tell('Carrying on from when it was last open.', BRIEFLY);
+    if (data.refused) tell('The world that was kept is damaged or from another version, so this is a new one.');
+    return;
+  }
+  if (data.type === 'keeping') {
+    keepingText.textContent = data.why === undefined ? '' : 'Not being kept in the browser';
+    keepingText.title = data.why ?? '';
+    return;
+  }
   if (data.type === 'kept') {
     download(data.tick, data.hash);
     return;
@@ -101,17 +117,19 @@ function hear (data: Reply): void {
   if (data.tick !== news?.tick) heard = performance.now();
   news = data;
   crowd = readCrowd(data.crowd);
-  orders.push(...data.orders);
+  for (const order of data.orders) orders.push(order); // which can be too many to spread
   hash = data.hash ?? hash;
   for (const piece of data.pieces) {
     if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
   }
 }
 
-/** Over the world, until it's closed */
-function tell (text: string): void {
+/** Over the world, until it's closed, or for so many ms */
+function tell (text: string, lasts?: number): void {
+  clearTimeout(telling);
   runText.textContent = text;
   notice.hidden = text === '';
+  if (lasts !== undefined) telling = setTimeout(() => { tell(''); }, lasts);
 }
 
 /** What to say at the end of a scenario */
@@ -400,7 +418,6 @@ async function loadFile (file: File): Promise<void> {
   scenario = read;
   seed = BigInt(read.seed);
   miners = read.miners;
-  history.replaceState(null, '', `?${new URLSearchParams({ seed: read.seed, miners: String(miners) })}`);
   begin();
   tell(`Playing ${file.name}, to tick ${read.ticks}. Max gets there soonest.`);
 }
@@ -410,6 +427,14 @@ saveButton.addEventListener('click', () => {
   ask({ type: 'keep' });
 });
 document.querySelector('#dismiss')!.addEventListener('click', () => { tell(''); });
+startForm.addEventListener('submit', event => {
+  event.preventDefault(); // it would load the page again, which carries on with the same world
+  seed = BigInt(seedInput.value);
+  miners = minersInput.valueAsNumber;
+  scenario = undefined;
+  runMenu.hidePopover();
+  begin();
+});
 document.querySelector('#load')!.addEventListener('click', () => { fileInput.click(); });
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
@@ -453,8 +478,14 @@ document.addEventListener('click', ({ target, detail }) => {
 
 document.addEventListener('visibilitychange', play);
 
-/** Starts a run in a worker of its own: the scenario, if there is one, or a new one */
-function begin (): void {
+function showAbout (): void {
+  seedInput.value = String(seed);
+  minersInput.value = String(miners);
+}
+
+/** Starts a run in a worker of its own: the scenario, if there is one, or a new one. When opening the page, it's the
+ * one that was kept, if that's what the address asks for. */
+function begin (opening = false): void {
   worker?.terminate();
   const mine = worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
   worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
@@ -472,13 +503,17 @@ function begin (): void {
   crowd = readCrowd(new Int32Array(2));
   orders = [];
   drawing = false;
-  seedInput.value = String(seed);
-  minersInput.value = String(miners);
+  keepingText.textContent = '';
+  tell('');
+  showAbout();
+  if (!opening) history.replaceState(null, '', `?${new URLSearchParams({ seed: String(seed), miners: String(miners) })}`);
   const address = new URL(wasm, location.href).href;
-  ask(scenario ? { type: 'replay', wasm: address, scenario } : { type: 'start', wasm: address, seed, miners });
+  if (scenario) ask({ type: 'replay', wasm: address, scenario });
+  else if (opening) ask({ type: 'open', wasm: address, ...asked.has('seed') || asked.has('miners') ? { seed, miners } : {} });
+  else ask({ type: 'start', wasm: address, seed, miners });
   choose(1);
   chosenInput.value = '1';
   setSpeed(speed);
   pause(false);
 }
-begin();
+begin(true);

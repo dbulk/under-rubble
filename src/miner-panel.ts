@@ -34,10 +34,10 @@ export class MinerPanel {
     const facts = document.createElement('dl');
     for (const [name, value] of about.facts) facts.append(element('dt', '', name), element('dd', '', value));
     const jobs = document.createElement('ol');
-    for (const [i, { kind, x, y, material }] of about.jobs.entries()) {
+    for (const [i, { kind, x, y, material, size }] of about.jobs.entries()) {
       const item = document.createElement('li');
       item.style.setProperty('--job', JOB_COLORS[kind]);
-      item.append(element('span', 'number', String(i + 1)), element('span', '', material === undefined ? kind : `${kind} ${material}`), element('span', 'place', `${x}, ${y}`));
+      item.append(element('span', 'number', String(i + 1)), element('span', '', `${kind}${material === undefined ? '' : ` ${material}`}${size === undefined ? '' : ` ${size.wide} by ${size.tall}`}`), element('span', 'place', `${x}, ${y}`));
       jobs.append(item);
     }
     const more = about.count - about.jobs.length;

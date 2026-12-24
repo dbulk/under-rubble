@@ -1,7 +1,8 @@
 // What a save is made of, all in one place. Raise saveVersion whenever any of it changes.
 //
 // It starts with a mark, the two versions, the seed and the tick, then has the people, what's in the
-// chest, the orders waiting and the chunks that changed, and ends with a checksum of everything before it.
+// chest, the orders waiting, how many chunks changed and each of those, and ends with a checksum of
+// everything before it. One in parts is the same, cut before each chunk, without the checksum.
 #include "bytes.hpp"
 #include "generate.hpp"
 #include "hash.hpp"
@@ -34,6 +35,17 @@ Point takePoint(Reader& reader) {
   const auto x = reader.take<std::int32_t>();
   const auto y = reader.take<std::int32_t>();
   return {x, y};
+}
+
+void add(Writer& writer, Size size) {
+  writer.add(size.wide);
+  writer.add(size.tall);
+}
+
+Size takeSize(Reader& reader) {
+  const auto wide = reader.take<std::int32_t>();
+  const auto tall = reader.take<std::int32_t>();
+  return {wide, tall};
 }
 
 /** As runs of the same value: how many, and what */
@@ -95,6 +107,10 @@ void add(Writer& writer, const Person& person) {
     add(writer, job.at);
     writer.add(job.material);
     writer.add(static_cast<std::uint8_t>(job.trip));
+    if (job.kind != Job::Kind::clear) continue;
+    add(writer, job.corner);
+    add(writer, job.size);
+    writer.add(static_cast<std::uint8_t>(job.fromRight));
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
@@ -122,13 +138,24 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   }
   const auto jobs = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < jobs && reader.good(); ++i) {
-    const auto kind = reader.take(Job::Kind::place);
+    const auto kind = reader.take(Job::Kind::clear);
     const auto at = takePoint(reader);
     const auto material = reader.take(static_cast<Tile>(kinds.size() - 1));
     const bool trip = reader.take(std::uint8_t{1}) != 0;
     if ((kind == Job::Kind::place) != (material != Tile::air)) reader.refuse();
     if (trip && kind != Job::Kind::unload && kind != Job::Kind::walk) reader.refuse();
-    person.jobs.push_back({kind, at, material, trip});
+    Job job{.kind = kind, .at = at, .material = material, .trip = trip};
+    if (kind == Job::Kind::clear) {
+      job.corner = takePoint(reader);
+      job.size = takeSize(reader);
+      job.fromRight = reader.take(std::uint8_t{1}) != 0;
+      // The order of these matters, as sums with a corner out of reach could overflow
+      const auto [wide, tall] = job.size;
+      if (!World::holds(World::placeOf(job.corner.x, job.corner.y)) || wide < 1 || wide > longestSide ||
+          tall < 1 || tall > longestSide || !job.clears(at))
+        reader.refuse();
+    }
+    person.jobs.push_back(job);
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
@@ -151,18 +178,18 @@ Person takePerson(Reader& reader, std::uint64_t now) {
 }
 
 void World::save(Writer& writer) const {
-  const auto places = changed();
-  writer.add(static_cast<std::uint32_t>(places.size()));
-  for (const auto place : places) {
-    const auto& chunk = chunks.at(place);
-    writer.add(place.x);
-    writer.add(place.y);
-    writer.add(chunk.changes);
-    add(writer, chunk.front);
-    add(writer, chunk.back);
-    add(writer, chunk.water);
-    add(writer, chunk.changedBy);
-  }
+  for (const auto place : changed()) saveChunk(writer, place);
+}
+
+void World::saveChunk(Writer& writer, Place place) const {
+  const auto& chunk = chunks.at(place);
+  writer.add(place.x);
+  writer.add(place.y);
+  writer.add(chunk.changes);
+  add(writer, chunk.front);
+  add(writer, chunk.back);
+  add(writer, chunk.water);
+  add(writer, chunk.changedBy);
 }
 
 void World::load(Reader& reader) {
@@ -189,7 +216,7 @@ void World::load(Reader& reader) {
   }
 }
 
-std::vector<std::uint8_t> Sim::save() const {
+std::vector<std::uint8_t> Sim::saveStart() const {
   Writer writer;
   writer.add(mark);
   writer.add(saveVersion);
@@ -206,7 +233,21 @@ std::vector<std::uint8_t> Sim::save() const {
     writer.add(order.kind);
     add(writer, order.at);
     writer.add(order.material);
+    add(writer, order.size);
   }
+  writer.add(static_cast<std::uint32_t>(world.changed().size()));
+  return std::move(writer.bytes);
+}
+
+std::vector<std::uint8_t> Sim::saveChunk(Place place) const {
+  Writer writer;
+  world.saveChunk(writer, place);
+  return std::move(writer.bytes);
+}
+
+std::vector<std::uint8_t> Sim::save() const {
+  Writer writer;
+  writer.bytes = saveStart();
   world.save(writer);
   writer.add(checksum(writer.bytes));
   return std::move(writer.bytes);
@@ -217,8 +258,11 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
   if (bytes.size() < ending) return std::nullopt;
   const auto body = bytes.first(bytes.size() - ending);
   if (Reader(bytes.last(ending)).take<std::uint64_t>() != checksum(body)) return std::nullopt;
+  return loadParts(body);
+}
 
-  Reader reader(body);
+std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
+  Reader reader(bytes);
   if (reader.take<std::uint32_t>() != mark || reader.take<std::uint32_t>() != saveVersion ||
       reader.take<std::uint32_t>() != generatorVersion)
     return std::nullopt;
@@ -242,6 +286,7 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
     order.kind = reader.take(orderKinds.back().kind);
     order.at = takePoint(reader);
     order.material = reader.take(static_cast<Tile>(kinds.size() - 1));
+    order.size = takeSize(reader);
     if (!sim.order(order)) reader.refuse(); // its tick has been
   }
   sim.world.load(reader);

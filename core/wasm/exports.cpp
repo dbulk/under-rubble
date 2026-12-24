@@ -14,8 +14,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  std::vector<std::int32_t> crowd{};                   // and sim_person, sim_plan, sim_carried or sim_crowd
-  std::vector<std::uint8_t> saved{};                   // and sim_save
+  std::vector<std::int32_t> crowd{}; // and sim_person, sim_plan, sim_carried, sim_crowd or sim_changed
+  std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
 
 std::vector<std::uint8_t> incoming; // a save on its way in
@@ -49,7 +49,27 @@ EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save(Handle* handle) {
   return static_cast<std::uint32_t>(handle->saved.size());
 }
 EMSCRIPTEN_KEEPALIVE const std::uint8_t* sim_saved(const Handle* handle) { return handle->saved.data(); }
-/** Makes room for a save to be copied into, for sim_load to use */
+/** The same for the start of a save in parts, and then for each chunk that sim_changed lists */
+EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save_start(Handle* handle) {
+  handle->saved = handle->sim.saveStart();
+  return static_cast<std::uint32_t>(handle->saved.size());
+}
+EMSCRIPTEN_KEEPALIVE std::uint32_t sim_save_chunk(Handle* handle, std::int32_t x, std::int32_t y) {
+  handle->saved = handle->sim.saveChunk({x, y});
+  return static_cast<std::uint32_t>(handle->saved.size());
+}
+/** How many chunks have been changed, then where each is and how many times, in the order they're saved */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_changed(Handle* handle) {
+  const auto& land = std::as_const(handle->sim).land();
+  const auto places = land.changed();
+  auto& changed = handle->crowd;
+  changed = {static_cast<std::int32_t>(places.size())};
+  for (const auto place : places) {
+    changed.insert(changed.end(), {place.x, place.y, static_cast<std::int32_t>(land.changes(place))});
+  }
+  return changed.data();
+}
+/** Makes room for a save to be copied into, for sim_load or sim_load_parts to use */
 EMSCRIPTEN_KEEPALIVE std::uint8_t* sim_room(std::uint32_t size) {
   incoming.resize(size);
   return incoming.data();
@@ -60,14 +80,20 @@ EMSCRIPTEN_KEEPALIVE Handle* sim_load() {
   auto sim = core::Sim::load(bytes);
   return sim ? new Handle{std::move(*sim), {}} : nullptr;
 }
+/** The same for one in parts, joined together */
+EMSCRIPTEN_KEEPALIVE Handle* sim_load_parts() {
+  const auto bytes = std::exchange(incoming, {});
+  auto sim = core::Sim::loadParts(bytes);
+  return sim ? new Handle{std::move(*sim), {}} : nullptr;
+}
 EMSCRIPTEN_KEEPALIVE void sim_tick(Handle* handle, std::uint32_t times) {
   for (std::uint32_t i = 0; i < times; ++i) handle->sim.tick();
 }
 EMSCRIPTEN_KEEPALIVE std::uint64_t sim_now(const Handle* handle) { return handle->sim.now(); }
 EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uint32_t person,
                                     core::Order::Kind kind, std::int32_t x, std::int32_t y,
-                                    core::Tile material) {
-  return handle->sim.order({tick, person, kind, {x, y}, material});
+                                    core::Tile material, std::int32_t wide, std::int32_t tall) {
+  return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
 }
 /** The kinds of order and what each takes, one to a line, then the names of the tiles, for a test that
  * src/core.ts has the same */
@@ -79,6 +105,7 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
       if (kind.person) lines += " person";
       if (kind.tile) lines += " tile";
       if (kind.material) lines += " material";
+      if (kind.size) lines += " size";
       lines += '\n';
     }
     lines += "tiles";
@@ -111,8 +138,8 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
 }
 /** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
  * the fewest steps there have been left to what they're digging towards, or -1, their tries, and how far they
- * see. Then where each step is, the next one first, and for each job its kind, where it is, and its material.
- */
+ * see. Then where each step is, the next one first, and for each job its kind, where it is, its
+ * material, and its size, or 0 and 0. One with a size is where its top left is. */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
@@ -124,8 +151,9 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
     plan.insert(plan.end(), {step->x, step->y});
   }
   for (const auto& job : person->jobs) {
-    plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), job.at.x, job.at.y,
-                             static_cast<std::int32_t>(job.material)});
+    const auto at = job.kind == core::Job::Kind::clear ? job.corner : job.at;
+    plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), at.x, at.y,
+                             static_cast<std::int32_t>(job.material), job.size.wide, job.size.tall});
   }
   return plan.data();
 }

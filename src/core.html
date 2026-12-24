@@ -37,12 +37,13 @@
 <footer>
   <output id="pointer"></output>
   <output id="near"></output>
+  <output id="keeping"></output>
   <span class="space"></span>
   <output id="hash" title="The hash of everything, to compare runs by. It's worked out once a second."></output>
 </footer>
 <div id="run-menu" popover>
   <h2>New run</h2>
-  <form>
+  <form id="start">
     <label>Seed<input name="seed" required pattern="[0-9]+" title="A whole number, from 0"></label>
     <label>Busy miners<input name="miners" type="number" required min="0" step="1"></label>
     <button class="main">Start again</button>
@@ -60,7 +61,7 @@
   <h2>In the world</h2>
   <p>Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. With an order held, a click gives that instead, and the tile under the mouse is outlined in yellow.</p>
   <p>An order given while paused starts with the next tick.</p>
-  <p>The chosen miner's way is a line, and their jobs are numbered boxes. The dashed square is how far they see when they dig. They know nothing of what's outside it.</p>
+  <p>The chosen miner's way is a line, and their jobs are numbered boxes, with yellow around all that's to be cleared. The dashed square is how far they see when they dig. They know nothing of what's outside it.</p>
   <p>Miners take what they carry to the chest by themselves when they're full.</p>
   <h2>Keys</h2>
   <dl>

@@ -15,6 +15,7 @@ header, footer { display: flex; align-items: center; gap: 0.75rem; padding: 0 0.
 header { grid-area: bar; border-bottom: 1px solid var(--line) }
 footer { grid-area: status; gap: 1.25rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: 0.75rem }
 .space { flex: 1 }
+#keeping { color: var(--accent) }
 main { grid-area: world; position: relative; overflow: hidden }
 aside { grid-area: miner; overflow-y: auto; padding: 0.75rem; background: var(--panel); border-left: 1px solid var(--line) }
 canvas { position: absolute; width: 100%; height: 100%; touch-action: none }
@@ -48,7 +49,8 @@ p { margin: 0 0 0.5rem }
 #orders .tools button { flex-direction: column; gap: 0.1rem; width: 3.6rem; height: 2.9rem; padding: 0; font-size: 0.7rem }
 #orders .tools button:not([aria-pressed=true], :hover) { background: none }
 #orders hr { margin: 0.3rem 0.2rem; border: 0; border-left: 1px solid var(--line) }
-#orders form { width: 32rem; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem }
+#orders form { width: 36rem; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem }
+#orders form input { width: 5rem }
 #orders form p { width: 100%; margin: 0; color: var(--quiet) }
 #orders .row { display: flex; gap: 0.6rem }
 

@@ -1,6 +1,6 @@
 /** A run of the simulation, kept as a file: everything it takes to play it again, and what it should come to */
 import { Ajv } from 'ajv';
-import { ORDERS, TILES, type Order, type OrderKind } from './core.ts';
+import { LONGEST_SIDE, ORDERS, TILES, type Order, type OrderKind } from './core.ts';
 
 export interface Scenario {
   /** Any 64 bits, which are too many for a number in JSON, so in digits */
@@ -18,6 +18,7 @@ export interface Scenario {
 
 const integer = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
 const tile = integer(-(2 ** 31), 2 ** 31 - 1);
+const side = integer(1, LONGEST_SIDE);
 const kinds = Object.keys(ORDERS) as OrderKind[];
 
 /** Made from ORDERS, so that a new kind is in it by itself */
@@ -42,7 +43,8 @@ export const SCHEMA = {
           kind: { enum: kinds },
           x: { ...tile, default: 0 },
           y: { ...tile, default: 0 },
-          material: { enum: TILES.filter(name => name !== 'air') }
+          material: { enum: TILES.filter(name => name !== 'air') },
+          size: { type: 'object', required: ['wide', 'tall'], additionalProperties: false, properties: { wide: side, tall: side } }
         },
         // The parts a kind doesn't use can be left out
         allOf: kinds.map(kind => ({

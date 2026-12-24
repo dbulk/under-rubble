@@ -21,8 +21,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
-      - run: npm run build
 
+  # Everything that needs the C++ tools.
   # Runs on x86, so it also checks that replays come out the same as on arm64
   core:
     runs-on: ubuntu-latest
@@ -36,30 +36,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+          cache: npm
 
-      # Built once for each version of the Dockerfile, then kept in the repo's packages.
-      # The name has to be the one core/run looks for, or it builds its own.
-      - name: C++ tools image
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(sha256sum core/Dockerfile | cut -c1-12)
-          name="under-rubble-core:$version"
-          kept="ghcr.io/${GITHUB_REPOSITORY,,}/core-tools:$version"
-          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN" || true
-          if docker pull --quiet "$kept"; then
-            docker tag "$kept" "$name"
-          else
-            core/run image
-            docker tag "$name" "$kept"
-            # The first push of a new package can be denied, and then work. A PR from a fork may not push, and goes on without.
-            for try in 1 2 3; do
-              if docker push --quiet "$kept"; then pushed=1; break; fi
-              sleep 5
-            done
-            if [ -z "${pushed:-}" ]; then echo "::warning::The C++ tools image wasn't kept, so the next run builds it again"; fi
-          fi
-          docker logout ghcr.io
-
+      - run: npm ci
+      - uses: ./.github/actions/core-tools
       - run: npm run core:test
       - run: npm run core:tidy
+      - run: npm run build

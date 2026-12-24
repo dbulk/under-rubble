@@ -71,9 +71,25 @@ test('a kind that takes a material asks for one, with or without a tile', () => 
   assert.deepEqual(given, [{ kind: 'place', x: 1, y: 2, material: 'coal' }, { kind: 'want', x: 0, y: 0, material: 'coal' }]);
 });
 
+test('a kind that takes a size asks for one, and is only given with a good one', () => {
+  const { root, form, given, press } = open({ clear: ['person', 'tile', 'size'], dig: ['person', 'tile'] });
+  const [, , wide, tall] = root.querySelectorAll('input');
+  press('clear');
+  assert.equal(wide.closest('div')!.hidden, false);
+  wide.value = '12';
+  tall.value = '65';
+  assert.equal(form.click({ x: 1, y: 2 }), true);
+  assert.deepEqual(given, []);
+  tall.value = '3';
+  form.click({ x: 1, y: 2 });
+  assert.deepEqual(given, [{ kind: 'clear', x: 1, y: 2, size: { wide: 12, tall: 3 } }]);
+  press('dig');
+  assert.equal(wide.closest('div')!.hidden, true);
+});
+
 test('pointing at a tile aims whatever takes one', () => {
   const { root, form, given, press } = open({ dig: ['person', 'tile'], want: ['person', 'material'] });
-  const typed = () => [...root.querySelectorAll('input')].map(({ value }) => value);
+  const typed = () => [...root.querySelectorAll('input')].slice(0, 2).map(({ value }) => value);
   assert.equal(form.point({ x: 1, y: 2 }), false);
   press('dig'); // with the mouse there already
   assert.deepEqual(typed(), ['1', '2']);

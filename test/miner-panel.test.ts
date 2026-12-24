@@ -10,8 +10,8 @@ const about = (jobs: Job[]) => ({ number: 1, person, plan: { path: [], jobs, clo
 test('jobs are listed in order, and a long list is cut short', () => {
   const root = document.createElement('div');
   const panel = new MinerPanel(root);
-  panel.show(about([{ kind: 'dig', x: 9, y: 20 }, { kind: 'place', x: 1, y: 2, material: 'coal' }]));
-  assert.deepEqual([...root.querySelectorAll('ol li')].map(({ textContent }) => textContent), ['1dig9, 20', '2place coal1, 2']);
+  panel.show(about([{ kind: 'dig', x: 9, y: 20 }, { kind: 'place', x: 1, y: 2, material: 'coal' }, { kind: 'clear', x: 3, y: 4, size: { wide: 12, tall: 5 } }]));
+  assert.deepEqual([...root.querySelectorAll('ol li')].map(({ textContent }) => textContent), ['1dig9, 20', '2place coal1, 2', '3clear 12 by 53, 4']);
   panel.show(about(Array.from({ length: 50 }, (_, x) => ({ kind: 'dig', x, y: 1 }))));
   assert.equal(root.querySelectorAll('ol li').length, 12);
   assert.match(root.textContent!, /and 38 more$/);

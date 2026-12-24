@@ -8,9 +8,13 @@ interface Exports {
   sim_saved (sim: number): number
   sim_room (size: number): number
   sim_load (): number
+  sim_save_start (sim: number): number
+  sim_save_chunk (sim: number, x: number, y: number): number
+  sim_changed (sim: number): number
+  sim_load_parts (): number
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
-  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number): number
+  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number): number
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
@@ -33,8 +37,9 @@ export const ORDERS = {
   stop: ['person'],
   join: ['tile'],
   unload: ['person'],
-  place: ['person', 'tile', 'material']
-} as const satisfies Record<string, readonly ('person' | 'tile' | 'material')[]>;
+  place: ['person', 'tile', 'material'],
+  clear: ['person', 'tile', 'size']
+} as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
@@ -44,11 +49,20 @@ export type Material = Exclude<typeof TILES[number], 'air'>;
 
 // In the order of their numbers in core/src/sim.hpp
 const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
-const JOBS = ['walk', 'dig', 'unload', 'place'] as const;
+const JOBS = ['walk', 'dig', 'unload', 'place', 'clear'] as const;
 
 export interface Point {
   readonly x: number
   readonly y: number
+}
+
+/** Tiles along each side of a size, at most, as in core/src/orders.hpp */
+export const LONGEST_SIDE = 64;
+
+/** In tiles, each from 1 to LONGEST_SIDE */
+export interface Size {
+  readonly wide: number
+  readonly tall: number
 }
 
 export interface Order extends Point {
@@ -59,6 +73,8 @@ export interface Order extends Point {
   readonly kind: OrderKind
   /** Only for a kind that takes one */
   readonly material?: Material
+  /** Only for a kind that takes one, which has x and y at its top left */
+  readonly size?: Size
 }
 
 export interface Person {
@@ -83,6 +99,8 @@ export interface Job extends Point {
   readonly kind: typeof JOBS[number]
   /** What to place */
   readonly material?: Material
+  /** How much to clear, with x and y at its top left */
+  readonly size?: Size
 }
 
 /** What someone means to do */
@@ -122,6 +140,12 @@ export interface Crowd {
   readonly chest: Chest | undefined
 }
 
+/** A chunk that isn't as it was made */
+export interface Changed extends Point {
+  /** How many times it has been changed */
+  readonly changes: number
+}
+
 export interface Sim {
   tick (times?: number): void
   /** How many ticks there have been */
@@ -143,6 +167,12 @@ export interface Sim {
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
   save (): Uint8Array<ArrayBuffer>
+  /** The same in parts, so that only the chunks that changed since the last one need keeping again: the start, and
+   * then each chunk in changed(). Nothing in them shows whether they've been damaged. */
+  saveStart (): Uint8Array<ArrayBuffer>
+  saveChunk (x: number, y: number): Uint8Array<ArrayBuffer>
+  /** Where the chunks are that have been changed, in the order loadParts needs them */
+  changed (): Changed[]
   free (): void
 }
 
@@ -150,13 +180,15 @@ export interface Core {
   start (seed: bigint): Sim
   /** Carries on from a save. Undefined if it's damaged, or from another version. */
   load (save: Uint8Array): Sim | undefined
+  /** The same for one in parts: the start, then every chunk in order */
+  loadParts (parts: readonly Uint8Array[]): Sim | undefined
 }
 
 const LONGEST = 4000; // characters that are still easy to paste as one line
 
 /** As the lab reads one */
-export const labOrder = ({ tick, person, kind, x, y, material }: Order): string =>
-  [tick, person, kind, x, y, ...material === undefined ? [] : [material]].join(':');
+export const labOrder = ({ tick, person, kind, x, y, material, size }: Order): string =>
+  [tick, person, kind, x, y, ...size === undefined ? [] : [size.wide, size.tall], ...material === undefined ? [] : [material]].join(':');
 
 /** What to type to have the lab run the same again. A long run is given as a file, as a shell can't take it all in
  * one line. */
@@ -171,6 +203,7 @@ const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padS
 
 const EACH_PERSON = 10; // numbers
 const THE_CHEST = 3;
+const EACH_CHANGED = 3;
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
@@ -181,7 +214,7 @@ function readPerson (numbers: Int32Array, start: number): Person {
 
 const PLAN_START = 5; // numbers, before the steps
 const EACH_STEP = 2;
-const EACH_JOB = 4;
+const EACH_JOB = 6;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
@@ -194,9 +227,9 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
       return { x, y };
     }),
     jobs: Array.from({ length: jobs }, (_, i) => {
-      const [kind, x, y, tile] = numbers.subarray(after + i * EACH_JOB);
+      const [kind, x, y, tile, wide, tall] = numbers.subarray(after + i * EACH_JOB);
       const material = TILES[tile];
-      return { kind: JOBS[kind], x, y, ...material === 'air' ? {} : { material } };
+      return { kind: JOBS[kind], x, y, ...material === 'air' ? {} : { material }, ...wide === 0 ? {} : { size: { wide, tall } } };
     }),
     closest: closest < 0 ? undefined : closest,
     tries,
@@ -238,11 +271,13 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
   const core = instance.exports as unknown as Exports;
   core._initialize?.();
   const wrap = (sim: number): Sim => {
+    // Where it is may move while it's written, so it's looked up after
+    const saved = (size: number) => new Uint8Array(core.memory.buffer, core.sim_saved(sim), size).slice();
     return {
       tick: (times = 1) => core.sim_tick(sim, times),
       now: () => Number(core.sim_now(sim)),
-      order: ({ tick, person, kind, x, y, material }) =>
-        core.sim_order(sim, BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air')) !== 0,
+      order: ({ tick, person, kind, x, y, material, size }) =>
+        core.sim_order(sim, BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0) !== 0,
       hash: () => hex(core.sim_hash(sim)),
       landHash: (x, y, wide, tall) => hex(core.sim_land_hash(sim, x, y, wide, tall)),
       look: (x, y) => {
@@ -268,20 +303,41 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
         const [people, chest] = new Int32Array(core.memory.buffer, start, 2);
         return new Int32Array(core.memory.buffer, start, 2 + people * EACH_PERSON + chest * THE_CHEST).slice();
       },
-      save: () => {
-        const size = core.sim_save(sim);
-        return new Uint8Array(core.memory.buffer, core.sim_saved(sim), size).slice();
+      save: () => saved(core.sim_save(sim)),
+      saveStart: () => saved(core.sim_save_start(sim)),
+      saveChunk: (x, y) => saved(core.sim_save_chunk(sim, x, y)),
+      changed: () => {
+        const start = core.sim_changed(sim);
+        const [count] = new Int32Array(core.memory.buffer, start, 1);
+        const numbers = new Int32Array(core.memory.buffer, start, 1 + count * EACH_CHANGED);
+        return Array.from({ length: count }, (_, i) => {
+          const [x, y, changes] = numbers.subarray(1 + i * EACH_CHANGED);
+          return { x, y, changes: changes >>> 0 };
+        });
       },
       free: () => core.sim_free(sim)
     };
   };
+  const put = (parts: readonly Uint8Array[]): void => {
+    const size = parts.reduce((sum, { length }) => sum + length, 0);
+    const room = core.sim_room(size); // which can move the memory, so it's looked up after
+    const incoming = new Uint8Array(core.memory.buffer, room, size);
+    let at = 0;
+    for (const part of parts) {
+      incoming.set(part, at);
+      at += part.length;
+    }
+  };
+  const loaded = (sim: number) => sim === 0 ? undefined : wrap(sim);
   return {
     start: seed => wrap(core.sim_new(seed)),
     load: save => {
-      const room = core.sim_room(save.length); // which can move the memory, so it's looked up after
-      new Uint8Array(core.memory.buffer, room, save.length).set(save);
-      const sim = core.sim_load();
-      return sim === 0 ? undefined : wrap(sim);
+      put([save]);
+      return loaded(core.sim_load());
+    },
+    loadParts: parts => {
+      put(parts);
+      return loaded(core.sim_load_parts());
     }
   };
 }

@@ -23,10 +23,12 @@ constexpr std::size_t ending = 8; // the checksum
 Sim busy() {
   Sim sim(1);
   for (std::int32_t x = 1; x < 6; ++x) sim.order({1, 1, Kind::dig, {x, core::surface(1, x)}});
+  sim.order({1, 1, Kind::clear, {7, core::surface(1, 7) + 1}, core::Tile::air, {4, 2}});
   sim.order({1, 1, Kind::walk, {40, core::surface(1, 40) - 1}});
   sim.order({2, 1, Kind::unload, {}});
   sim.order({400, 1, Kind::dig, {30, core::surface(1, 30)}});
   sim.order({400, 1, Kind::stop, {}});
+  sim.order({400, 1, Kind::clear, {9, 30}, core::Tile::air, {3, 5}});
   while (sim.land().changedBy(3, core::surface(1, 3)) == 0) sim.tick();
   while (sim.person(1)->doing != core::Person::Doing::digging) sim.tick();
   return sim;
@@ -130,6 +132,25 @@ TEST_CASE("saving changes nothing, and land that has only been seen isn't saved"
   for (std::int32_t x = -20; x < 20; ++x) sim.land().chunk({x, 3});
   CHECK(sim.save() == save);
   CHECK(load(save).land().held() < 5);
+}
+
+TEST_CASE("a save in parts is the whole one, cut up, and loads the same") {
+  const auto sim = busy();
+  auto parts = sim.saveStart();
+  const auto places = sim.land().changed();
+  REQUIRE(!places.empty());
+  auto oneShort = parts;
+  for (const auto place : places) {
+    oneShort = parts;
+    const auto chunk = sim.saveChunk(place);
+    parts.insert(parts.end(), chunk.begin(), chunk.end());
+  }
+  const auto save = sim.save();
+  CHECK(std::ranges::equal(parts, std::span(save).first(save.size() - ending)));
+  const auto loaded = Sim::loadParts(parts);
+  REQUIRE(loaded.has_value());
+  if (loaded) CHECK(loaded->hash() == sim.hash());
+  CHECK_FALSE(Sim::loadParts(oneShort).has_value());
 }
 
 TEST_CASE("a save from another version is refused") {
