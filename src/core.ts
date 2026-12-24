@@ -31,7 +31,8 @@ export const ORDERS = {
   stop: ['person'],
   join: ['tile'],
   chest: ['tile'],
-  unload: ['person', 'tile']
+  unload: ['person', 'tile'],
+  place: ['person', 'tile', 'material']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
@@ -41,7 +42,7 @@ export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granit
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 // In the order of their numbers in core/src/sim.hpp
-const DOING = ['nothing', 'moving', 'digging'] as const;
+const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
 
 export interface Point {
   readonly x: number
@@ -64,7 +65,7 @@ export interface Person {
   readonly doing: typeof DOING[number]
   /** The tile they're in, or are moving out of */
   readonly at: Point
-  /** The tile being moved into or dug */
+  /** The tile being moved into, dug or placed */
   readonly to: Point
   /** How far through that they are, from 0 to 1 */
   readonly part: number

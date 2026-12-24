@@ -40,6 +40,8 @@ void run(Sim& sim, int ticks) {
   for (int i = 0; i < ticks; ++i) sim.tick();
 }
 
+std::uint32_t carries(const Sim& sim) { return miner(sim).carried.total(); }
+
 Point ground(std::uint64_t seed, std::int32_t x) { return {x, core::surface(seed, x)}; }
 Point above(Point at) { return {at.x, at.y - 1}; }
 
@@ -441,4 +443,128 @@ TEST_CASE("what's shut in by bedrock is given up on") {
   sim.order({1, 1, Kind::dig, target});
   settle(sim);
   CHECK(sim.land().front(target.x, target.y) == Tile::coal);
+}
+
+namespace {
+
+/** Digs enough earth from the ground nearby to build with, and comes back */
+void gather(Sim& sim, int count) {
+  const auto start = miner(sim).at;
+  for (std::int32_t x = -20; x > -20 - count; --x) sim.order({sim.now() + 1, 1, Kind::dig, ground(1, x)});
+  sim.order({sim.now() + 1, 1, Kind::walk, start});
+  settle(sim);
+  REQUIRE(miner(sim).at == start);
+  REQUIRE(carries(sim) >= static_cast<std::uint32_t>(count));
+}
+
+/** Open from the ground down, with solid sides and floor, whatever caves there are */
+void pit(Sim& sim, std::int32_t left, std::int32_t wide, std::int32_t top, std::int32_t deep) {
+  for (auto y = top; y <= top + deep; ++y) {
+    for (auto x = left - 1; x <= left + wide; ++x) {
+      const bool open = x >= left && x < left + wide && y < top + deep;
+      sim.land().set(x, y, open ? Tile::air : Tile::stone, 2);
+    }
+  }
+}
+
+}
+
+TEST_CASE("they walk to a hole and fill it, with one of what they carry") {
+  Sim sim(1);
+  gather(sim, 3);
+  const auto had = carries(sim);
+  const auto hole = ground(1, 20);
+  sim.land().set(hole.x, hole.y, Tile::air, 2);
+  sim.order({sim.now() + 1, 1, Kind::place, hole, Tile::earth});
+  settle(sim);
+  CHECK(sim.land().front(hole.x, hole.y) == Tile::earth);
+  CHECK(sim.land().changedBy(hole.x, hole.y) == 1);
+  CHECK(carries(sim) == had - 1);
+  CHECK(miner(sim).at.x == 19); // as soon as it's in reach
+}
+
+TEST_CASE("a hole deeper than they are is filled from inside, and they come up with it") {
+  Sim sim(1);
+  gather(sim, 4);
+  const auto start = miner(sim).at;
+  const auto top = start.y + 1;
+  pit(sim, start.x, 1, top, 4);
+  for (auto y = top + 3; y >= top; --y) sim.order({sim.now() + 1, 1, Kind::place, {start.x, y}, Tile::earth});
+  settle(sim);
+  for (auto y = top; y < top + 4; ++y) CHECK(sim.land().front(start.x, y) == Tile::earth);
+  CHECK(miner(sim).at == start);
+  CHECK(std::ranges::contains(sim.in(core::World::placeOf(start.x, start.y)).people, 1U));
+}
+
+TEST_CASE("they build a step to climb out of a pit") {
+  Sim sim(1);
+  gather(sim, 3);
+  constexpr std::int32_t left = 3; // where the ground is level
+  const auto top = ground(1, left).y;
+  for (std::int32_t x = left - 1; x <= left + 3; ++x) REQUIRE(ground(1, x).y == top);
+  pit(sim, left, 3, top, 2);
+  const Point out{left - 1, top - 1}, middle{left + 1, top + 1};
+  sim.order({sim.now() + 1, 1, Kind::walk, middle});
+  sim.order({sim.now() + 1, 1, Kind::walk, out});
+  settle(sim);
+  REQUIRE(miner(sim).at == middle); // stuck at the bottom
+  sim.order({sim.now() + 1, 1, Kind::place, {left, top + 1}, Tile::earth});
+  sim.order({sim.now() + 1, 1, Kind::walk, out});
+  settle(sim);
+  CHECK(miner(sim).at == out);
+}
+
+TEST_CASE("what can't be placed is given up on, and costs nothing") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  const Point beside{start.x + 1, start.y};
+  CHECK_FALSE(sim.order({1, 1, Kind::place, beside}));
+  CHECK_FALSE(sim.order({1, 1, Kind::place, beside, static_cast<Tile>(core::kinds.size())}));
+  gather(sim, 2);
+  const auto had = carries(sim);
+  const auto chest = above(ground(1, 5));
+  const auto next = sim.now() + 1;
+  sim.order({next, 0, Kind::chest, chest});
+  sim.order({next, 1, Kind::place, chest, Tile::earth});
+  sim.order({next, 1, Kind::place, ground(1, 3), Tile::earth});             // solid already
+  sim.order({next, 1, Kind::place, {start.x, start.y - 1}, Tile::earth});   // nothing to hold on to
+  sim.order({next, 1, Kind::place, {start.x, start.y + 200}, Tile::earth}); // no way there, or solid
+  sim.order({next, 1, Kind::place, {std::numeric_limits<std::int32_t>::max(), 0}, Tile::earth});
+  sim.order({next, 1, Kind::place, beside, Tile::granite}); // which they don't have
+  settle(sim);
+  CHECK(carries(sim) == had);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::air);
+  CHECK(sim.land().front(chest.x, chest.y) == Tile::air);
+}
+
+TEST_CASE("nobody is built over: they wait a while for whoever is there to go") {
+  for (const bool goes : {true, false}) {
+    Sim sim(1);
+    gather(sim, 1);
+    const auto spot = above(ground(1, 1));
+    const auto now = sim.now();
+    sim.order({now + 1, 0, Kind::join, spot});
+    sim.order({now + 1, 1, Kind::place, spot, Tile::earth});
+    if (goes) sim.order({now + 20, 2, Kind::walk, above(ground(1, 8))});
+    run(sim, 19);
+    CHECK(sim.land().front(spot.x, spot.y) == Tile::air);
+    settle(sim);
+    CHECK(sim.land().front(spot.x, spot.y) == (goes ? Tile::earth : Tile::air));
+    CHECK(sim.now() < now + 100);
+  }
+}
+
+TEST_CASE("stopping partway through placing leaves it undone, and them with the tile") {
+  Sim sim(1);
+  gather(sim, 1);
+  const auto had = carries(sim);
+  const auto spot = above(ground(1, 1));
+  sim.order({sim.now() + 1, 1, Kind::place, spot, Tile::earth});
+  sim.order({sim.now() + 3, 1, Kind::stop, {}});
+  run(sim, 2);
+  CHECK(miner(sim).doing == core::Person::Doing::placing);
+  run(sim, 10);
+  CHECK(idle(sim));
+  CHECK(sim.land().front(spot.x, spot.y) == Tile::air);
+  CHECK(carries(sim) == had);
 }

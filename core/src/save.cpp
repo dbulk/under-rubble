@@ -93,6 +93,7 @@ void add(Writer& writer, const Person& person) {
   for (const auto& job : person.jobs) {
     writer.add(job.kind);
     add(writer, job.at);
+    writer.add(job.material);
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
@@ -108,7 +109,7 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   Person person;
   person.at = person.to = takePoint(reader);
   if (!World::holds(World::placeOf(person.at.x, person.at.y))) reader.refuse();
-  person.doing = reader.take(Doing::digging);
+  person.doing = reader.take(Doing::placing);
   if (person.doing != Doing::nothing) {
     person.to = takePoint(reader);
     person.start = reader.take<std::uint64_t>();
@@ -119,8 +120,11 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   }
   const auto jobs = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < jobs && reader.good(); ++i) {
-    const auto kind = reader.take(Job::Kind::unload);
-    person.jobs.push_back({kind, takePoint(reader)});
+    const auto kind = reader.take(Job::Kind::place);
+    const auto at = takePoint(reader);
+    const auto material = reader.take(static_cast<Tile>(kinds.size() - 1));
+    if ((kind == Job::Kind::place) != (material != Tile::air)) reader.refuse();
+    person.jobs.push_back({kind, at, material});
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
@@ -131,6 +135,10 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   person.carried = takeInventory(reader);
   // Digging is always for the first job, though it may be something in the way
   if (person.doing == Doing::digging && (person.jobs.empty() || person.jobs.front().kind != Job::Kind::dig))
+    reader.refuse();
+  if (person.doing == Doing::placing &&
+      (person.jobs.empty() || person.jobs.front().kind != Job::Kind::place ||
+       person.jobs.front().at != person.to))
     reader.refuse();
   return person;
 }

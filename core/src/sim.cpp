@@ -4,6 +4,7 @@
 #include "hash.hpp"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace core {
@@ -11,10 +12,20 @@ namespace core {
 namespace {
 
 constexpr std::uint32_t patience = 6; // looks without getting closer, before giving up on a dig
+constexpr std::uint32_t placing = 3;  // ticks
+constexpr std::uint32_t politeness = 2 * ticksPerSecond; // ticks to wait for someone in the way
 
 /** How long someone takes to dig a tile, or 0 if they can't or have no room for it */
 std::uint32_t takes(const Person& person, Tile what) {
   return person.carried.hasRoom(what) ? kind(what).digging : 0;
+}
+
+/** Whether someone here is in the right spot to place a tile. They can do it where they stand, and end up on
+ * top of it, which is the way to fill a deep hole, or to get out of one. */
+bool placesFrom(World& world, Point from, Point target, Tile what) {
+  if (!stands(world, from)) return false;
+  if (from != target) return reaches(world, from, target);
+  return !kind(what).solid || !kind(world.front(from.x, from.y - 1)).solid;
 }
 
 /** Done with their first job, or giving up on it */
@@ -49,7 +60,10 @@ Sim::Sim(std::uint64_t seed) : world(seed) {
 }
 
 bool Sim::order(const Order& order) {
-  if (order.tick <= ticks || static_cast<std::size_t>(order.kind) >= orderKinds.size()) return false;
+  const auto which = static_cast<std::size_t>(order.kind);
+  if (order.tick <= ticks || which >= orderKinds.size()) return false;
+  if (static_cast<std::size_t>(order.material) >= kinds.size()) return false;
+  if (orderKinds.at(which).material && order.material == Tile::air) return false;
   orders.emplace(order.tick, order);
   return true;
 }
@@ -71,7 +85,7 @@ void Sim::tick() {
       if (person.end > ticks) continue;
       finish(person, number);
     }
-    choose(person);
+    choose(person, number);
   }
 }
 
@@ -95,12 +109,13 @@ void Sim::obey(const Order& order) {
   case Order::Kind::walk: person.jobs.push_back({Job::Kind::walk, order.at}); break;
   case Order::Kind::dig: person.jobs.push_back({Job::Kind::dig, order.at}); break;
   case Order::Kind::unload: person.jobs.push_back({Job::Kind::unload, order.at}); break;
+  case Order::Kind::place: person.jobs.push_back({Job::Kind::place, order.at, order.material}); break;
   case Order::Kind::stop:
     person.jobs.clear();
     person.path.clear();
     person.closest = UINT32_MAX;
     person.tries = 0;
-    if (person.doing == Person::Doing::digging) person.doing = Person::Doing::nothing;
+    if (person.doing != Person::Doing::moving) person.doing = Person::Doing::nothing;
     break;
   case Order::Kind::join:
   case Order::Kind::chest: break; // seen to above
@@ -116,6 +131,20 @@ void Sim::finish(Person& person, std::uint32_t number) {
         person.jobs.front().at == person.at) {
       drop(person);
     }
+  } else if (person.doing == Person::Doing::placing) {
+    // If it can't be done any more, choose() sees to why
+    const auto job = person.jobs.front();
+    if (canPlace(person, job) && placesFrom(world, person.at, job.at, job.material) &&
+        !taken(job.at, number)) {
+      person.carried.remove(job.material);
+      world.set(job.at.x, job.at.y, job.material, number);
+      if (person.at == job.at && core::kind(job.material).solid) {
+        const Point top{job.at.x, job.at.y - 1};
+        presence.move(number, person.at, top);
+        person.at = top;
+      }
+      drop(person);
+    }
   } else {
     const auto dug = world.front(person.to.x, person.to.y);
     if (core::kind(dug).digging > 0) person.carried.add(dug, 1); // unless someone else got it first
@@ -127,10 +156,35 @@ void Sim::finish(Person& person, std::uint32_t number) {
   person.doing = Person::Doing::nothing;
 }
 
+bool Sim::canPlace(const Person& person, const Job& job) {
+  const auto [x, y] = job.at;
+  if (!person.carried.has(job.material) || world.front(x, y) != Tile::air || chests.contains(job.at))
+    return false;
+  return std::ranges::any_of(std::to_array<Point>({{x, y + 1}, {x - 1, y}, {x + 1, y}, {x, y - 1}}),
+                             [&](Point side) { return core::kind(world.front(side.x, side.y)).solid; });
+}
+
+bool Sim::taken(Point at, std::uint32_t besides) const {
+  // Someone on their way in is still listed where they came from, which may be the next chunk
+  const auto first = World::placeOf(at.x - 1, at.y - 1);
+  const auto last = World::placeOf(at.x + 1, at.y + 1);
+  for (auto y = first.y; y <= last.y; ++y) {
+    for (auto x = first.x; x <= last.x; ++x) {
+      for (const auto number : presence.in({x, y}).people) {
+        const auto& other = people[number - 1];
+        if (number == besides) continue;
+        if (other.at == at || (other.doing == Person::Doing::moving && other.to == at)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 std::optional<std::vector<Point>> Sim::look(Person& person) {
-  const auto [kind, target] = person.jobs.front();
+  const auto [kind, target, material] = person.jobs.front();
   if (kind != Job::Kind::dig) {
     return search.find(world, person.at, target, [&](Point at) {
+      if (kind == Job::Kind::place) return placesFrom(world, at, target, material);
       return kind == Job::Kind::walk ? at == target : stands(world, at) && reaches(world, at, target);
     });
   }
@@ -145,7 +199,7 @@ std::optional<std::vector<Point>> Sim::look(Person& person) {
 }
 
 /** Starts on whatever is next. It looks for a way at most once, so that a tick can't take long. */
-void Sim::choose(Person& person) {
+void Sim::choose(Person& person, std::uint32_t number) {
   using Doing = Person::Doing;
   if (!stands(world, person.at)) {
     const Point below{person.at.x, person.at.y + 1};
@@ -158,13 +212,14 @@ void Sim::choose(Person& person) {
     return;
   }
   while (!person.jobs.empty()) {
-    const auto [kind, target] = person.jobs.front();
+    const auto [kind, target, material] = person.jobs.front();
     const bool digs = kind == Job::Kind::dig;
     const auto tile = digs ? world.front(target.x, target.y) : Tile::air;
     const auto ticksToDig = core::kind(tile).digging;
     const auto chest = kind == Job::Kind::unload ? chests.find(target) : chests.end();
     bool pointless = person.at == target;
     if (digs) pointless = ticksToDig == 0 || !person.carried.hasRoom(tile);
+    if (kind == Job::Kind::place) pointless = !canPlace(person, person.jobs.front());
     if (kind == Job::Kind::unload) {
       pointless = chest == chests.end() || person.carried.stacks().empty();
       if (!pointless && reaches(world, person.at, target)) {
@@ -175,6 +230,15 @@ void Sim::choose(Person& person) {
     if (pointless) { // or done
       drop(person);
       continue;
+    }
+    if (kind == Job::Kind::place && placesFrom(world, person.at, target, material)) {
+      person.path.clear();
+      if (!taken(target, number)) {
+        begin(person, Doing::placing, target, placing);
+      } else if (++person.tries > politeness) {
+        drop(person);
+      }
+      return;
     }
     if (digs && reaches(world, person.at, target)) {
       person.path.clear();
@@ -244,6 +308,7 @@ std::uint64_t Sim::hash() const {
     for (const auto& job : person.jobs) {
       hash.add(job.kind);
       add(hash, job.at);
+      hash.add(job.material);
     }
     hash.add(static_cast<std::uint32_t>(person.path.size()));
     for (const auto step : person.path) add(hash, step);

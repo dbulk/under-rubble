@@ -18,24 +18,27 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 5;
+inline constexpr std::uint32_t saveVersion = 6;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
-  /** Unload puts everything they carry in the chest there, as far as it fits */
-  enum class Kind : std::uint8_t { walk, dig, unload };
+  /** Unload puts everything they carry in the chest there, as far as it fits. Place
+   * needs one of the material on them, and something solid beside the tile for it to hold on to. */
+  enum class Kind : std::uint8_t { walk, dig, unload, place };
   Kind kind;
   Point at;
+  /** What to place, or air for the other kinds */
+  Tile material = Tile::air;
 };
 
 inline constexpr std::int32_t usualSight = 12; // a first guess
 
 struct Person {
-  enum class Doing : std::uint8_t { nothing, moving, digging };
+  enum class Doing : std::uint8_t { nothing, moving, digging, placing };
   /** The tile they're in, or are moving out of */
   Point at;
   Doing doing = Doing::nothing;
-  /** The tile being moved into or dug */
+  /** The tile being moved into, dug or placed */
   Point to;
   /** The ticks that takes, from the first to the last. Nothing about them changes in between. */
   std::uint64_t start = 0;
@@ -44,12 +47,14 @@ struct Person {
   /** The rest of the way to the first job, or the start of it when that's to dig, last move first */
   std::vector<Point> path;
   /** The fewest steps there have been left to what they're digging towards, and how many times they've looked
-   * since without getting closer, as they give up after a few */
+   * since without getting closer, as they give up after a few. When placing, tries is how many ticks they've
+   * waited for someone to get out of the way. */
   std::uint32_t closest = UINT32_MAX;
   std::uint32_t tries = 0;
   /** How many tiles away they can see when they dig, each way. Seeing further makes for better ways. */
   std::int32_t sight = usualSight;
-  /** What they dug and still have. With no room for a tile, they don't dig it. */
+  /** What they dug and still have, which is also what they can place. With no room for a tile, they don't dig
+   * it. */
   Inventory carried{personSlots};
 };
 
@@ -66,7 +71,8 @@ public:
   [[nodiscard]] std::uint64_t now() const { return ticks; }
 
   /**
-   * Takes an order for a tick still to come, or refuses one for a tick that has been, or of no known kind.
+   * Takes an order for a tick still to come, or refuses one for a tick that has been, of no known kind, or
+   * without the material it needs.
    * Those for the same tick happen as they came. One that can't be done when its tick comes does nothing.
    */
   bool order(const Order& order);
@@ -103,7 +109,11 @@ private:
 
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
-  void choose(Person& person);
+  void choose(Person& person, std::uint32_t number);
+  /** Whether a job to place something could be done now, by someone in the right spot */
+  bool canPlace(const Person& person, const Job& job);
+  /** Whether anyone else is in a tile, or on their way into it */
+  [[nodiscard]] bool taken(Point at, std::uint32_t besides) const;
   /** The way to someone's first job, or nothing if they give up on it */
   std::optional<std::vector<Point>> look(Person& person);
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;

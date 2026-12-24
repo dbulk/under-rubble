@@ -72,6 +72,31 @@ TEST_CASE("the material of an order that's waiting is kept") {
   CHECK(load(sim.save()).hash() == sim.hash());
 }
 
+TEST_CASE("someone who's placing a tile, or waiting to, carries on from a save") {
+  Sim sim(1);
+  const auto top = [](std::int32_t x) { return core::surface(1, x); };
+  sim.order({1, 1, Kind::dig, {1, top(1)}});
+  sim.order({1, 1, Kind::place, {1, top(1)}, core::Tile::earth});
+  sim.order({1, 1, Kind::dig, {-1, top(-1)}});
+  sim.order({1, 1, Kind::place, {-1, top(-1)}, core::Tile::earth});
+  sim.order({1, 0, Kind::join, {-1, top(-1) - 1}}); // who falls in, and is in the way
+  int placing = 0, waiting = 0;
+  for (int i = 0; i < 120; ++i) {
+    sim.tick();
+    const auto& person = *sim.person(1);
+    if (person.doing == core::Person::Doing::placing) ++placing;
+    if (person.doing == core::Person::Doing::nothing && person.tries > 0) ++waiting;
+    auto loaded = load(sim.save());
+    REQUIRE(loaded.hash() == sim.hash());
+    loaded.tick();
+    auto next = load(sim.save());
+    next.tick();
+    REQUIRE(loaded.hash() == next.hash());
+  }
+  CHECK(placing > 0);
+  CHECK(waiting > 0);
+}
+
 TEST_CASE("saving changes nothing, and land that has only been seen isn't saved") {
   auto sim = busy();
   const auto before = sim.hash();
