@@ -24,8 +24,9 @@ enum class Errand : std::uint8_t { nothing, work, home, back };
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
   const auto& job = person.jobs.front();
-  if (!job.trip) return Errand::work;
-  return job.kind == core::Job::Kind::unload ? Errand::home : Errand::back;
+  if (job.part == core::Job::Part::back) return Errand::back;
+  const bool home = job.part == core::Job::Part::need && job.kind == core::Job::Kind::unload;
+  return home ? Errand::home : Errand::work;
 }
 
 /** Counts what happens in each tick by comparing before and after, so that the simulation needn't keep count

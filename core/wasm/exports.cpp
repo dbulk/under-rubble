@@ -140,16 +140,17 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
   return handle->crowd.data();
 }
 /** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
- * the fewest steps there have been left to what they're digging towards, or -1, their tries, and how far they
- * see. Then where each step is, the next one first, and for each job its kind, where it is, its
- * material, and its size, or 0 and 0. One with a size is where its top left is. */
+ * the fewest steps there have been left to what they're digging towards, or -1, their tries, how many ticks
+ * they've waited for someone in the way, and how far they see. Then where each step is, the next one first,
+ * and for each job its kind, where it is, its material, and its size, or 0 and 0. One with a size is where
+ * its top left is. */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
   auto& plan = handle->crowd;
   plan = {static_cast<std::int32_t>(person->path.size()), static_cast<std::int32_t>(person->jobs.size()),
-          static_cast<std::int32_t>(person->closest), static_cast<std::int32_t>(person->tries),
-          person->sight};
+          static_cast<std::int32_t>(person->closest),     static_cast<std::int32_t>(person->tries),
+          static_cast<std::int32_t>(person->waited),      person->sight};
   for (auto step = person->path.rbegin(); step != person->path.rend(); ++step) {
     plan.insert(plan.end(), {step->at.x, step->at.y});
   }

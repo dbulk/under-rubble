@@ -18,7 +18,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 12;
+inline constexpr std::uint32_t saveVersion = 13;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -32,9 +32,11 @@ struct Job {
   Point at;
   /** What to place, or air for the other kinds */
   Tile material = Tile::air;
-  /** Whether it's part of a trip they thought of themselves, because their bag is full: to unload, and then
-   * walk back to where they were */
-  bool trip = false;
+  /** What it's for. Work is what they were told to do. A need is something they thought of themselves, which
+   * has to be done before the job behind it can be, such as unloading when their bag is full. Back is the
+   * walk from there to where they put that job off. See putOff(). */
+  enum class Part : std::uint8_t { work, need, back };
+  Part part = Part::work;
   /** What to clear, from its top left, and which side they started from. They take it a row at a time from
    * the top, there and back, so that they always have a floor and never have to climb. */
   Point corner{};
@@ -61,6 +63,16 @@ private:
   [[nodiscard]] bool rightwards() const { return ((at.y - corner.y) % 2 == 0) != fromRight; }
 };
 
+/** Puts off the first job, for someone here to see to a need before it, and then come back. A need can be put
+ * off for another in the same way, to any depth. If they were only on their way back, they come back to here
+ * instead. */
+void putOff(std::deque<Job>& jobs, Job need, Point here);
+/** Gives up on the first job, which is a need, and on what it was for, or they'd only put that off again. If
+ * that was a need too, what it was for goes as well. */
+void giveUpNeed(std::deque<Job>& jobs);
+/** Whether every need has a way back and then a job behind it, as the two above count on */
+[[nodiscard]] bool inOrder(const std::deque<Job>& jobs);
+
 inline constexpr std::int32_t usualSight = 12; // a first guess
 
 struct Person {
@@ -79,10 +91,12 @@ struct Person {
   /** Whether that way is one to dig and build as they go, and not one that was open */
   bool making = false;
   /** The fewest steps there have been left to what they're making a way towards, and how many times they've
-   * looked since without getting closer, as they give up after a few. When placing, tries is how many ticks
-   * they've waited for someone to get out of the way. */
+   * looked since without getting closer, as they give up after a few */
   std::uint32_t closest = UINT32_MAX;
   std::uint32_t tries = 0;
+  /** How many ticks they've waited for someone to get out of the way of a tile they're to place. They give up
+   * on that after a while too. */
+  std::uint32_t waited = 0;
   /** How many tiles away they can see when they make a way, each way. Seeing further makes for better ways.
    */
   std::int32_t sight = usualSight;
@@ -155,8 +169,7 @@ private:
   void choose(Person& person, std::uint32_t number);
   /** Done with the tile they were digging, or it can't be done, which for a room leaves the rest of it */
   void next(Person& person);
-  /** With no way to their first job. If it was a trip to the chest, what they needed the room for goes too,
-   * or they'd only set off again. */
+  /** When their first job can't be done. If it was a need, what it was for goes too. */
   void giveUp(Person& person);
   /** Puts what someone carries in the chest. If they're only there to make room they keep their ladders, and
    * in the middle of clearing something, a few tiles for its floor. */
