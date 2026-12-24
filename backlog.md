@@ -31,14 +31,15 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 Mostly `core/src`, its tests, and the replays.
 
 1. **One main chest, and only go back when full.** Chests are confusing: there are many, and miners go back and forth to them all the time, mostly because `src/busywork.ts` gives each its own and orders them back every three steps. Instead the world has one main chest, which holds as much as anyone brings, or up to some very high cap, so that a long run never stops for want of room. Miners take what they carry there by themselves when they're full, then go back to what they were doing. The `chest` order goes, and `busywork.ts` and `lab bench` stop making chests and ordering trips. To see to on the way:
-   - Someone full has to be able to get home. Now they can't dig a tile they've no room for, even to get out.
+   - Someone full has to be able to get home, and now they can't dig a tile they've no room for. Let them dig it, and the tile is lost, until there are loose piles.
    - A bag is 16 slots of 99, so filling one takes very long. Choose a size that makes a trip worth watching, and not too frequent.
    - The way back is far for some. A search for an open way gives up past 512 tiles, and then they dig towards it.
 
    Done when a crowd left digging for a long run never stops for being full, and only ever goes to the chest with a full bag, or when told to.
 2. **Dig more than staircases.** Shafts, level tunnels and rooms, made by removing and placing, as the shape of what they dig is most of what there is to watch. Break it into smaller items first.
-3. **Something to do with no orders.** Idle miners get curious: they notice ore nearby, dig it out and take it to the chest when they're full. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
-4. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
+3. **Loose piles.** What someone digs with no room for it is left lying there, and not lost. A pile is an object listed by its chunk, as chests were, and not a layer of tiles: a place, and how many of what. It falls when what's under it is dug. Building where one lies mustn't leave anyone stuck, so it's pushed up or picked up. Done when nothing that's dug is lost, and anyone with room who comes to a pile picks it up.
+4. **Something to do with no orders.** Idle miners get curious: they notice ore or a loose pile nearby, dig it out or pick it up, and take it to the chest when they're full. Done when a world left alone with a few miners is worth looking at. Then delete `src/busywork.ts`, which keeps the crowd digging in `/core.html?miners=200` until they can find work themselves.
+5. **A first need,** hunger or sleep, which gives them a reason to go home. See "To decide" for why someone goes back.
 
 ### Track B: the panel
 
@@ -70,7 +71,7 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 ## To decide
 
 - Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. The few could be those who see further, as each has their own `sight`. Still open: how others learn of a path and choose it over digging, and what makes someone see further.
-- How much can someone carry, and what raises it: bags, or something else? For now it's 16 slots of 99, set in `core/src/items.hpp`. Each inventory keeps its own number of slots, so that something can add to it. With no room for a tile, they don't dig it.
+- How much can someone carry, and what raises it: bags, or something else? For now it's 16 slots of 99, set in `core/src/items.hpp`. Each inventory keeps its own number of slots, so that something can add to it. With no room for a tile, they don't dig it, which the main chest in track A changes.
 - Why does someone go back: food, sleep, sharing with others, a full bag? A full bag is decided, and is next in track A. The rest is needed by step 3.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
