@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ORDERS, TILES, labLine, loadCore, type Material, type OrderKind } from '../../src/core.ts';
+import { ORDERS, TILES, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -107,7 +107,7 @@ test('what someone carries can be seen, and changes as they dig, place and unloa
     assert.equal(sim.person(1)!.jobs, 0);
   };
   assert.equal(sim.carried(2), undefined);
-  assert.deepEqual(sim.carried(1), { slots: 8, stacks: [] });
+  assert.deepEqual(sim.carried(1), { slots: 8, holds: 10, stacks: [] });
   give('dig', x, y + 1);
   give('dig', x, y + 2);
   const { slots, stacks } = sim.carried(1)!;
@@ -116,8 +116,13 @@ test('what someone carries can be seen, and changes as they dig, place and unloa
   give('place', x, y + 1, 'earth');
   assert.deepEqual(sim.carried(1)!.stacks, [{ material: 'earth', count: 1 }]);
   const { at } = sim.person(1)!;
+  assert.deepEqual(sim.chest(), []);
   give('unload', at.x, at.y);
-  assert.deepEqual(sim.carried(1), { slots: 8, stacks: [] });
+  // With what they dug on the way back up
+  const { holding } = readCrowd(sim.crowd(-1, -1, 3, 3)).chest!;
+  assert.ok(holding >= 1);
+  assert.deepEqual(sim.chest(), [{ material: 'earth', count: holding }]);
+  assert.deepEqual(sim.carried(1), { slots: 8, holds: 10, stacks: [] });
   sim.free();
 });
 
