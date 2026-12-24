@@ -13,7 +13,7 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  std::array<std::int32_t, 8> person{};                // and sim_person
+  std::array<std::int32_t, 9> person{};                // and sim_person
   std::vector<std::uint8_t> saved{};                   // and sim_save
 };
 
@@ -64,8 +64,8 @@ EMSCRIPTEN_KEEPALIVE const core::Tile* sim_look(Handle* handle, std::int32_t x, 
 EMSCRIPTEN_KEEPALIVE std::uint32_t sim_changes(const Handle* handle, std::int32_t x, std::int32_t y) {
   return handle->sim.land().changes({x, y});
 }
-/** What they're doing, where they are and are going or digging, how far through it is, and how many jobs they
- * have */
+/** What they're doing, where they are and are going or digging, how far through it is, how many jobs they
+ * have, and how many things they carry */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
@@ -77,7 +77,8 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
                     person->to.y,
                     ticks(handle->sim.now() - person->start),
                     ticks(person->end - person->start),
-                    ticks(person->jobs.size())};
+                    ticks(person->jobs.size()),
+                    ticks(person->carried.total())};
   return handle->person.data();
 }
 }

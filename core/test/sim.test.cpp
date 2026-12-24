@@ -264,6 +264,7 @@ TEST_CASE("timing a run keeps everyone busy, and comes out the same each time") 
   CHECK(result.miners == 22);
   CHECK(result.milliseconds.size() == 300);
   CHECK(result.busy > 0.8);
+  CHECK(result.hauled > 0);
   CHECK(bench::time(asked).value_or(bench::Result{}).hash == result.hash);
   CHECK_FALSE(bench::time(std::vector<std::string_view>{"bench", "1", "1"}).has_value());
 }

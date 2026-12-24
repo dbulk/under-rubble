@@ -20,7 +20,7 @@
 /**
  * What the lab is asked to do, which is also a line of test/replays.txt with the hash left off:
  *   land <seed> <x> <y> <wide> <tall>, in chunks
- *   run <seed> <ticks> [<tick>:<person>:<walk, dig, stop or join>:<x>:<y>]...
+ *   run <seed> <ticks> [<tick>:<person>:<walk, dig, stop, join, chest or unload>:<x>:<y>]...
  *     where scatter:<count>:<wide>:<tall> can stand for that many joins on the first tick, at random places
  *   save, and the same as for run, for the checksum at the end of a save made then
  */
@@ -34,7 +34,7 @@ template <typename Number> bool read(std::string_view text, Number& value) {
 inline std::optional<core::Order> readOrder(std::string_view text) {
   std::vector<std::string_view> parts;
   for (const auto part : std::views::split(text, ':')) parts.emplace_back(part);
-  constexpr std::array<std::string_view, 4> names{"walk", "dig", "stop", "join"};
+  constexpr std::array<std::string_view, 6> names{"walk", "dig", "stop", "join", "chest", "unload"};
   core::Order order{};
   if (parts.size() != 5 || !read(parts[0], order.tick) || !read(parts[1], order.person)) return std::nullopt;
   if (!read(parts[3], order.at.x) || !read(parts[4], order.at.y)) return std::nullopt;

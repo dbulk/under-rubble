@@ -1,7 +1,7 @@
 // What a save is made of, all in one place. Raise saveVersion whenever any of it changes.
 //
-// It starts with a mark, the two versions, the seed and the tick, then has the people, the orders waiting
-// and the chunks that changed, and ends with a checksum of everything before it.
+// It starts with a mark, the two versions, the seed and the tick, then has the people, the chests, the
+// orders waiting and the chunks that changed, and ends with a checksum of everything before it.
 #include "bytes.hpp"
 #include "generate.hpp"
 #include "hash.hpp"
@@ -59,6 +59,28 @@ template <typename Value> Layer<Value> takeLayer(Reader& reader, Value last) {
   return Layer<Value>(values);
 }
 
+void add(Writer& writer, const Inventory& inventory) {
+  writer.add(inventory.size());
+  writer.add(static_cast<std::uint32_t>(inventory.stacks().size()));
+  for (const auto& stack : inventory.stacks()) {
+    writer.add(stack.what);
+    writer.add(stack.count);
+  }
+}
+
+Inventory takeInventory(Reader& reader) {
+  const auto slots = reader.take<std::uint32_t>();
+  const auto used = reader.take(slots);
+  std::vector<Stack> stacks;
+  for (std::uint32_t i = 0; i < used && reader.good(); ++i) {
+    const auto what = reader.take(static_cast<Tile>(kinds.size() - 1));
+    const auto count = reader.take(mostInSlot);
+    if (count == 0) reader.refuse();
+    stacks.push_back({what, count});
+  }
+  return {slots, std::move(stacks)};
+}
+
 void add(Writer& writer, const Person& person) {
   add(writer, person.at);
   writer.add(person.doing);
@@ -74,6 +96,7 @@ void add(Writer& writer, const Person& person) {
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
+  add(writer, person.carried);
 }
 
 /** Refuses anyone who couldn't be as they are, as the rules count on it */
@@ -93,11 +116,12 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   }
   const auto jobs = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < jobs && reader.good(); ++i) {
-    const auto kind = reader.take(Job::Kind::dig);
+    const auto kind = reader.take(Job::Kind::unload);
     person.jobs.push_back({kind, takePoint(reader)});
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
+  person.carried = takeInventory(reader);
   if (person.doing == Doing::digging) { // which is always for the first job
     if (person.jobs.empty() || person.jobs.front().kind != Job::Kind::dig ||
         person.jobs.front().at != person.to)
@@ -155,6 +179,11 @@ std::vector<std::uint8_t> Sim::save() const {
   writer.add(ticks);
   writer.add(static_cast<std::uint32_t>(people.size()));
   for (const auto& person : people) add(writer, person);
+  writer.add(static_cast<std::uint32_t>(chests.size()));
+  for (const auto& [at, held] : chests) {
+    add(writer, at);
+    add(writer, held);
+  }
   writer.add(static_cast<std::uint32_t>(orders.size()));
   for (const auto& [tick, order] : orders) {
     writer.add(tick);
@@ -184,12 +213,19 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
   for (std::uint32_t i = 0; i < count && reader.good(); ++i) {
     sim.people.push_back(takePerson(reader, sim.ticks));
   }
+  const auto stores = reader.take<std::uint32_t>();
+  for (std::uint32_t i = 0; i < stores && reader.good(); ++i) {
+    const auto at = takePoint(reader);
+    const bool inOrder = sim.chests.empty() || RowByRow{}(sim.chests.rbegin()->first, at);
+    if (!inOrder || !World::holds(World::placeOf(at.x, at.y))) reader.refuse();
+    sim.chests.emplace(at, takeInventory(reader));
+  }
   const auto waiting = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < waiting && reader.good(); ++i) {
     Order order{};
     order.tick = reader.take<std::uint64_t>();
     order.person = reader.take<std::uint32_t>();
-    order.kind = reader.take(Order::Kind::join);
+    order.kind = reader.take(Order::Kind::unload);
     order.at = takePoint(reader);
     if (!sim.order(order)) reader.refuse(); // its tick has been
   }

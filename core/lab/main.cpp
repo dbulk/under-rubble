@@ -17,12 +17,12 @@ int main(int count, char** args) {
   }
   const auto hash = replay::play(words);
   if (!hash) {
-    std::println(stderr,
-                 "usage: lab land <seed> <x> <y> <wide> <tall>, in chunks\n"
-                 "       lab run <seed> <ticks> [<tick>:<person>:<walk, dig, stop or join>:<x>:<y>]...\n"
-                 "         where scatter:<count>:<wide>:<tall> is that many joins, at random places\n"
-                 "       lab save, and the same as for run\n"
-                 "       lab bench, and the same, with everyone kept busy and the ticks timed");
+    std::println(stderr, "usage: lab land <seed> <x> <y> <wide> <tall>, in chunks\n"
+                         "       lab run <seed> <ticks> [<tick>:<person>:<walk, dig, stop, join, chest or "
+                         "unload>:<x>:<y>]...\n"
+                         "         where scatter:<count>:<wide>:<tall> is that many joins, at random places\n"
+                         "       lab save, and the same as for run\n"
+                         "       lab bench, and the same, with everyone kept busy and the ticks timed");
     return 2;
   }
   for (const auto word : words) std::print("{} ", word);

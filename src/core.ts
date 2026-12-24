@@ -24,7 +24,7 @@ export const CHUNK = 32;
 export const TICKS_PER_SECOND = 20;
 
 // In the order of their numbers in core/src/sim.hpp
-const ORDERS = ['walk', 'dig', 'stop', 'join'] as const;
+const ORDERS = ['walk', 'dig', 'stop', 'join', 'chest', 'unload'] as const;
 const DOING = ['nothing', 'moving', 'digging'] as const;
 export type OrderKind = typeof ORDERS[number];
 
@@ -36,7 +36,7 @@ export interface Point {
 export interface Order extends Point {
   /** The tick it happens on, which has to be still to come */
   readonly tick: number
-  /** Whose it is, by number, from 1. For a join it makes no difference, as they get the next number. */
+  /** Whose it is, by number, from 1. For a join or a chest it makes no difference. */
   readonly person: number
   readonly kind: OrderKind
 }
@@ -52,6 +52,8 @@ export interface Person {
   /** How many ticks all of that takes, or 0 when doing nothing */
   readonly lasts: number
   readonly jobs: number
+  /** How many things they have on them */
+  readonly carrying: number
 }
 
 export interface Sim {
@@ -112,9 +114,9 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       person: number => {
         const start = core.sim_person(sim, number);
         if (start === 0) return undefined;
-        const [doing, x, y, toX, toY, gone, lasts, jobs] = new Int32Array(core.memory.buffer, start, 8);
+        const [doing, x, y, toX, toY, gone, lasts, jobs, carrying] = new Int32Array(core.memory.buffer, start, 9);
         const idle = doing === 0;
-        return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs };
+        return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying };
       },
       save: () => {
         const size = core.sim_save(sim);
