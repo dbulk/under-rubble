@@ -45,13 +45,14 @@ TEST_CASE("what's dug is carried, and unloaded at a chest") {
   sim.order({1, 1, Kind::dig, ground(10)});
   run(120);
   CHECK(sim.allChests().size() == 1);
-  CHECK(sim.person(1)->carried.total() == 2);
+  const auto carried = sim.person(1)->carried.total();
+  CHECK(carried >= 2); // and anything that was in the way
   sim.order({sim.now() + 1, 1, Kind::unload, ground(8)});
   sim.order({sim.now() + 1, 1, Kind::unload, chest});
   run(200);
   CHECK(sim.person(1)->jobs.empty());
   CHECK(sim.person(1)->carried.total() == 0);
-  CHECK(sim.allChests().at(chest).total() == 2);
+  CHECK(sim.allChests().at(chest).total() == carried);
 }
 
 TEST_CASE("only one of two people digging the same tile gets it") {

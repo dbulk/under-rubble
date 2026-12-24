@@ -19,6 +19,12 @@ struct Point {
   bool operator==(const Point&) const = default;
 };
 
+inline constexpr std::uint32_t walking = 3; // ticks a tile
+inline constexpr std::uint32_t falling = 1;
+/** The furthest anyone can see, in tiles, so that a search can't run out of room. What a look costs goes up
+ * with the square of how far it is. */
+inline constexpr std::int32_t furthestSight = 64;
+
 /** Whether someone here stays up */
 bool stands(World& world, Point at);
 
@@ -41,6 +47,16 @@ Moves moves(World& world, Point from);
 /** Whether someone standing here can dig a tile, which is one next to them, and not around a closed corner */
 bool reaches(World& world, Point from, Point target);
 
+/** The tile to dig first when a target is next to them, but around a closed corner */
+std::optional<Point> closedCorner(World& world, Point from, Point target);
+
+/** The next tile to dig before taking a step of a tunnel, if there is one */
+std::optional<Point> inTheWay(World& world, Point from, Point to);
+
+/** Roughly how many steps are left. Up counts for more, as it takes room along the way, and what's too steep
+ * to climb from here for much more. */
+std::uint32_t stepsLeft(Point from, Point target);
+
 /** Looks for ways. It keeps nothing from one search to the next but the room they take. */
 class Search {
 public:
@@ -53,6 +69,15 @@ public:
   std::optional<std::vector<Point>> find(World& world, Point from, Point target,
                                          const std::function<bool(Point)>& willDo);
 
+  /**
+   * The start of a way to dig a target, from what can be seen within so many tiles, last move first. It goes
+   * to where the target can be dug from, or part of the way to wherever in sight looks best. They may not be
+   * able to walk back. What a tile takes to dig is in ticks, or 0 for one that can't be. Nothing if there's
+   * nowhere to go.
+   */
+  std::optional<std::vector<Point>> ahead(World& world, Point from, Point target, std::int32_t sight,
+                                          const std::function<std::uint32_t(Tile)>& digging);
+
 private:
   struct Seen {
     Point at;
@@ -63,6 +88,19 @@ private:
   std::vector<Seen> seen;
   /** Where each tile is in `seen`, plus one, or 0 for none, at the first free slot from where it hashes to */
   std::vector<std::uint32_t> slots;
+
+  // For ahead() alone: how many ticks it takes to get to each place in `seen`, and which to look at next
+  struct Next {
+    /** About how many ticks to the target, through here */
+    std::uint32_t estimate;
+    std::uint32_t place;
+  };
+  std::vector<std::uint32_t> costs;
+  std::vector<Next> queue;
+
+  static constexpr std::size_t most = 1 << 15; // tiles to look at
+  // Each tile looked at adds two at most, and ahead() sees far fewer, so this is never more than half full
+  static constexpr std::size_t slotCount = 4 * most;
 
   /** The slot that a tile has, or would get */
   [[nodiscard]] std::size_t slotOf(Point at) const;

@@ -96,6 +96,9 @@ void add(Writer& writer, const Person& person) {
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
+  writer.add(person.closest);
+  writer.add(person.tries);
+  writer.add(person.sight);
   add(writer, person.carried);
 }
 
@@ -121,12 +124,14 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
+  person.closest = reader.take<std::uint32_t>();
+  person.tries = reader.take<std::uint32_t>();
+  person.sight = reader.take<std::int32_t>();
+  if (person.sight < 1 || person.sight > furthestSight) reader.refuse();
   person.carried = takeInventory(reader);
-  if (person.doing == Doing::digging) { // which is always for the first job
-    if (person.jobs.empty() || person.jobs.front().kind != Job::Kind::dig ||
-        person.jobs.front().at != person.to)
-      reader.refuse();
-  }
+  // Digging is always for the first job, though it may be something in the way
+  if (person.doing == Doing::digging && (person.jobs.empty() || person.jobs.front().kind != Job::Kind::dig))
+    reader.refuse();
   return person;
 }
 

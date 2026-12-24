@@ -330,3 +330,89 @@ TEST_CASE("each chunk lists who and what is in it, however they got there") {
   }
   CHECK_FALSE(std::ranges::contains(sim.in(from).people, 1U)); // so someone did cross
 }
+
+namespace {
+
+/** Told to dig at the surface, a gentle slope away on one side and then the other */
+void climbOut(Sim& sim, std::uint64_t seed) {
+  for (std::int32_t turn = 0; turn < 12; ++turn) {
+    const auto at = miner(sim).at;
+    const auto deep = at.y - core::surface(seed, at.x);
+    if (deep <= 2) return;
+    const auto along = (turn % 2 == 0 ? 1 : -1) * (20 + (2 + turn / 4) * deep);
+    sim.order({sim.now() + 1, 1, Kind::dig, ground(seed, at.x + along)});
+    settle(sim);
+  }
+}
+
+}
+
+TEST_CASE("what's buried nearly always gets dug, and they can nearly always dig their way up again") {
+  int buried = 0, dug = 0, out = 0;
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    for (const auto& [across, deep] : {Point{0, 25}, Point{30, 12}, Point{-20, 45}, Point{6, 60}}) {
+      Sim sim(seed);
+      const Point target{across, miner(sim).at.y + deep};
+      if (core::kind(sim.land().front(target.x, target.y)).digging == 0) continue; // a cave
+      ++buried;
+      sim.order({1, 1, Kind::dig, target});
+      settle(sim); // which they always do, even if it's by giving up
+      if (sim.land().front(target.x, target.y) == Tile::air) ++dug;
+      climbOut(sim, seed);
+      if (miner(sim).at.y <= core::surface(seed, miner(sim).at.x) + 2) ++out;
+    }
+  }
+  CHECK(buried > 24);
+  CHECK(dug >= buried * 19 / 20);
+  CHECK(out >= buried * 9 / 10);
+}
+
+TEST_CASE("a tunnel that's blocked or loses its floor while it's dug is finished another way") {
+  for (const auto tile : {Tile::bedrock, Tile::air}) {
+    Sim sim(1);
+    const auto start = miner(sim).at;
+    const Point target{12, start.y + 14};
+    REQUIRE(core::kind(sim.land().front(target.x, target.y)).solid);
+    sim.order({1, 1, Kind::dig, target});
+    run(sim, 60);
+    const auto at = miner(sim).at;
+    REQUIRE(at != start);
+    for (std::int32_t x = -1; x <= 3; ++x) sim.land().set(at.x + x, at.y + 3, tile, 2);
+    settle(sim);
+    CHECK(sim.land().front(target.x, target.y) == Tile::air);
+  }
+}
+
+TEST_CASE("a crowd digging through each other's ways gets things done, and nobody keeps at it forever") {
+  Sim sim(2);
+  constexpr std::uint32_t crowd = 40;
+  for (std::uint32_t i = 0; i < crowd; ++i)
+    sim.order({1, 0, Kind::join, above(ground(2, static_cast<std::int32_t>(i) - 20))});
+  std::vector<Point> targets;
+  for (std::uint32_t i = 0; i < crowd; ++i) { // each under someone on the other side
+    const auto x = 20 - static_cast<std::int32_t>(i);
+    targets.push_back({x, ground(2, x).y + 6 + static_cast<std::int32_t>(i % 5) * 4});
+    sim.order({2, i + 2, Kind::dig, targets.back()});
+  }
+  run(sim, 3000);
+  std::size_t open = 0;
+  for (const auto at : targets) open += core::kind(sim.land().front(at.x, at.y)).solid ? 0 : 1;
+  CHECK(open >= crowd * 4 / 5);
+  for (std::uint32_t number = 2; number < crowd + 2; ++number) {
+    CHECK(sim.person(number)->jobs.empty());
+  }
+}
+
+TEST_CASE("what's shut in by bedrock is given up on") {
+  Sim sim(1);
+  const auto start = miner(sim).at;
+  const Point target{10, start.y + 10};
+  for (std::int32_t y = -1; y <= 1; ++y) {
+    for (std::int32_t x = -1; x <= 1; ++x) {
+      sim.land().set(target.x + x, target.y + y, x == 0 && y == 0 ? Tile::coal : Tile::bedrock, 2);
+    }
+  }
+  sim.order({1, 1, Kind::dig, target});
+  settle(sim);
+  CHECK(sim.land().front(target.x, target.y) == Tile::coal);
+}
