@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Order, type Person, type Point, type Sim } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Order, type Person, type Plan, type Point, type Sim } from './core.ts';
 import { Busywork } from './busywork.ts';
 import { Watch, type Area, type Piece } from './watch.ts';
 
@@ -11,7 +11,9 @@ export type Request =
   /** Whose news to send, wherever they are */
   | { readonly type: 'choose', readonly person: number }
   | { readonly type: 'find', readonly person: number }
-  | { readonly type: 'play', readonly on: boolean };
+  | { readonly type: 'play', readonly on: boolean }
+  /** One tick, and no more until it's told to play */
+  | { readonly type: 'step' };
 
 export interface News {
   readonly type: 'news'
@@ -19,7 +21,7 @@ export interface News {
   /** Everyone in the chunks being watched, and the chests, for readCrowd */
   readonly crowd: Int32Array<ArrayBuffer>
   /** Undefined if there's nobody with that number */
-  readonly chosen: { readonly number: number, readonly person: Person | undefined }
+  readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined }
   /** Those given since the last news */
   readonly orders: readonly Order[]
   /** Chunks being watched that are new or have changed */
@@ -51,20 +53,26 @@ function give (order: Order): void {
   if (sim.order(order)) orders.push(order);
 }
 
-/** Does whatever is due, tells the page, and arranges the next turn */
-function turn (): void {
+/** One tick. Returns the hash, when it's time for one. */
+function advance (): News['hash'] {
+  busywork.give();
+  sim.tick();
+  return sim.now() % TICKS_PER_SECOND === 0 ? { tick: sim.now(), value: sim.hash() } : undefined;
+}
+
+/** Does whatever is due, tells the page, and arranges the next turn. A step is a tick that's wanted
+ * whether or not one is due. */
+function turn (step = false): void {
   clearTimeout(timer);
   const before = sim.now();
-  let hash: News['hash'];
+  let hash = step ? advance() : undefined;
   while (playing && due <= performance.now()) {
     if (sim.now() - before === CATCH_UP) {
       due = performance.now() + TICK;
       break;
     }
-    busywork.give();
-    sim.tick();
+    hash = advance() ?? hash;
     due += TICK;
-    if (sim.now() % TICKS_PER_SECOND === 0) hash = { tick: sim.now(), value: sim.hash() };
   }
 
   const pieces: Piece[] = [];
@@ -77,12 +85,12 @@ function turn (): void {
   }
   if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold) {
     const crowd = watch.crowd();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
-  if (more) timer = setTimeout(turn, 0);
-  else if (playing) timer = setTimeout(turn, Math.max(0, due - performance.now()));
+  if (more) timer = setTimeout(() => { turn(); }, 0);
+  else if (playing) timer = setTimeout(() => { turn(); }, Math.max(0, due - performance.now()));
 }
 
 function find (number: number): void {
@@ -115,8 +123,9 @@ async function handle (request: Request): Promise<void> {
       if (request.on && !playing) due = performance.now() + TICK;
       playing = request.on;
       break;
+    case 'step': playing = false; break;
   }
-  turn();
+  turn(request.type === 'step');
 }
 
 addEventListener('message', ({ data }: MessageEvent<Request>) => {
