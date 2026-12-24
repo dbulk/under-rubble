@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Busywork } from '../../src/busywork.ts';
 import { loadCore, type Order, type Sim } from '../../src/core.ts';
 import { Playback } from '../../src/playback.ts';
-import { readScenario, writeScenario, type Scenario } from '../../src/scenario.ts';
+import type { Scenario } from '../../src/scenario.ts';
 
 const core = await loadCore(readFileSync(new URL('../build/wasm/core.wasm', import.meta.url)));
 const MINERS = 6;
@@ -33,7 +33,7 @@ function record (): { readonly scenario: Scenario, readonly hashes: string[] } {
   give({ tick: TICKS + 1, person: 1, kind: 'walk', x, y });
   const scenario = { seed: '1', miners: MINERS, ticks: TICKS, hash: sim.hash(), orders };
   sim.free();
-  return { scenario: readScenario(writeScenario(scenario)), hashes };
+  return { scenario, hashes };
 }
 
 test('a scenario played back is the same at every tick, and ends the same', () => {
