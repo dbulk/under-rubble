@@ -149,7 +149,7 @@ void Sim::choose(Person& person) {
     }
     // The way may have changed since it was found
     if (person.path.empty() || !std::ranges::contains(moves(world, person.at), person.path.back())) {
-      auto path = findPath(world, person.at, target, [&](Point at) {
+      auto path = search.find(world, person.at, target, [&](Point at) {
         return kind == Job::Kind::walk ? at == target : stands(world, at) && reaches(world, at, target);
       });
       if (!path) { // give up on it, and see to the next one next tick

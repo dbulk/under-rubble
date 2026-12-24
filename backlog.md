@@ -18,8 +18,7 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 ## Step 2: scale
 
-1. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
-2. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
+1. **10,000 miners.** What gives way first is searching for paths. It was 85% of a tick, and still about 70% after making each search nearly three times faster. Walking and looking at everyone every tick are small, so having a walk cost an event a chunk isn't worth doing for speed. It's still wanted for finding who is in a chunk. Decide whether to go further, such as by keeping the way between a job and a chest, or searching by chunk first for long ways. A search gives up past 512 tiles or 32,768 looked at, and one that fails looks at everything in reach first, so many failing at once could be much slower. The benchmark doesn't measure that yet.
 
 Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here once step 2 has shown what holds up.
 

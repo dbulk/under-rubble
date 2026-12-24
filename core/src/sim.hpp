@@ -100,6 +100,7 @@ private:
   std::uint64_t ticks = 0;
   std::vector<Person> people;
   Chests chests;
+  Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
 
   void obey(const Order& order);
