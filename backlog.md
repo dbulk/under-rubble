@@ -48,8 +48,7 @@ Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files b
 
 Only `.github/workflows` and `core/Dockerfile`.
 
-1. **Keep the C++ tools image between CI runs.** It's built from nothing for every PR, which took 8 minutes once when apt was slow. Done when a PR that doesn't change the Dockerfile doesn't build it.
-2. **Downloads that recover.** The emsdk and apt ones in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
+1. **Downloads that recover.** The emsdk and apt ones in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.
 
 ### After these
 
@@ -83,4 +82,5 @@ Step 2, scale, is done. 10,000 miners digging and hauling take about 3 ms a tick
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - When one order in a file is wrong, the lab only prints its usage. It should say which.
+- CI keeps every version of the C++ tools image in the repo's packages, at about a gigabyte each. They're free for now, but old ones have to be deleted by hand.
 - `core/clangd` was checked from the command line, but not yet inside VS Code.

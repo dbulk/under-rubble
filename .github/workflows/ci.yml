@@ -27,6 +27,9 @@ jobs:
   core:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
 
@@ -34,6 +37,24 @@ jobs:
         with:
           node-version: 26
 
-      - run: core/run image
+      # Built once for each version of the Dockerfile, then kept in the repo's packages.
+      # The name has to be the one core/run looks for, or it builds its own.
+      - name: C++ tools image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="under-rubble-core:$(sha256sum core/Dockerfile | cut -c1-12)"
+          kept="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$name"
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN" || true
+          if docker pull --quiet "$kept"; then
+            docker tag "$kept" "$name"
+          else
+            core/run image
+            docker tag "$name" "$kept"
+            # A PR from a fork may not write packages, and can go on without
+            docker push --quiet "$kept" || echo "::warning::The C++ tools image wasn't kept, so the next run builds it again"
+          fi
+          docker logout ghcr.io
+
       - run: npm run core:test
       - run: npm run core:tidy
