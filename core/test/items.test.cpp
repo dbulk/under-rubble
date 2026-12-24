@@ -21,15 +21,17 @@ TEST_CASE("slots fill up one kind at a time, and what doesn't fit is handed back
   CHECK(bag.total() == 2 * core::mostInSlot);
 }
 
-TEST_CASE("moving to a fuller one keeps what doesn't fit") {
-  Inventory from(3), to(1);
+TEST_CASE("the chest takes everything, however much it has") {
+  core::Hoard hoard;
+  hoard.add(Tile::coal, 5'000'000'000);
+  Inventory from(3);
   from.add(Tile::earth, 5);
   from.add(Tile::coal, 7);
-  to.add(Tile::coal, core::mostInSlot - 2);
-  from.moveTo(to);
-  CHECK(to.total() == core::mostInSlot);
-  REQUIRE(from.stacks().size() == 2);
-  CHECK(from.total() == 10);
+  hoard.takeAll(from);
+  CHECK(from.total() == 0);
+  CHECK(hoard.count(Tile::earth) == 5);
+  CHECK(hoard.count(Tile::coal) == 5'000'000'007);
+  CHECK(hoard.total() == 5'000'000'012);
 }
 
 TEST_CASE("one is taken out at a time, and a slot that's empty can be used again") {
@@ -49,24 +51,20 @@ TEST_CASE("one is taken out at a time, and a slot that's empty can be used again
 TEST_CASE("what's dug is carried, and unloaded at a chest") {
   Sim sim(1);
   const auto ground = [](std::int32_t x) { return Point{x, core::surface(1, x)}; };
-  const Point chest{30, ground(30).y - 1};
   const auto run = [&sim](int ticks) {
     for (int i = 0; i < ticks; ++i) sim.tick();
   };
-  sim.order({1, 0, Kind::chest, chest});
-  sim.order({1, 0, Kind::chest, ground(8)}); // in solid ground, so there's none
   sim.order({1, 1, Kind::dig, ground(3)});
   sim.order({1, 1, Kind::dig, ground(10)});
   run(120);
-  CHECK(sim.allChests().size() == 1);
   const auto carried = sim.person(1)->carried.total();
-  CHECK(carried >= 2); // and anything that was in the way
-  sim.order({sim.now() + 1, 1, Kind::unload, ground(8)});
-  sim.order({sim.now() + 1, 1, Kind::unload, chest});
+  CHECK(carried >= 2);             // and anything that was in the way
+  CHECK(sim.chest().total() == 0); // as they don't go by themselves until they're full
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
   run(200);
   CHECK(sim.person(1)->jobs.empty());
   CHECK(sim.person(1)->carried.total() == 0);
-  CHECK(sim.allChests().at(chest).total() == carried);
+  CHECK(sim.chest().total() == carried);
 }
 
 TEST_CASE("only one of two people digging the same tile gets it") {

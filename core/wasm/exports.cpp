@@ -143,29 +143,26 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_carried(Handle* handle, std::uint32
   }
   return carried.data();
 }
-/** Everyone in a rectangle of chunks, and the chests: how many of each, then 10 numbers a person, then for
- * each chest where it is and how many things are in it */
+/** Everyone in a rectangle of chunks, and the main chest: how many people, whether the chest is there too,
+ * then 10 numbers a person, then for the chest where it is and how many things are in it */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_crowd(Handle* handle, std::int32_t x, std::int32_t y,
                                                    std::int32_t wide, std::int32_t tall) {
   const auto& sim = handle->sim;
   auto& crowd = handle->crowd;
   crowd.assign(2, 0);
-  const auto each = [&](const auto& visit) {
-    for (auto down = y; down < y + tall; ++down) {
-      for (auto across = x; across < x + wide; ++across) visit(sim.in({across, down}));
+  for (auto down = y; down < y + tall; ++down) {
+    for (auto across = x; across < x + wide; ++across) {
+      const auto& here = sim.in({across, down});
+      crowd[0] += static_cast<std::int32_t>(here.people.size());
+      for (const auto number : here.people) describe(*handle, number, *sim.person(number));
     }
-  };
-  each([&](const core::Presence::Here& here) {
-    crowd[0] += static_cast<std::int32_t>(here.people.size());
-    for (const auto number : here.people) describe(*handle, number, *sim.person(number));
-  });
-  each([&](const core::Presence::Here& here) {
-    crowd[1] += static_cast<std::int32_t>(here.chests.size());
-    for (const auto at : here.chests) {
-      const auto held = static_cast<std::int32_t>(sim.allChests().at(at).total());
-      crowd.insert(crowd.end(), {at.x, at.y, held});
-    }
-  });
+  }
+  const auto at = sim.chestAt();
+  const auto place = core::World::placeOf(at.x, at.y);
+  if (place.x >= x && place.x < x + wide && place.y >= y && place.y < y + tall) {
+    crowd[1] = 1;
+    crowd.insert(crowd.end(), {at.x, at.y, static_cast<std::int32_t>(sim.chest().total())});
+  }
   return crowd.data();
 }
 }

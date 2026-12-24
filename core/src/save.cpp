@@ -1,7 +1,7 @@
 // What a save is made of, all in one place. Raise saveVersion whenever any of it changes.
 //
-// It starts with a mark, the two versions, the seed and the tick, then has the people, the chests, the
-// orders waiting and the chunks that changed, and ends with a checksum of everything before it.
+// It starts with a mark, the two versions, the seed and the tick, then has the people, what's in the
+// chest, the orders waiting and the chunks that changed, and ends with a checksum of everything before it.
 #include "bytes.hpp"
 #include "generate.hpp"
 #include "hash.hpp"
@@ -94,6 +94,7 @@ void add(Writer& writer, const Person& person) {
     writer.add(job.kind);
     add(writer, job.at);
     writer.add(job.material);
+    writer.add(static_cast<std::uint8_t>(job.trip));
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
@@ -124,8 +125,10 @@ Person takePerson(Reader& reader, std::uint64_t now) {
     const auto kind = reader.take(Job::Kind::place);
     const auto at = takePoint(reader);
     const auto material = reader.take(static_cast<Tile>(kinds.size() - 1));
+    const bool trip = reader.take(std::uint8_t{1}) != 0;
     if ((kind == Job::Kind::place) != (material != Tile::air)) reader.refuse();
-    person.jobs.push_back({kind, at, material});
+    if (trip && kind != Job::Kind::unload && kind != Job::Kind::walk) reader.refuse();
+    person.jobs.push_back({kind, at, material, trip});
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
@@ -195,11 +198,7 @@ std::vector<std::uint8_t> Sim::save() const {
   writer.add(ticks);
   writer.add(static_cast<std::uint32_t>(people.size()));
   for (const auto& person : people) add(writer, person);
-  writer.add(static_cast<std::uint32_t>(chests.size()));
-  for (const auto& [at, held] : chests) {
-    add(writer, at);
-    add(writer, held);
-  }
+  for (std::size_t what = 0; what < kinds.size(); ++what) writer.add(hoard.count(static_cast<Tile>(what)));
   writer.add(static_cast<std::uint32_t>(orders.size()));
   for (const auto& [tick, order] : orders) {
     writer.add(tick);
@@ -232,13 +231,8 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
     sim.people.push_back(takePerson(reader, sim.ticks));
     sim.presence.enter(i + 1, sim.people.back().at);
   }
-  const auto stores = reader.take<std::uint32_t>();
-  for (std::uint32_t i = 0; i < stores && reader.good(); ++i) {
-    const auto at = takePoint(reader);
-    const bool inOrder = sim.chests.empty() || RowByRow{}(sim.chests.rbegin()->first, at);
-    if (!inOrder || !World::holds(World::placeOf(at.x, at.y))) reader.refuse();
-    sim.chests.emplace(at, takeInventory(reader));
-    sim.presence.put(at);
+  for (std::size_t what = 0; what < kinds.size(); ++what) {
+    sim.hoard.add(static_cast<Tile>(what), reader.take<std::uint64_t>());
   }
   const auto waiting = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < waiting && reader.good(); ++i) {

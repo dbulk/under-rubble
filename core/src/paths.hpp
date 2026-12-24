@@ -68,6 +68,9 @@ struct Means {
   std::uint32_t tiles;
   /** Whether somewhere is as far as they need to go */
   std::function<bool(Point)> willDo;
+  /** Where what they can see ends, only somewhere with fewer steps left than this is worth going to. Or else
+   * they go to whatever is closest in sight. */
+  std::uint32_t within = UINT32_MAX;
 };
 
 /** Looks for ways. It keeps nothing from one search to the next but the room they take. */

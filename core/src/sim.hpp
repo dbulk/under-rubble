@@ -18,18 +18,21 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
-inline constexpr std::uint32_t saveVersion = 7;
+inline constexpr std::uint32_t saveVersion = 8;
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
   /** To walk or unload where there's no open way, they dig and build one, but nobody walks into solid
-   * ground. Unload puts everything they carry in the chest there, as far as it fits. Place
+   * ground. Unload puts everything they carry in the main chest, which is where it's at. Place
    * needs one of the material on them, and something solid beside the tile for it to hold on to. */
   enum class Kind : std::uint8_t { walk, dig, unload, place };
   Kind kind;
   Point at;
   /** What to place, or air for the other kinds */
   Tile material = Tile::air;
+  /** Whether it's part of a trip they thought of themselves, because their bag is full: to unload, and then
+   * walk back to where they were */
+  bool trip = false;
 };
 
 inline constexpr std::int32_t usualSight = 12; // a first guess
@@ -57,12 +60,10 @@ struct Person {
   /** How many tiles away they can see when they make a way, each way. Seeing further makes for better ways.
    */
   std::int32_t sight = usualSight;
-  /** What they dug and still have, which is also what they can place. With no room for a tile, they don't dig
-   * it. */
+  /** What they dug and still have, which is also what they can place. When they come to a tile they've no
+   * room for, they go and unload first. On the way there they dig it anyway, and it's lost. */
   Inventory carried{personSlots};
 };
-
-using Chests = std::map<Point, Inventory, RowByRow>;
 
 /** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
 class Sim {
@@ -84,10 +85,12 @@ public:
   /** By number, from 1, which nobody else is ever given. Null if there's nobody with it. */
   [[nodiscard]] const Person* person(std::uint32_t number) const;
 
-  /** By where they are */
-  [[nodiscard]] const Chests& allChests() const { return chests; }
+  /** Where the main chest is, which is where the first person starts */
+  [[nodiscard]] Point chestAt() const { return home; }
+  /** What's in it */
+  [[nodiscard]] const Hoard& chest() const { return hoard; }
 
-  /** Who and what is in a chunk */
+  /** Who is in a chunk */
   [[nodiscard]] const Presence::Here& in(Place place) const { return presence.in(place); }
 
   /** Everything the next tick depends on, as one number */
@@ -106,7 +109,8 @@ private:
   World world;
   std::uint64_t ticks = 0;
   std::vector<Person> people;
-  Chests chests;
+  Point home;
+  Hoard hoard;
   Presence presence;
   Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
@@ -116,15 +120,25 @@ private:
   void choose(Person& person, std::uint32_t number);
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
-  /** Whether a tile could be placed somewhere empty, with no chest or tree in it */
+  /** Whether a tile could be placed somewhere empty, without the chest or a tree in it */
   bool fills(Point at);
   /** Whether someone making a way could place a tile here, either where they stand, to end up on top of it,
-   * or as the floor of their next step */
+   * or as the floor of their next step. If someone is only passing through, they can wait for them. */
   bool canBuild(const Person& person, std::uint32_t number, Point at);
   /** Where someone making a way needs a tile before their next step, if they do */
   std::optional<Point> missing(const Person& person);
-  /** Whether anyone else is in a tile, or on their way into it */
-  [[nodiscard]] bool taken(Point at, std::uint32_t besides) const;
+  /** Whether anyone else is in the way of a tile being placed. Those who stay put where the one placing it
+   * stands aren't, as they come up with it. */
+  [[nodiscard]] bool taken(Point at, std::uint32_t by) const { return stayIn(at, by) || passThrough(at, by); }
+  [[nodiscard]] bool stayIn(Point at, std::uint32_t by) const;
+  /** Whether anyone else is on their way into a tile or out of it, which is soon over */
+  [[nodiscard]] bool passThrough(Point at, std::uint32_t by) const;
+  /** Whether it's so of anyone who could be in a tile, or on their way in */
+  template <typename Is> [[nodiscard]] bool anyoneNear(Point at, const Is& is) const;
+  /** Moves everyone in a tile that has just been placed to the top of it */
+  void lift(Point at);
+  /** Starts on digging a tile, or on a trip to the chest if there's no room for it */
+  void startDigging(Person& person, Point at);
   /** The way to someone's first job, or nothing if they give up on it */
   std::optional<std::vector<Point>> look(Person& person, std::uint32_t number);
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;

@@ -104,18 +104,17 @@ test('what someone carries can be seen, and changes as they dig, place and unloa
     assert.equal(sim.person(1)!.jobs, 0);
   };
   assert.equal(sim.carried(2), undefined);
-  assert.deepEqual(sim.carried(1), { slots: 16, stacks: [] });
+  assert.deepEqual(sim.carried(1), { slots: 8, stacks: [] });
   give('dig', x, y + 1);
   give('dig', x, y + 2);
   const { slots, stacks } = sim.carried(1)!;
-  assert.equal(slots, 16);
+  assert.equal(slots, 8);
   assert.deepEqual(stacks, [{ material: 'earth', count: 2 }]);
   give('place', x, y + 1, 'earth');
   assert.deepEqual(sim.carried(1)!.stacks, [{ material: 'earth', count: 1 }]);
   const { at } = sim.person(1)!;
-  give('chest', at.x, at.y);
   give('unload', at.x, at.y);
-  assert.deepEqual(sim.carried(1), { slots: 16, stacks: [] });
+  assert.deepEqual(sim.carried(1), { slots: 8, stacks: [] });
   sim.free();
 });
 

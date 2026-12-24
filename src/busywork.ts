@@ -1,12 +1,11 @@
 import { CHUNK, TICKS_PER_SECOND, type Order, type Point, type Sim } from './core.ts';
 
 const APART = 5; // tiles between them at the start
-const TRIP = 3; // steps dug before going back to unload
-const FURTHEST = 24; // steps in a staircase, before starting another
+const AT_ONCE = 3; // steps ordered at a time
 const REST = 2 * TICKS_PER_SECOND; // at least this long between orders, for anyone who can't do theirs
 
 interface Stairs {
-  readonly home: Point
+  readonly top: Point
   /** 1 for right, -1 for left */
   readonly way: number
   steps: number
@@ -15,8 +14,8 @@ interface Stairs {
 }
 
 /**
- * Keeps a crowd digging and hauling, until they find things to do by themselves. Each digs a staircase down from
- * a chest, and brings back what they dig. It only gives orders, so a run can be copied and played back.
+ * Keeps a crowd digging, until they find things to do by themselves. Each digs a staircase down from where they
+ * start, and sees to it themselves when their bag is full. It only gives orders, so a run can be copied and played back.
  */
 export class Busywork {
   private readonly sim: Sim;
@@ -45,26 +44,26 @@ export class Busywork {
       const give = (kind: Order['kind'], x: number, y: number) => { this.order({ tick, person: number, kind, x, y }); };
 
       let stairs = old;
-      if (stairs === undefined || stairs.steps >= FURTHEST || !beside(person.at, stairs.home)) {
+      if (stairs === undefined || !atBottom(person.at, stairs)) { // so something was in the way
         const way = stairs === undefined ? (number % 2 === 0 ? 1 : -1) : -stairs.way;
-        stairs = { home: person.at, way, steps: 0, next: 0 };
+        stairs = { top: person.at, way, steps: 0, next: 0 };
         this.stairs.set(number, stairs);
-        give('chest', person.at.x, person.at.y);
       }
-      const { home, way } = stairs;
-      for (let i = 0; i < TRIP; i++) {
+      const { top, way } = stairs;
+      for (let i = 0; i < AT_ONCE; i++) {
         const step = ++stairs.steps;
-        give('dig', home.x + way * step, home.y + step - 1); // in case the ground rises
-        give('dig', home.x + way * step, home.y + step);
+        give('dig', top.x + way * step, top.y + step - 1); // in case the ground rises
+        give('dig', top.x + way * step, top.y + step);
       }
-      give('unload', home.x, home.y);
+      give('walk', top.x + way * stairs.steps, top.y + stairs.steps); // as it may be open there already
       stairs.next = tick + REST;
     }
   }
 }
 
-/** Whether they got back to where they unload */
-const beside = (at: Point, home: Point): boolean => Math.abs(at.x - home.x) <= 1 && Math.abs(at.y - home.y) <= 1;
+/** Whether they're by the last step, which they dig from the one before */
+const atBottom = (at: Point, { top, way, steps }: Stairs): boolean =>
+  Math.abs(at.x - top.x - way * steps) <= 1 && Math.abs(at.y - top.y - steps) <= 1;
 
 /** The first row of ground in a column, past any tree */
 function ground (sim: Sim, x: number): number {

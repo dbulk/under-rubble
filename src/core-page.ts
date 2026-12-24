@@ -28,7 +28,7 @@ const chunks = new Map<string, Piece & { readonly picture: OffscreenCanvas }>();
 let area: Area = { left: 0, top: 0, wide: 0, tall: 0 };
 const camera = { x: 0, y: 0, zoom: 12 }; // the tile in the middle, and pixels a tile
 let news: News | undefined;
-let crowd: Crowd = { people: [], chests: [] }; // on screen, or nearly
+let crowd: Crowd = { people: [], chest: undefined }; // on screen, or nearly
 let heard = 0; // when the last tick came
 let hash: News['hash'];
 const asked = new URLSearchParams(location.search);
@@ -142,7 +142,8 @@ function frame (time: number): void {
   context.imageSmoothingEnabled = false;
   for (const { x, y, picture } of chunks.values()) context.drawImage(picture, ...box(x * CHUNK, y * CHUNK, CHUNK));
 
-  for (const { at, holding } of crowd.chests) {
+  if (crowd.chest) {
+    const { at, holding } = crowd.chest;
     context.fillStyle = holding > 0 ? '#e0803a' : '#8a5a34';
     context.fillRect(...box(at.x, at.y, 1));
   }
@@ -173,7 +174,7 @@ function frame (time: number): void {
 
   say(worldText, [
     `tick ${news?.tick ?? 0}${paused ? ', paused' : ''}`,
-    `${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
+    `${crowd.people.length} miners around here${crowd.chest ? `, and the chest, with ${crowd.chest.holding} in it` : ''}`,
     `pointer at ${over ? `${over.x}, ${over.y}` : '-'}`,
     hash ? `${hash.value} at tick ${hash.tick}` : ''
   ]);
@@ -289,7 +290,7 @@ async function copyRun (): Promise<void> {
   }
 }
 
-const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['b', 'chest'], ['u', 'unload']]);
+const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['u', 'unload']]);
 const find = (): void => { ask({ type: 'find', person: chosen }); };
 addEventListener('keydown', event => {
   const { key, ctrlKey, metaKey, target } = event;
