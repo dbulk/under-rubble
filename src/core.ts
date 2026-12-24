@@ -80,6 +80,12 @@ export interface Core {
   load (save: Uint8Array): Sim | undefined
 }
 
+/** What to type to have the lab run the same again */
+export function labLine (seed: bigint, ticks: number, orders: readonly Order[]): string {
+  const given = orders.map(({ tick, person, kind, x, y }) => ` ${tick}:${person}:${kind}:${x}:${y}`).join('');
+  return `npm run lab -- run ${BigInt.asUintN(64, seed)} ${ticks}${given}`;
+}
+
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
 /** Loads core.wasm, from its bytes or from a fetch of it */

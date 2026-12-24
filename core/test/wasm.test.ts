@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { loadCore, type OrderKind } from '../../src/core.ts';
+import { labLine, loadCore, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -54,6 +54,11 @@ test('an order can be given and watched from TypeScript', async () => {
   assert.equal(tile(), 0);
   assert.equal(sim.person(1)!.at.y, y + 1);
   sim.free();
+});
+
+test('a run is written the way the lab reads it', () => {
+  const orders = [{ tick: 3, person: 1, kind: 'walk', x: -4, y: 22 }, { tick: 9, person: 1, kind: 'stop', x: 0, y: 0 }] as const;
+  assert.equal(labLine(1n, 20, orders), 'npm run lab -- run 1 20 3:1:walk:-4:22 9:1:stop:0:0');
 });
 
 test('a damaged save is refused, and the next one still loads', async () => {

@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type OrderKind, type Person, type Sim } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Order, type OrderKind, type Person, type Sim } from './core.ts';
 import { Watch, type Area, type Piece } from './watch.ts';
 
 /** From the page. The first has to be a start. */
@@ -20,7 +20,7 @@ export interface News {
 }
 
 /** To the page */
-export type Reply = News | { readonly type: 'failed', readonly why: string };
+export type Reply = News | { readonly type: 'ordered', readonly order: Order } | { readonly type: 'failed', readonly why: string };
 
 const TICK = 1000 / TICKS_PER_SECOND; // ms
 const CATCH_UP = 5; // ticks at once. Any more that are owed are dropped.
@@ -78,7 +78,11 @@ async function handle (request: Request): Promise<void> {
   await started; // the rest wait for it, and stay in order
   switch (request.type) {
     case 'watch': watch.move(request.area); break;
-    case 'order': sim.order({ tick: sim.now() + 1, person: 1, kind: request.kind, x: request.x, y: request.y }); break;
+    case 'order': {
+      const order: Order = { tick: sim.now() + 1, person: 1, kind: request.kind, x: request.x, y: request.y };
+      if (sim.order(order)) reply({ type: 'ordered', order });
+      break;
+    }
     case 'play':
       if (request.on && !playing) due = performance.now() + TICK;
       playing = request.on;

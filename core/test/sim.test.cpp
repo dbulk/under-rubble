@@ -101,6 +101,22 @@ TEST_CASE("they walk to what they're told to dig, dig it, and are named as who d
   CHECK(miner(sim).at.x == 19); // as soon as it's in reach
 }
 
+TEST_CASE("told to walk to a tile in mid-air, they pass through it once and carry on") {
+  Sim sim(1);
+  const Point beside{0, 22}; // a step up from where they start, over the ground
+  REQUIRE(miner(sim).at.x == beside.x);
+  REQUIRE(sim.land().front(beside.x, beside.y) == Tile::air);
+  REQUIRE_FALSE(core::stands(sim.land(), beside));
+  const auto next = above(ground(1, 10));
+  sim.order({1, 1, Kind::walk, beside});
+  settle(sim);
+  CHECK(core::stands(sim.land(), miner(sim).at));
+  sim.order({sim.now() + 1, 1, Kind::walk, beside});
+  sim.order({sim.now() + 1, 1, Kind::walk, next});
+  settle(sim);
+  CHECK(miner(sim).at == next);
+}
+
 TEST_CASE("digging takes the time that the tile does") {
   Sim sim(1);
   const auto under = ground(1, 0);

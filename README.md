@@ -35,7 +35,7 @@ The simulation is being rewritten in C++, in `core/`. The game doesn't use it ye
 
 | | |
 |---|---|
-| `npm start`, then open `/core.html` | the simulation by itself. Click to have the miner walk or dig, drag and scroll to look around, and add `?seed=2` for another world. Saving a C++ file builds it and reloads the page, or shows the errors over it |
+| `npm start`, then open `/core.html` | the simulation by itself. Click to have the miner walk or dig, drag and scroll to look around, press C to copy the run as a line for the lab, and add `?seed=2` for another world. Saving a C++ file builds it and reloads the page, or shows the errors over it |
 | `npm run core:test` | the C++ tests, with sanitizers on, then the replays in WebAssembly |
 | `npm run lab -- land 1 -8 -3 16 12` | the simulation without graphics. Here it makes the land for seed 1, from chunk -8, -3, for 16 chunks across and 12 down |
 | `npm run lab -- run 1 200 1:1:dig:1:24` | the same for a run, here of 200 ticks. Orders are a tick, a person, `walk`, `dig` or `stop`, and a tile |
