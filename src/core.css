@@ -17,7 +17,7 @@ footer { grid-area: status; gap: 1.25rem; border-top: 1px solid var(--line); col
 .space { flex: 1 }
 #keeping { color: var(--accent) }
 main { grid-area: world; position: relative; overflow: hidden }
-aside { grid-area: miner; overflow-y: auto; padding: 0.75rem; background: var(--panel); border-left: 1px solid var(--line) }
+aside { grid-area: miner; display: flex; flex-direction: column; min-height: 0; padding: 0.75rem; background: var(--panel); border-left: 1px solid var(--line) }
 canvas { position: absolute; width: 100%; height: 100%; touch-action: none }
 
 button, input, select { height: 2rem; padding: 0 0.7rem; border: 1px solid transparent; border-radius: 0.4rem; background: var(--raised); color: inherit; font: inherit }
@@ -57,6 +57,10 @@ p { margin: 0 0 0.5rem }
 .heading { display: flex; justify-content: space-between; align-items: center }
 .heading input { width: 4.25rem }
 .heading label { color: var(--chosen); font-size: 1rem; font-weight: 600 }
+#miner { flex: 1; min-height: 0; overflow-y: auto; margin-right: -0.75rem; padding-right: 0.75rem }
+#chest { padding-top: 0.75rem; border-top: 1px solid var(--line) }
+#chest h2 { margin-top: 0 }
+#chest p { margin: 0 }
 #miner .doing { margin: 0.75rem 0; font-size: 1rem }
 #miner .note { color: var(--accent) }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0 }
@@ -66,6 +70,16 @@ dd { margin: 0 }
 ol, ul { margin: 0; padding: 0; list-style: none }
 li { display: flex; gap: 0.5rem; padding: 0.2rem 0 }
 li + li { border-top: 1px solid var(--line) }
+.slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem 0.4rem; text-align: center; font-size: 0.7rem; line-height: 1.3 }
+.slots li { display: block; padding: 0; border: 0 }
+.slots li > div { display: flex; align-items: end; height: 2.25rem; margin-bottom: 0.2rem; overflow: hidden; border: 1px solid #5a4e43; border-radius: 0.3rem; background: var(--raised) }
+.slots li > div:empty { border-style: dashed; background: none }
+.slots li > div > div { width: 100%; box-shadow: inset 0 1px #fff6 }
+.slots span { display: block }
+.slots span:last-child { color: var(--quiet) }
+.slots li > div:empty + span { color: var(--quiet) }
+h2 span { float: right; color: var(--text) }
+#miner .room { margin: 0.4rem 0 0 }
 li .number { min-width: 1.2rem; color: var(--job); font-weight: 600 }
 li .place { margin-left: auto; color: var(--quiet) }
 

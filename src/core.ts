@@ -22,6 +22,7 @@ interface Exports {
   sim_person (sim: number, number: number): number
   sim_plan (sim: number, number: number): number
   sim_carried (sim: number, number: number): number
+  sim_chest (sim: number): number
   sim_crowd (sim: number, x: number, y: number, wide: number, tall: number): number
 }
 
@@ -120,12 +121,20 @@ export interface Plan {
   readonly sight: number
 }
 
+/** Some of one material */
+export interface Stack {
+  readonly material: Material
+  readonly count: number
+}
+
 /** What someone has on them */
 export interface Carried {
   /** How many they have, in use or not */
   readonly slots: number
+  /** How many things fit in one slot */
+  readonly holds: number
   /** The slots in use. A material can be in several, once one is full. */
-  readonly stacks: readonly { readonly material: Material, readonly count: number }[]
+  readonly stacks: readonly Stack[]
 }
 
 export interface Chest {
@@ -164,6 +173,8 @@ export interface Sim {
   person (number: number): Person | undefined
   plan (number: number): Plan | undefined
   carried (number: number): Carried | undefined
+  /** What's in the main chest, wherever it is: each material there is any of, in the order of TILES */
+  chest (): Stack[]
   /** Everyone in a rectangle of chunks, and the main chest, as numbers that are quick to send. readCrowd reads them. */
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
@@ -238,15 +249,16 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
   };
 }
 
-const CARRIED_START = 2; // numbers, before the slots in use
+const CARRIED_START = 3; // numbers, before the slots in use
 const EACH_STACK = 2;
 
 /** As sim_carried() in core/wasm/exports.cpp writes it */
 function readCarried (memory: ArrayBuffer, start: number): Carried {
-  const [slots, used] = new Int32Array(memory, start, CARRIED_START);
+  const [slots, holds, used] = new Int32Array(memory, start, CARRIED_START);
   const numbers = new Int32Array(memory, start, CARRIED_START + used * EACH_STACK);
   return {
     slots,
+    holds,
     stacks: Array.from({ length: used }, (_, i) => {
       const [tile, count] = numbers.subarray(CARRIED_START + i * EACH_STACK);
       return { material: TILES[tile] as Material, count };
@@ -298,6 +310,10 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       carried: number => {
         const start = core.sim_carried(sim, number);
         return start === 0 ? undefined : readCarried(core.memory.buffer, start);
+      },
+      chest: () => {
+        const counts = new Int32Array(core.memory.buffer, core.sim_chest(sim), TILES.length);
+        return TILES.flatMap((material, i) => material === 'air' || counts[i] === 0 ? [] : [{ material, count: counts[i] }]);
       },
       crowd: (x, y, wide, tall) => {
         const start = core.sim_crowd(sim, x, y, wide, tall);

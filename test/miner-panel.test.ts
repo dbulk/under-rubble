@@ -5,7 +5,7 @@ import type { Job, Person, Plan } from '../src/core.ts';
 import { MinerPanel } from '../src/miner-panel.ts';
 
 const person: Person = { number: 1, doing: 'nothing', at: { x: 0, y: 20 }, to: { x: 0, y: 20 }, part: 0, lasts: 0, jobs: 0, carrying: 0 };
-const about = (jobs: Job[]) => ({ number: 1, person, plan: { path: [], jobs, closest: undefined, tries: 0, sight: 12 } satisfies Plan, carried: { slots: 8, stacks: [] } });
+const about = (jobs: Job[]) => ({ number: 1, person, plan: { path: [], jobs, closest: undefined, tries: 0, sight: 12 } satisfies Plan, carried: { slots: 8, holds: 10, stacks: [] } });
 
 test('jobs are listed in order, and a long list is cut short', () => {
   const root = document.createElement('div');

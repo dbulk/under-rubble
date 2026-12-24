@@ -1,7 +1,7 @@
 /** Shows what the chosen miner is doing beside the world. For development only, like the rest of core.html. */
-import { carriedLines } from './carried.ts';
 import type { Carried, Person, Plan } from './core.ts';
 import { JOB_COLORS, summary } from './plan.ts';
+import { bagRoom, bagSlots, bagTotal, heading } from './slots.ts';
 
 const MOST_JOBS = 12; // listed
 
@@ -22,8 +22,7 @@ export class MinerPanel {
 
   show ({ number, person, plan, carried }: About): void {
     const about = person && plan && { ...summary(person, plan), jobs: plan.jobs.slice(0, MOST_JOBS), count: plan.jobs.length };
-    const bag = carried ? carriedLines(carried) : [];
-    const now = JSON.stringify([number, about, bag]);
+    const now = JSON.stringify([number, about, carried]);
     if (now === this.shown) return; // so that it can be selected
     this.shown = now;
     if (!about) {
@@ -41,13 +40,11 @@ export class MinerPanel {
       jobs.append(item);
     }
     const more = about.count - about.jobs.length;
-    const things = document.createElement('ul');
-    things.append(...bag.map(line => element('li', '', line)));
     this.root.replaceChildren(
       element('p', 'doing', about.doing),
       ...about.note === undefined ? [] : [element('p', 'note', about.note)],
       facts,
-      element('h2', '', 'Bag'), things,
+      ...carried ? [heading('Bag', bagTotal(carried)), bagSlots(carried), element('p', 'room', bagRoom(carried))] : [],
       element('h2', '', about.count === 0 ? 'No jobs' : `Jobs (${about.count})`), jobs,
       ...more > 0 ? [element('p', '', `and ${more} more`)] : []
     );

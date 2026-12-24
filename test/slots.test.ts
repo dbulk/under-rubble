@@ -1,0 +1,35 @@
+import './browser.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { bagRoom, bagSlots, bagTotal, ChestPanel } from '../src/slots.ts';
+
+const stacks = [{ material: 'earth', count: 10 }, { material: 'coal', count: 4 }, { material: 'earth', count: 7 }] as const;
+const words = (root: Element) => [...root.querySelectorAll('li')].map(slot => [...slot.querySelectorAll('span')].map(({ textContent }) => textContent.trim()).join(' ').trim());
+const heights = (root: Element) => [...root.querySelectorAll('li')].map(slot => slot.querySelector<HTMLElement>('div > div')?.style.height);
+
+test('a bag is every slot it has, each as full as it is', () => {
+  const bag = { slots: 4, holds: 10, stacks };
+  assert.deepEqual(words(bagSlots(bag)), ['earth 10 of 10', 'coal 4 of 10', 'earth 7 of 10', 'empty']);
+  assert.deepEqual(heights(bagSlots(bag)), ['100%', '40%', '70%', undefined]);
+  assert.equal(bagTotal(bag), '21 of 40');
+});
+
+test('it says what there is still room for', () => {
+  assert.equal(bagRoom({ slots: 8, holds: 10, stacks }), '5 empty slots');
+  assert.equal(bagRoom({ slots: 4, holds: 10, stacks }), '1 empty slot');
+  assert.equal(bagRoom({ slots: 3, holds: 10, stacks }), 'Only room for more coal, earth');
+  assert.equal(bagRoom({ slots: 1, holds: 10, stacks: [stacks[0]] }), 'Full');
+});
+
+test('the chest is listed by material, and not made again while it stays the same', () => {
+  const root = document.createElement('div');
+  const panel = new ChestPanel(root);
+  panel.show([]);
+  assert.equal(root.textContent, 'Main chest0Nothing yet');
+  panel.show([{ material: 'earth', count: 1234 }, { material: 'iron', count: 2 }]);
+  assert.equal(root.querySelector('h2 span')!.textContent, '1,236');
+  assert.deepEqual(words(root), ['earth 1,234', 'iron 2']);
+  const first = root.firstChild;
+  panel.show([{ material: 'earth', count: 1234 }, { material: 'iron', count: 2 }]);
+  assert.equal(root.firstChild, first);
+});
