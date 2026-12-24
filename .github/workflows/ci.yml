@@ -52,8 +52,12 @@ jobs:
           else
             core/run image
             docker tag "$name" "$kept"
-            # A PR from a fork may not write packages, and can go on without
-            docker push --quiet "$kept" || echo "::warning::The C++ tools image wasn't kept, so the next run builds it again"
+            # The first push of a new package can be denied, and then work. A PR from a fork may not push, and goes on without.
+            for try in 1 2 3; do
+              if docker push --quiet "$kept"; then pushed=1; break; fi
+              sleep 5
+            done
+            if [ -z "${pushed:-}" ]; then echo "::warning::The C++ tools image wasn't kept, so the next run builds it again"; fi
           fi
           docker logout ghcr.io
 
