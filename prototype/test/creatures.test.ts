@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CREATURES, MOST, PAUSE, SHY, type Creature } from '../src/creatures.ts';
-import { HEALTH } from '../src/falls.ts';
-import { Game, type GameEvent } from '../src/game.ts';
-import { AIR, EARTH, LADDER, STONE, TORCH } from '../src/tiles.ts';
-import { World } from '../src/world.ts';
+import { CREATURES, MOST, PAUSE, SHY, type Creature } from '../creatures.ts';
+import { HEALTH } from '../falls.ts';
+import { Game, type GameEvent } from '../game.ts';
+import { AIR, EARTH, LADDER, STONE, TORCH } from '../tiles.ts';
+import { World } from '../world.ts';
 
 const KEY: Readonly<Record<string, number>> = { '#': EARTH, H: LADDER, t: TORCH };
 const HARM = CREATURES.lurker.harm;

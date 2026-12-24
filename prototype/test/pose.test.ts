@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Game } from '../src/game.ts';
-import { pose, type Pose } from '../src/pose.ts';
-import { AIR, EARTH, LADDER } from '../src/tiles.ts';
-import { World } from '../src/world.ts';
+import { Game } from '../game.ts';
+import { pose, type Pose } from '../pose.ts';
+import { AIR, EARTH, LADDER } from '../tiles.ts';
+import { World } from '../world.ts';
 
 /** Open air over a floor of earth at row 6, with the digger standing on it */
 function flat (x = 5): Game {

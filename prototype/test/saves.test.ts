@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { loadWorld, saveWorld } from '../src/saves.ts';
+import { loadWorld, saveWorld } from '../saves.ts';
 
 // Just enough of IndexedDB: transactions run one after another, as ones that write do, and complete after their last request
 const stored = new Map<string, unknown>();

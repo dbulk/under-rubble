@@ -1,20 +1,20 @@
 // A bot that plays from bare hands to an iron pickaxe, digs granite at the bottom and comes back up, through the orders a player has: tap, nudge, make, holding and step.
-// node test/bot.ts [how many seeds] [the first] [--seen]
+// node prototype/test/bot.ts [how many seeds] [the first] [--seen]
 // It knows more than a player could: it reads the whole world, so it sees ore in the dark and where there's a way.
 // With --seen it only goes for what has been lit or close by, and digs about to find the rest.
 // Even then it knows roughly how deep each thing lies, and every way that's open on the way up.
 import { isDeepStrictEqual } from 'node:util';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { clear } from '../src/creatures.ts';
-import { HARM, HEALTH } from '../src/falls.ts';
-import { Game, type GameEvent } from '../src/game.ts';
-import { ITEM_NAMES, type ItemName } from '../src/items.ts';
-import { STEP } from '../src/loop.ts';
-import { Paths } from '../src/paths.ts';
-import { RECIPES } from '../src/recipes.ts';
-import { AIR, COPPER, EARTH, GRANITE, IRON, STONE, TRUNK } from '../src/tiles.ts';
-import type { Point } from '../src/world.ts';
+import { clear } from '../creatures.ts';
+import { HARM, HEALTH } from '../falls.ts';
+import { Game, type GameEvent } from '../game.ts';
+import { ITEM_NAMES, type ItemName } from '../items.ts';
+import { STEP } from '../loop.ts';
+import { Paths } from '../paths.ts';
+import { RECIPES } from '../recipes.ts';
+import { AIR, COPPER, EARTH, GRANITE, IRON, STONE, TRUNK } from '../tiles.ts';
+import type { Point } from '../world.ts';
 
 const LIMIT = 2 * 60 * 60; // seconds of play before giving up on a seed
 const LOOK = 24; // steps from one look around to the next, which is a tenth of a second

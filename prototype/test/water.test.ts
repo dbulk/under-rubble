@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { Game } from '../src/game.ts';
-import { seeded } from '../src/random.ts';
-import { AIR, EARTH, GRANITE, LADDER, PLANKS, TORCH, TRUNK } from '../src/tiles.ts';
-import { sprout } from '../src/trees.ts';
-import { FLOWS, FULL } from '../src/water.ts';
-import { World, generate } from '../src/world.ts';
+import { Game } from '../game.ts';
+import { seeded } from '../random.ts';
+import { AIR, EARTH, GRANITE, LADDER, PLANKS, TORCH, TRUNK } from '../tiles.ts';
+import { sprout } from '../trees.ts';
+import { FLOWS, FULL } from '../water.ts';
+import { World, generate } from '../world.ts';
 
 const KEY: Readonly<Record<string, number>> = { '#': EARTH, H: LADDER, t: TORCH, g: GRANITE, p: PLANKS };
 

@@ -39,7 +39,7 @@ document.querySelector('under-rubble').setAttribute('effects-volume', '0.5');
 
 `npm install`, then `npm start` to play it, `npm test` and `npm run lint` to check it, and `npm run build` to write it to `dist/`, which needs Docker. Pushing a version tag publishes a release.
 
-The simulation is being rewritten in C++, in `core/`. The game doesn't use it yet, though every build includes it, as `core.wasm`. You need Docker, and no C++ tools of your own: `core/run` keeps them in a container, which it builds the first time.
+The simulation is being rewritten in C++, in `core/`. The game doesn't use it yet, though every build includes it, as `core.wasm`. What's released is still the first version, in `prototype/`, while `src/` and `test/` are for the C++. You need Docker, and no C++ tools of your own: `core/run` keeps them in a container, which it builds the first time.
 
 | | |
 |---|---|

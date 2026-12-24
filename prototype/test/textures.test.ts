@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BOTTOM, LEFT, PATTERN_NAMES, RIGHT, TEXELS, TOP, VARIANTS, grassy, openSides, pattern, variant } from '../src/textures.ts';
-import { AIR, EARTH, LADDER, TRUNK } from '../src/tiles.ts';
-import { World } from '../src/world.ts';
+import { BOTTOM, LEFT, PATTERN_NAMES, RIGHT, TEXELS, TOP, VARIANTS, grassy, openSides, pattern, variant } from '../textures.ts';
+import { AIR, EARTH, LADDER, TRUNK } from '../tiles.ts';
+import { World } from '../world.ts';
 
 test('a place always has the same version, and they are spread evenly with no pattern', () => {
   assert.deepEqual([variant(0, 0), variant(1, 0), variant(0, 1), variant(100, 50), variant(255, 95)], [0, 6, 5, 3, 1]);

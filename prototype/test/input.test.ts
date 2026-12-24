@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Camera } from '../src/camera.ts';
-import { Touches } from '../src/input.ts';
+import { Camera } from '../camera.ts';
+import { Touches } from '../input.ts';
 
 test('a small slip is still a tap, and a drag is not', () => {
   const touches = new Touches();

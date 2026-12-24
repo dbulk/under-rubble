@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isRunning, look, press, settle, wait } from './browser.ts';
-import type { Game } from '../src/game.ts';
+import { isRunning, look, press, settle, wait } from '../../test/browser.ts';
+import type { Game } from '../game.ts';
 
-await import('../src/main.ts'); // once there's a browser for it
+await import('../main.ts'); // once there's a browser for it
 
 type Rubble = HTMLElement & { game: Game, state: string };
 
