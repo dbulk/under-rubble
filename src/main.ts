@@ -1,7 +1,8 @@
+import { el } from '@dbulk/game-shell';
+import { Shell, type Content } from '@dbulk/game-shell/shell';
 import { Bar } from './bar.ts';
 import { bench } from './bench.ts';
 import { Camera } from './camera.ts';
-import { el } from './dom.ts';
 import { HEALTH } from './falls.ts';
 import { Game } from './game.ts';
 import { Touches, keyDirection } from './input.ts';
@@ -9,7 +10,8 @@ import { ITEMS } from './items.ts';
 import { Loop } from './loop.ts';
 import { Renderer } from './renderer.ts';
 import { loadWorld, saveWorld } from './saves.ts';
-import { Shell, type Content } from './shell.ts';
+import { Sound } from './sound.ts';
+import styles from './styles.ts';
 
 const HELP = `Tap the ground or a tree to walk there and dig it. Tap anywhere open to walk there. Tap something deeper and the way to it is marked, and dug through whatever your pickaxe can manage, but never through what you built. Tap a job again, or anywhere marked on the way to it, to cancel it. A red one can't be reached yet.
 
@@ -36,6 +38,7 @@ const GROWL = 8; // seconds from one to the next, at least
 const FLASH = 0.8; // seconds that an injury shows
 
 class GameElement extends Shell {
+  protected readonly sound = new Sound(this.volume);
   private game = Game.create(Date.now());
   private camera = new Camera(this.game.world);
   private following = true; // until the view is dragged away
@@ -47,12 +50,13 @@ class GameElement extends Shell {
   private hurtLeft = 0; // seconds
   private warned = -AGAIN; // when, by the game's clock
   private growled = -GROWL;
+  private readonly makeButton = this.button('Make', () => { this.openBench(); });
   private readonly touches = new Touches();
   private readonly resizing = new ResizeObserver(() => { this.draw(); });
   private readonly loop = new Loop((dt) => { this.step(dt); }, (elapsed) => { this.fade(elapsed); this.draw(); });
 
   constructor () {
-    super('Under Rubble');
+    super({ name: 'Under Rubble', prefix: 'under-rubble:', styles });
     const { canvas } = this.renderer;
     canvas.role = 'img';
     canvas.ariaLabel = 'A world of earth, stone and caves, seen from the side';
@@ -69,7 +73,7 @@ class GameElement extends Shell {
     }, { passive: false });
     this.page.prepend(canvas);
     this.page.append(this.health, this.note, this.bar.element);
-    this.page.querySelector('header')?.prepend(this.button('Make', () => { this.openBench(); }), this.button('Find Me', () => { this.following = true; }));
+    this.page.querySelector('header')?.prepend(this.makeButton, this.button('Find Me', () => { this.following = true; }));
   }
 
   protected newGame (): void {
@@ -87,6 +91,7 @@ class GameElement extends Shell {
 
   protected setPlaying (playing: boolean): void {
     this.touches.cancel();
+    this.makeButton.disabled = !playing;
     if (playing) {
       this.loop.start();
     } else {

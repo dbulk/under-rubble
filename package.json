@@ -27,5 +27,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@dbulk/game-shell": "https://github.com/dbulk/game-shell/releases/download/v0.1.0/dbulk-game-shell-0.1.0.tgz"
   }
 }

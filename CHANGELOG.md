@@ -15,3 +15,4 @@
 - Earth, stone, granite, ores and planks have textures, open sides have edges, and grass grows on earth under the sky
 - The digger is now someone with a helmet and a pickaxe, who walks, climbs, falls, digs and builds
 - A damaged save is repaired where it can be, and one that can't be used is kept as a copy instead of being written over
+- For sites: set `byline` or `byline-logo` to put your name or logo on the start screen

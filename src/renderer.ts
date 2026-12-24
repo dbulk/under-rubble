@@ -1,6 +1,6 @@
+import { reducedMotion } from '@dbulk/game-shell';
 import type { Camera } from './camera.ts';
 import { drawDigger } from './digger.ts';
-import { reducedMotion } from './dom.ts';
 import type { Game } from './game.ts';
 import { BRIGHTEST } from './light.ts';
 import { drawCreature, drawTile, skyColor } from './looks.ts';
