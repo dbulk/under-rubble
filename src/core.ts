@@ -17,6 +17,7 @@ interface Exports {
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
   sim_plan (sim: number, number: number): number
+  sim_carried (sim: number, number: number): number
   sim_crowd (sim: number, x: number, y: number, wide: number, tall: number): number
 }
 
@@ -101,6 +102,14 @@ export interface Plan {
   readonly sight: number
 }
 
+/** What someone has on them */
+export interface Carried {
+  /** How many they have, in use or not */
+  readonly slots: number
+  /** The slots in use. A material can be in several, once one is full. */
+  readonly stacks: readonly { readonly material: Material, readonly count: number }[]
+}
+
 export interface Chest {
   readonly at: Point
   /** How many things are in it */
@@ -129,6 +138,7 @@ export interface Sim {
   changes (x: number, y: number): number
   person (number: number): Person | undefined
   plan (number: number): Plan | undefined
+  carried (number: number): Carried | undefined
   /** Everyone in a rectangle of chunks, and the chests, as numbers that are quick to send. readCrowd reads them. */
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
@@ -191,6 +201,22 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
   };
 }
 
+const CARRIED_START = 2; // numbers, before the slots in use
+const EACH_STACK = 2;
+
+/** As sim_carried() in core/wasm/exports.cpp writes it */
+function readCarried (memory: ArrayBuffer, start: number): Carried {
+  const [slots, used] = new Int32Array(memory, start, CARRIED_START);
+  const numbers = new Int32Array(memory, start, CARRIED_START + used * EACH_STACK);
+  return {
+    slots,
+    stacks: Array.from({ length: used }, (_, i) => {
+      const [tile, count] = numbers.subarray(CARRIED_START + i * EACH_STACK);
+      return { material: TILES[tile] as Material, count };
+    })
+  };
+}
+
 export function readCrowd (numbers: Int32Array): Crowd {
   const [people, chests] = numbers;
   const after = 2 + people * EACH_PERSON;
@@ -232,6 +258,10 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       plan: number => {
         const start = core.sim_plan(sim, number);
         return start === 0 ? undefined : readPlan(core.memory.buffer, start);
+      },
+      carried: number => {
+        const start = core.sim_carried(sim, number);
+        return start === 0 ? undefined : readCarried(core.memory.buffer, start);
       },
       crowd: (x, y, wide, tall) => {
         const start = core.sim_crowd(sim, x, y, wide, tall);
