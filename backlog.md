@@ -38,6 +38,7 @@ The work goes in three stages, one after the other:
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause, go on a tick at a time, and play faster, up to as fast as it goes, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and can follow them (`src/miner-panel.ts` is the panel about them). Their bag is drawn as its slots, and what's in the main chest by material (`src/slots.ts`, from `sim_carried` and `sim_chest`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` and `give` are the only ones that take a material so far, and `clear` the only one that takes a size. `clear` digs out a rectangle, which can be a shaft, a level tunnel or a room, a row at a time from the top, so that there's always a floor to stand on (`Job` in `core/src/sim.hpp`). Where there's a cave under the last row, they place the floor that's missing (`holeUnder` and `aim` in `core/src/sim.cpp`). With nothing to place they come back for it at the end, and if they still have nothing, take tiles from the walls or a low roof. On a trip to the chest from the middle of a room they keep a few tiles for it. They build in what they've cleared only when there's no other way home, and then go over the room again.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. `/core.html` keeps one in the browser and carries on with it (`src/keeper.ts`), saved every 10 seconds and when the page is hidden or paused. It's saved in parts, so only the chunks that changed are written again. The game can use the same file.
+- `npm run report` says whether a change made miners better. It has the crowd in `src/busywork.ts` dig in WebAssembly, and gives their orders to `lab report`, which counts what they do from outside the simulation (`Watcher` in `core/lab/report.hpp`).
 - A run in `/core.html` can be saved as a scenario, a JSON file of the seed and every order (`src/scenario.ts`, with its schema made from `ORDERS`), and played back there or in the lab, with `npm run scenario`, to the same hash. After a change to the rules an old one comes to a different hash, and says so. One with a kind of order that's gone is refused.
 - The game itself is still the TypeScript prototype, in `prototype/` with its tests, and doesn't use the C++. `src/main.ts` is what puts it in the release. Its rules and tests are there to learn from. Build nothing more on it.
 
@@ -70,24 +71,23 @@ Mostly `core/src`, its tests, and the replays.
 
 Then the items, one at a time, in this order.
 
-1. **A report from the lab.** It only gives a hash and how long ticks take, so nothing says whether a change made miners better. Add `lab report`, for several seeds, with how people's time is spent, how many trips home used a way already open, tiles dug on the way home and tiles lost, how long a tick takes, and a picture of the world every so often. Have it run the crowd that `src/busywork.ts` orders, so that it's the same one as in the page. `lab bench` for 1,200 ticks no longer times any hauling, as nobody's bag is full by then, so run it for longer. Done when one command shows what a change did, against the figures under "How it's going".
-2. **Jobs that can be interrupted.** A full bag is a special case now: a `trip` flag on jobs, and `giveUp()` in `core/src/sim.cpp`, which knows about it. Fetching wood, sleeping and curiosity all need the same: put a job off, do another first, then carry on, or give up on both. Make it one general thing. Give the count of ticks spent waiting for someone its own name too, as it shares `tries` with looks for a way. Done when `trip` is gone, and the report comes out about the same.
-3. **One list of what's in a save.** Everything about a person, a job and an order is written out three times by hand, to save, load and hash, and a new kind of job is spread over many files (`place` took 13 and `clear` 19). Done when a new field is added in one place for all three, and a test fails if the names of jobs, or of what someone is doing, differ between C++ and `src/core.ts`, as it does for orders now.
-4. **Get the speed back.** Putting floors in rooms (#51) made an average tick nearly twice as long, even with no rooms being cleared: 0.10 to 0.18 ms for 1,000 miners, natively. Find out why. Drop chunks that nobody has changed from memory too, as only tests call `World::forget()`. Done when it's near 0.10 again, or there's a good reason that it isn't. This is well inside the 50 ms there are, so do it once and move on.
-5. **Mend a way instead of digging a new one.** Nearly every trip home digs a new way, though they came down by one that's still there. A search for an open way needs all of it to be open, and one drop into a cave breaks it: of 98 drops on 40 first ways down that couldn't be climbed back, 93 were at caves. Then they dig from there, seeing only 12 tiles.
+1. **Jobs that can be interrupted.** A full bag is a special case now: a `trip` flag on jobs, and `giveUp()` in `core/src/sim.cpp`, which knows about it. Fetching wood, sleeping and curiosity all need the same: put a job off, do another first, then carry on, or give up on both. Make it one general thing. Give the count of ticks spent waiting for someone its own name too, as it shares `tries` with looks for a way. Done when `trip` is gone, and the report comes out about the same.
+2. **One list of what's in a save.** Everything about a person, a job and an order is written out three times by hand, to save, load and hash, and a new kind of job is spread over many files (`place` took 13 and `clear` 19). Done when a new field is added in one place for all three, and a test fails if the names of jobs, or of what someone is doing, differ between C++ and `src/core.ts`, as it does for orders now.
+3. **Get the speed back.** Putting floors in rooms (#51) made an average tick nearly twice as long, even with no rooms being cleared: 0.10 to 0.18 ms for 1,000 miners, natively. Find out why. Drop chunks that nobody has changed from memory too, as only tests call `World::forget()`. Done when it's near 0.10 again, or there's a good reason that it isn't. This is well inside the 50 ms there are, so do it once and move on.
+4. **Mend a way instead of digging a new one.** Nearly every trip home digs a new way, though they came down by one that's still there. A search for an open way needs all of it to be open, and one drop into a cave breaks it: of 98 drops on 40 first ways down that couldn't be climbed back, 93 were at caves. Then they dig from there, seeing only 12 tiles.
    - Measure it again first, as ladders may have helped.
    - Try this before anything else: let the search for an open way cross a small gap, at the cost of a ladder or a few tiles. Nobody has to remember anything, so it takes no memory, and could save time, as they'd search and dig less.
    - Only if that isn't enough, have each remember a few places on their way down, and head for the last one.
    - Making long drops cost more was tried, and made no difference.
 
    Done when most trips home use a way that was there, and a tick takes no longer than before. If it costs more than it saves, take it out and say so here.
-6. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. They come after 3, which makes them cheap:
+5. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. They come after 2, which makes them cheap:
    - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
    - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
    - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
    - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
-7. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
-8. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
+6. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+7. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
 
 Then stage 2 is complete.
 
@@ -120,11 +120,37 @@ Roles and managers come after, as in the plan.
 
 ## How it's going
 
-Measured on 24 December 2026, after #51, with the 20 miners that `src/busywork.ts` keeps digging, to compare with later:
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 24 December 2026, after #57. Replace them when a change makes a difference that's meant to last.
 
-- **Time spent on trips to the chest and back:** 64% after 20 minutes of play, and 77% after an hour, with seed 1.
-- **Trips home by a way already open:** 0 to 2% in 20 minutes, with seeds 1 to 4. About two thirds of the time going home is spent digging, and 41 to 47% of all the tiles dug are dug on the way home.
-- **A tick:** 0.18 ms on average for 1,000 miners, natively, from `npm run lab -- bench 1 4000 scatter:999:4096:1024`. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
+```
+20 miners, 20 minutes of play            seed 1    seed 2    seed 3    seed 4       all
+time on trips to the chest and back       63.9%     66.4%     66.7%     63.4%     65.1%
+  going home                              44.7%     51.8%     51.9%     46.9%     48.8%
+  coming back                             19.2%     14.6%     14.9%     16.6%     16.3%
+time working                              34.4%     30.6%     31.1%     35.0%     32.7%
+time with nothing to do                    1.7%      3.0%      2.2%      1.6%      2.1%
+
+of the time going home, digging           67.7%     68.0%     65.9%     67.1%     67.1%
+  moving                                  27.7%     25.2%     27.4%     27.6%     26.9%
+  placing                                  4.4%      6.6%      6.5%      5.1%      5.7%
+
+trips home                                  122       101       104       120       447
+  by a way already open                    0.8%      1.0%      1.9%      0.0%      0.9%
+  given up on                              0.0%      0.0%      0.0%      0.0%      0.0%
+tiles dug on each                          59.7      87.9      81.5      71.4      74.3
+tiles placed on each                       21.8      45.2      45.9      29.5      34.8
+
+tiles dug                                 18463     18870     18916     19274     75523
+  on the way home                         43.3%     53.3%     51.7%     46.3%     48.7%
+  lost                                    29.2%     27.8%     27.1%     29.9%     28.5%
+tiles in the chest                         8416      6640      6936      8114     30106
+
+average tick, in ms                      0.0034    0.0037    0.0040    0.0036    0.0037
+worst tick, in ms                          0.32      0.54      0.86      0.16      0.86
+```
+
+- **After an hour,** trips to the chest and back take 77% of the time with seed 1, from `npm run report -- --seeds 1 --minutes 60`.
+- **A tick for 1,000 miners** is 0.18 ms on average, natively, which the report prints too. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
 
 ## To decide
 

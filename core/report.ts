@@ -1,0 +1,136 @@
+// Shows whether miners are any better at what they do: how the crowd in /core.html spends its time, with several
+// seeds, and pictures of what they made. The crowd is ordered by src/busywork.ts, in the WebAssembly build, and then
+// the lab plays those orders again and counts, which also checks that both builds come to the same hash.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { Busywork } from '../src/busywork.ts';
+import { TICKS_PER_SECOND, labOrder, loadCore } from '../src/core.ts';
+import { draw, takeSnapshot, toPng, type Snapshot } from './picture.ts';
+
+const BIG_CROWD = ['bench', '1', '4000', 'scatter:999:4096:1024']; // as in backlog.md, to compare with
+
+function fail (why: string): never {
+  console.error(why);
+  process.exit(1);
+}
+
+function options () {
+  try {
+    const { values } = parseArgs({
+      options: {
+        seeds: { type: 'string', default: '1,2,3,4' },
+        miners: { type: 'string', default: '20' },
+        minutes: { type: 'string', default: '20' },
+        every: { type: 'string', default: '5' }
+      }
+    });
+    const [miners, minutes, every] = [values.miners, values.minutes, values.every].map(Number);
+    const seeds = values.seeds.split(',');
+    if (![miners, minutes, every].every(number => Number.isInteger(number) && number > 0)) throw new Error('Those have to be whole numbers, from 1.');
+    if (!seeds.every(seed => /^\d+$/.test(seed) && BigInt(seed) < 2n ** 64n)) throw new Error('Seeds are whole numbers, with commas between them.');
+    return { seeds, miners, minutes, every };
+  } catch (error) {
+    fail(`${(error as Error).message}
+usage: npm run report -- [--seeds 1,2,3,4] [--miners 20] [--minutes 20] [--every 5]
+  where minutes are of play, with a picture every so many`);
+  }
+}
+
+function run (args: readonly string[], input = ''): string {
+  const { status, stdout } = spawnSync(fileURLToPath(new URL('run', import.meta.url)), args, {
+    input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'], maxBuffer: 2 ** 26
+  });
+  if (status !== 0) fail(`core/run ${args[0]} failed.`);
+  return stdout;
+}
+
+const { seeds, miners, minutes, every } = options();
+run(['wasm']);
+const core = await loadCore(readFileSync(new URL('build/wasm/core.wasm', import.meta.url)));
+const folder = fileURLToPath(new URL('build/report/', import.meta.url));
+rmSync(folder, { recursive: true, force: true });
+mkdirSync(folder, { recursive: true });
+
+type Counts = Readonly<Record<string, number>>;
+
+function report (seed: string): Counts {
+  const ticks = minutes * 60 * TICKS_PER_SECOND;
+  const sim = core.start(BigInt(seed));
+  const orders: string[] = [];
+  const busywork = new Busywork(sim, miners, order => { if (sim.order(order)) orders.push(labOrder(order)); });
+  const snapshots: Snapshot[] = [];
+  const times: number[] = []; // in minutes
+  while (sim.now() < ticks) {
+    busywork.give();
+    sim.tick();
+    const time = sim.now() / 60 / TICKS_PER_SECOND;
+    if (time % every !== 0 && time !== minutes) continue;
+    snapshots.push(takeSnapshot(sim));
+    times.push(time);
+  }
+  const hash = sim.hash();
+  sim.free();
+  draw(core, BigInt(seed), snapshots).forEach((picture, i) => {
+    writeFileSync(`${folder}seed-${seed}-minute-${String(times[i]).padStart(String(minutes).length, '0')}.png`, toPng(picture));
+  });
+
+  const lines = run(['lab', 'report', seed, String(ticks), '-'], orders.join('\n')).trim().split('\n').map(line => line.split(' '));
+  const { hash: came, ...counts } = Object.fromEntries(lines) as Record<string, string>;
+  if (came !== hash) fail(`Seed ${seed} came to ${came} in the lab, and ${hash} in WebAssembly.`);
+  return Object.fromEntries(Object.entries(counts).map(([name, value]) => [name, Number(value)]));
+}
+
+const DOING = ['waiting', 'moving', 'digging', 'placing'];
+const on = (counts: Counts, ...errands: string[]): number =>
+  errands.flatMap(errand => DOING.map(doing => counts[`${errand}-${doing}`])).reduce((sum, ticks) => sum + ticks, 0);
+const all = (counts: Counts): number => on(counts, 'nothing', 'work', 'home', 'back');
+const percent = (part: number, whole: number): string => whole === 0 ? '-' : `${(part / whole * 100).toFixed(1)}%`;
+const each = (sum: number, count: number): string => count === 0 ? '-' : (sum / count).toFixed(1);
+
+const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string] | undefined)[] = [
+  ['time on trips to the chest and back', counts => percent(on(counts, 'home', 'back'), all(counts))],
+  ['  going home', counts => percent(on(counts, 'home'), all(counts))],
+  ['  coming back', counts => percent(on(counts, 'back'), all(counts))],
+  ['time working', counts => percent(on(counts, 'work'), all(counts))],
+  ['time with nothing to do', counts => percent(on(counts, 'nothing'), all(counts))],
+  undefined,
+  ['of the time going home, digging', counts => percent(counts['home-digging'], on(counts, 'home'))],
+  ['  moving', counts => percent(counts['home-moving'], on(counts, 'home'))],
+  ['  placing', counts => percent(counts['home-placing'], on(counts, 'home'))],
+  undefined,
+  ['trips home', counts => String(counts.trips)],
+  ['  by a way already open', counts => percent(counts.open, counts.trips)],
+  ['  given up on', counts => percent(counts.trips - counts.arrived, counts.trips)],
+  ['tiles dug on each', counts => each(counts['dug-on-trips'], counts.trips)],
+  ['tiles placed on each', counts => each(counts['placed-on-trips'], counts.trips)],
+  undefined,
+  ['tiles dug', counts => String(counts.dug)],
+  ['  on the way home', counts => percent(counts['dug-home'], counts.dug)],
+  ['  lost', counts => percent(counts.lost, counts.dug)],
+  ['tiles in the chest', counts => String(counts.hauled)],
+  undefined,
+  ['average tick, in ms', counts => counts['average-ms'].toFixed(4)],
+  ['worst tick, in ms', counts => counts['worst-ms'].toFixed(2)]
+];
+
+const results = seeds.map(report);
+// For all of them together, so that a seed with more trips counts for more. Only times aren't sums.
+const total = Object.fromEntries(Object.keys(results[0]).map(name => {
+  const values = results.map(counts => counts[name]);
+  const sum = values.reduce((a, b) => a + b, 0);
+  return [name, name === 'worst-ms' ? Math.max(...values) : name === 'average-ms' ? sum / values.length : sum];
+}));
+const columns = seeds.length > 1 ? [...results, total] : results;
+const heads = [...seeds.map(seed => `seed ${seed}`), ...seeds.length > 1 ? ['all'] : []];
+const line = (name: string, values: readonly string[]) =>
+  console.log(name.padEnd(37) + values.map((value, i) => value.padStart(Math.max(heads[i].length, 8) + 2)).join(''));
+console.log();
+line(`${miners} miners, ${minutes} minutes of play`, heads);
+for (const row of ROWS) {
+  if (row === undefined) console.log();
+  else line(row[0], columns.map(row[1]));
+}
+console.log(`\n${BIG_CROWD.join(' ')}\n${run(['lab', ...BIG_CROWD])}`);
+console.log(`Pictures of the world are in ${folder}, with what was dug in cream, what was built in purple, people in red and the chest in green.`);

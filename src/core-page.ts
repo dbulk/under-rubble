@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, ORDERS, TILES, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
+import { CHUNK, ORDERS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
@@ -8,14 +8,13 @@ import { icon } from './icons.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { drawPlan } from './plan.ts';
 import { ChestPanel } from './slots.ts';
-import { TILE_COLORS } from './tile-colors.ts';
+import { colorOf } from './tile-colors.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
 const SPEEDS = [1, 2, 5, 20, Infinity]; // times
 const GLIDE = 250; // ms or so for the view to catch up with someone it follows
 const BRIEFLY = 4000; // ms
 const STILL = 4; // pixels the pointer can move and still be clicking
-const COLORS = TILES.map(tile => TILE_COLORS[tile]); // by number
 
 const canvas = document.querySelector('canvas')!;
 const message = document.querySelector<HTMLOutputElement>('#message')!;
@@ -70,12 +69,7 @@ function paint ({ front, back }: Piece): OffscreenCanvas {
   const picture = new OffscreenCanvas(CHUNK, CHUNK);
   const tiles = picture.getContext('2d')!;
   const image = tiles.createImageData(CHUNK, CHUNK);
-  for (let i = 0; i < front.length; i++) {
-    const wall = front[i] === 0 && back[i] !== 0; // a cave, which shows the wall behind it in the dark
-    const [red, green, blue] = COLORS[wall ? back[i] : front[i]];
-    const light = wall ? 0.35 : 1;
-    image.data.set([red * light, green * light, blue * light, 255], i * 4);
-  }
+  for (let i = 0; i < front.length; i++) image.data.set([...colorOf(front[i], back[i]), 255], i * 4);
   tiles.putImageData(image, 0, 0);
   return picture;
 }
