@@ -105,7 +105,7 @@ function frame (time: number): void {
   context.imageSmoothingEnabled = false;
   for (const { x, y, picture } of chunks.values()) context.drawImage(picture, ...box(x * CHUNK, y * CHUNK, CHUNK));
 
-  const { person: { doing, at, to, part, lasts, jobs }, tick } = news!;
+  const { person: { doing, at, to, part, lasts, jobs, carrying }, tick } = news!;
   // Nothing changes between ticks, so the part of one gone by since can be filled in
   const since = Math.min(1, Math.max(0, time - heard) / 1000 * TICKS_PER_SECOND);
   const done = lasts === 0 ? 0 : Math.min(1, part + since / lasts);
@@ -116,7 +116,7 @@ function frame (time: number): void {
   const moved = doing === 'moving' ? done : 0;
   context.fillStyle = '#ffc933';
   context.fillRect(...box(at.x + (to.x - at.x) * moved, at.y + (to.y - at.y) * moved, 1));
-  output.textContent = `Click to dig, or to walk to somewhere open. Esc stops.\nDrag to look around, scroll to zoom. Home goes back to the miner.\nC copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.\ntick ${tick}, ${doing}, ${jobs} to do\n${hash ? `${hash.value} at tick ${hash.tick}` : ''}`;
+  output.textContent = `Click to dig, or to walk to somewhere open. Esc stops.\nDrag to look around, scroll to zoom. Home goes back to the miner.\nC copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.\ntick ${tick}, ${doing}, ${jobs} to do, carrying ${carrying}\n${hash ? `${hash.value} at tick ${hash.tick}` : ''}`;
 }
 
 let press: { readonly id: number, readonly x: number, readonly y: number, dragging: boolean } | undefined;

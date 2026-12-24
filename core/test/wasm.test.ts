@@ -49,10 +49,11 @@ test('an order can be given and watched from TypeScript', async () => {
   assert.equal(sim.order({ tick: 0, person: 1, kind: 'dig', x, y: y + 1 }), false);
   assert.equal(sim.order({ tick: 1, person: 1, kind: 'dig', x, y: y + 1 }), true);
   sim.tick(4);
-  assert.deepEqual(sim.person(1), { doing: 'digging', at: { x, y }, to: { x, y: y + 1 }, part: 0.5, lasts: 6, jobs: 1 });
+  assert.deepEqual(sim.person(1), { doing: 'digging', at: { x, y }, to: { x, y: y + 1 }, part: 0.5, lasts: 6, jobs: 1, carrying: 0 });
   sim.tick(20);
   assert.equal(tile(), 0);
   assert.equal(sim.person(1)!.at.y, y + 1);
+  assert.equal(sim.person(1)!.carrying, 1);
   sim.free();
 });
 
