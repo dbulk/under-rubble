@@ -1,0 +1,72 @@
+import './browser.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ORDERS } from '../src/core.ts';
+import { OrderForm, type Part, type Wanted } from '../src/order-form.ts';
+
+function open<Kind extends string> (kinds: Record<Kind, readonly Part[]>) {
+  const root = document.createElement('div');
+  document.body.replaceChildren(root);
+  const given: Wanted<Kind>[] = [];
+  const form = new OrderForm(root, kinds, wanted => { given.push(wanted); });
+  const press = (name: string) => { [...root.querySelectorAll('button')].find(({ textContent }) => textContent === name)!.click(); };
+  return { root, form, given, press };
+}
+
+test('every kind of order has a button, and can be given', () => {
+  const { form, given, press } = open(ORDERS);
+  for (const kind of Object.keys(ORDERS)) {
+    press(kind);
+    form.click({ x: 3, y: -4 });
+    form.putDown();
+  }
+  assert.deepEqual(given.map(({ kind }) => kind), Object.keys(ORDERS));
+});
+
+test('one that needs only a miner is given at once, and leaves clicks alone', () => {
+  const { form, given, press } = open({ stop: ['person'] });
+  press('stop');
+  assert.deepEqual(given, [{ kind: 'stop', x: 0, y: 0 }]);
+  assert.equal(form.click({ x: 1, y: 1 }), false);
+  assert.equal(form.putDown(), false);
+});
+
+test('one with a tile is held for every click, until it is put down', () => {
+  const { root, form, given, press } = open({ dig: ['person', 'tile'] });
+  press('dig');
+  assert.ok(root.querySelector('select')!.closest('label')!.hidden);
+  assert.equal(form.click({ x: 1, y: 2 }), true);
+  assert.equal(form.click({ x: 3, y: 4 }), true);
+  assert.deepEqual(given, [{ kind: 'dig', x: 1, y: 2 }, { kind: 'dig', x: 3, y: 4 }]);
+  press('dig');
+  assert.equal(form.click({ x: 5, y: 6 }), false);
+  press('dig');
+  assert.equal(form.putDown(), true);
+  assert.equal(form.click({ x: 5, y: 6 }), false);
+  assert.equal(given.length, 2);
+});
+
+test('a tile can be typed, but not left out', () => {
+  const { root, given, press } = open({ dig: ['person', 'tile'] });
+  press('dig');
+  press('Give');
+  assert.deepEqual(given, []);
+  const [x, y] = root.querySelectorAll('input');
+  x.value = '-7';
+  y.value = '30';
+  press('Give');
+  assert.deepEqual(given, [{ kind: 'dig', x: -7, y: 30 }]);
+});
+
+test('a kind that takes a material asks for one, with or without a tile', () => {
+  const { root, form, given, press } = open({ place: ['person', 'tile', 'material'], want: ['person', 'material'] });
+  press('place');
+  const select = root.querySelector('select')!;
+  assert.equal(select.closest('label')!.hidden, false);
+  select.value = 'coal';
+  form.click({ x: 1, y: 2 });
+  press('want');
+  assert.equal(form.click({ x: 1, y: 2 }), false);
+  press('Give');
+  assert.deepEqual(given, [{ kind: 'place', x: 1, y: 2, material: 'coal' }, { kind: 'want', x: 0, y: 0, material: 'coal' }]);
+});

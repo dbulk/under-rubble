@@ -12,7 +12,7 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
 - The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload into chests and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`).
-- Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who and what is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chests, and the page can add miners and chests and give anyone orders.
+- Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who and what is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chests. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself.
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` is the only one that takes a material so far.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
@@ -44,9 +44,8 @@ Mostly `core/src`, its tests, and the replays.
 
 Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files beside them. For development only, like the rest of `/core.html`.
 
-1. **A panel for the simulator.** Plain DOM beside the view, to set the seed and how many miners, choose someone, and give any order. It's made from the definition of orders, so a new kind shows up by itself. Done when everything the keys do can be done from it, and `place` needs no work here.
-2. **Pause, and a tick at a time,** with the chosen miner's jobs and path drawn. They have to be sent from `core/wasm/exports.cpp` first, which is the one C++ file this track changes. Done when it's possible to see why someone did something silly.
-3. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
+1. **Pause, and a tick at a time,** with the chosen miner's jobs and path drawn. They have to be sent from `core/wasm/exports.cpp` first, which is the one C++ file this track changes. Done when it's possible to see why someone did something silly.
+2. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
 
 ### Track C: tools
 

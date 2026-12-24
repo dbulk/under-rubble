@@ -4,11 +4,51 @@
 <title>Under Rubble: core</title>
 <!-- For development only: the C++ simulation by itself. It isn't in the release. -->
 <style>
-  body { margin: 0; height: 100vh; overflow: hidden; background: #17130f; color: #d9cbb8; font: 0.9rem ui-monospace, monospace }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none }
-  output { position: absolute; left: 0.5rem; top: 0.5rem; max-width: 45rem; padding: 0.5rem; background: #17130fcc; white-space: pre-line; pointer-events: none }
+  body { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; margin: 0; height: 100vh; overflow: hidden; background: #17130f; color: #d9cbb8; font: 0.85rem ui-monospace, monospace; color-scheme: dark }
+  canvas { display: block; width: 100%; height: 100vh; touch-action: none }
+  #message { position: absolute; left: 0.5rem; top: 0.5rem; max-width: 45rem; padding: 0.5rem; background: #17130fcc; white-space: pre-line; pointer-events: none }
+  aside { box-sizing: border-box; height: 100vh; overflow-y: auto; padding: 0.75rem; border-left: 1px solid #4a3d30 }
+  section { margin-bottom: 1.25rem }
+  h2 { margin: 0 0 0.5rem; font-size: 1em; color: #ffc933 }
+  p { margin: 0.5rem 0 }
+  aside output { display: block; margin: 0.5rem 0; white-space: pre-line; overflow-wrap: anywhere }
+  form, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem }
+  [hidden] { display: none }
+  label { display: flex; align-items: center; gap: 0.4rem }
+  input { width: 5.5rem }
+  button, input, select { font: inherit }
+  button[aria-pressed=true] { background: #ffc933; color: #17130f }
 </style>
 <canvas></canvas>
-<output>Building the C++. The first time takes a while, as it downloads the tools: the terminal shows how far it is.</output>
+<output id="message">Building the C++. The first time takes a while, as it downloads the tools: the terminal shows how far it is.</output>
+<aside>
+  <section>
+    <h2>World</h2>
+    <form>
+      <label>seed<input name="seed" required pattern="[0-9]+" title="A whole number, from 0"></label>
+      <label>busy miners<input name="miners" type="number" required min="0" step="1"></label>
+      <button>Start again</button>
+    </form>
+    <output id="world"></output>
+    <button id="copy" type="button">Copy run for the lab</button>
+  </section>
+  <section>
+    <h2>Chosen miner</h2>
+    <div class="row">
+      <label>number<input id="chosen" type="number" required min="1" max="4294967295" step="1" value="1"></label>
+      <button id="find" type="button">Go to</button>
+    </div>
+    <output id="miner"></output>
+  </section>
+  <section id="orders">
+    <h2>Orders</h2>
+  </section>
+  <section>
+    <h2>In the world</h2>
+    <p>Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. With an order held, a click gives that instead.</p>
+    <p>Drag to look around, scroll to zoom.</p>
+    <p>At the pointer: M adds a miner, B puts a chest, U has the chosen miner unload into it. Esc stops them, Home goes to them, and C copies the run.</p>
+  </section>
+</aside>
 <script type="module" src="./core-page.ts"></script>
 </html>

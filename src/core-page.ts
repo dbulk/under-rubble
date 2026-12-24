@@ -1,7 +1,8 @@
 import wasm from 'core.wasm';
-import { CHUNK, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
+import { CHUNK, ORDERS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
+import { OrderForm } from './order-form.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
 const STILL = 4; // pixels the pointer can move and still be clicking
@@ -9,7 +10,11 @@ const STILL = 4; // pixels the pointer can move and still be clicking
 const COLORS = [[126, 166, 196], [121, 85, 58], [112, 110, 112], [8, 8, 12], [201, 120, 62], [186, 160, 140], [78, 74, 92], [92, 62, 36], [20, 18, 22]];
 
 const canvas = document.querySelector('canvas')!;
-const output = document.querySelector('output')!;
+const message = document.querySelector<HTMLOutputElement>('#message')!;
+const worldText = document.querySelector<HTMLOutputElement>('#world')!;
+const minerText = document.querySelector<HTMLOutputElement>('#miner')!;
+const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
+const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
 const context = canvas.getContext('2d')!;
 const worker = new Worker(new URL('./core-worker.ts', import.meta.url), { type: 'module' });
 const ask = (request: Request): void => { worker.postMessage(request); };
@@ -27,7 +32,6 @@ const seed = BigInt(asked.get('seed') ?? 1);
 const miners = Number(asked.get('miners') ?? 0);
 let chosen = 1; // whose orders are being given
 const orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
-let copied = 0; // when
 let drawing = false; // which waits to know where to look
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
@@ -46,13 +50,17 @@ function paint ({ front, back }: Piece): OffscreenCanvas {
 
 worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
   if (data.type === 'failed') {
-    output.textContent = data.why;
+    message.textContent = data.why;
+    message.hidden = false;
     return;
   }
   if (data.type === 'found') {
     camera.x = data.at.x + 0.5;
     camera.y = data.at.y + 0.5;
-    if (!drawing) requestAnimationFrame(frame);
+    if (!drawing) {
+      message.hidden = true;
+      requestAnimationFrame(frame);
+    }
     drawing = true;
     return;
   }
@@ -65,7 +73,10 @@ worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
     if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
   }
 });
-worker.addEventListener('error', ({ message }) => { output.textContent = message || 'The worker could not start.'; });
+worker.addEventListener('error', event => {
+  message.textContent = event.message || 'The worker could not start.';
+  message.hidden = false;
+});
 
 /** The place in the world, in tiles, under one on the page */
 function toWorld (x: number, y: number): Point {
@@ -143,15 +154,25 @@ function frame (time: number): void {
   }
   if (mine) drawPerson(mine, '#ff5fa2');
 
-  output.textContent = [
-    'Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. Esc stops them.',
-    'At the pointer: M adds a miner, B puts a chest, U has the chosen miner unload into it.',
-    'Drag to look around, scroll to zoom. Home goes to the chosen miner.',
-    `C copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.`,
-    `tick ${news?.tick ?? 0}, ${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
-    `miner ${chosen}: ${mine ? `${mine.doing}, ${mine.jobs} to do, carrying ${mine.carrying}` : 'not around here'}`,
+  const over = pointer && toWorld(pointer.x, pointer.y);
+  say(worldText, [
+    `tick ${news?.tick ?? 0}`,
+    `${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
+    `pointer at ${over ? `${Math.floor(over.x)}, ${Math.floor(over.y)}` : '-'}`,
     hash ? `${hash.value} at tick ${hash.tick}` : ''
-  ].join('\n');
+  ]);
+  if (news?.chosen.number === chosen) { // and not whoever was before
+    const { person } = news.chosen;
+    say(minerText, person
+      ? [`${person.doing} at ${person.at.x}, ${person.at.y}`, `${person.jobs} to do, carrying ${person.carrying}`]
+      : [`There's no miner ${chosen}`]);
+  }
+}
+
+/** Only when it's different, so that it can be selected */
+function say (output: HTMLOutputElement, lines: string[]): void {
+  const text = lines.join('\n');
+  if (output.textContent !== text) output.textContent = text;
 }
 
 let press: { readonly id: number, readonly x: number, readonly y: number, dragging: boolean } | undefined;
@@ -192,14 +213,25 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
   ask({ type: 'order', person: chosen, kind, x: Math.floor(x), y: Math.floor(y) });
 };
 
+const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
+  ask({ type: 'order', person: chosen, ...wanted });
+});
+
+function choose (number: number): void {
+  chosen = number;
+  ask({ type: 'choose', person: number });
+}
+
 function click (place: Point): void {
+  if (orderForm.click({ x: Math.floor(place.x), y: Math.floor(place.y) })) return;
   const now = performance.now();
   const under = crowd.people.filter(person => {
     const { x, y } = corner(person, now);
     return place.x >= x && place.x < x + 1 && place.y >= y && place.y < y + 1;
   });
   if (under.length > 0) { // clicking again goes through those in the same place
-    chosen = under[(under.findIndex(({ number }) => number === chosen) + 1) % under.length].number;
+    choose(under[(under.findIndex(({ number }) => number === chosen) + 1) % under.length].number);
+    chosenInput.value = String(chosen);
     return;
   }
   const [x, y] = [Math.floor(place.x), Math.floor(place.y)];
@@ -220,26 +252,40 @@ canvas.addEventListener('wheel', event => {
   camera.y += before.y - after.y;
 }, { passive: false });
 
+const COPY = copyButton.textContent;
 async function copyRun (): Promise<void> {
   if (news === undefined) return;
   const line = labLine(seed, news.tick, orders);
   try {
     await navigator.clipboard.writeText(line);
-    copied = performance.now();
+    copyButton.textContent = 'Copied';
+    setTimeout(() => { copyButton.textContent = COPY; }, 2000);
   } catch { // it needs permission, and an address that's secure or on this machine
     prompt('Copy this:', line);
   }
 }
 
 const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['b', 'chest'], ['u', 'unload']]);
-addEventListener('keydown', ({ key, ctrlKey, metaKey }) => {
+const find = (): void => { ask({ type: 'find', person: chosen }); };
+addEventListener('keydown', ({ key, ctrlKey, metaKey, target }) => {
+  if (key === 'Escape' && orderForm.putDown()) return;
+  if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return; // they're typing
   if (key === 'Escape') order('stop', { x: 0, y: 0 });
-  if (key === 'Home') ask({ type: 'find', person: chosen });
+  if (key === 'Home') find();
   if (ctrlKey || metaKey) return;
   if (key.toLowerCase() === 'c') void copyRun();
   const kind = AT_POINTER.get(key.toLowerCase());
   if (kind !== undefined && pointer !== undefined) order(kind, toWorld(pointer.x, pointer.y));
 });
+
+document.querySelector('#find')!.addEventListener('click', find);
+copyButton.addEventListener('click', () => { void copyRun(); });
+chosenInput.addEventListener('input', () => {
+  if (chosenInput.validity.valid) choose(chosenInput.valueAsNumber);
+});
+// Sending this form loads the page again, with these in its address
+document.querySelector<HTMLInputElement>('[name=seed]')!.value = String(seed);
+document.querySelector<HTMLInputElement>('[name=miners]')!.value = String(miners);
 
 // The world waits while nobody can see it
 const play = (): void => { ask({ type: 'play', on: !document.hidden }); };
