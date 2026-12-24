@@ -86,6 +86,11 @@ function toWorld (x: number, y: number): Point {
   return { x: camera.x + (x - canvas.clientWidth / 2) / camera.zoom, y: camera.y + (y - canvas.clientHeight / 2) / camera.zoom };
 }
 
+function tileAt (x: number, y: number): Point {
+  const place = toWorld(x, y);
+  return { x: Math.floor(place.x), y: Math.floor(place.y) };
+}
+
 function watchScreen (): void {
   const first = toWorld(0, 0);
   const last = toWorld(canvas.clientWidth, canvas.clientHeight);
@@ -159,14 +164,28 @@ function frame (time: number): void {
   if (about?.person && about.plan) drawPlan(context, { across, down, scale }, about.person, corner(about.person, time), about.plan);
   if (mine) drawPerson(mine, '#ff5fa2');
 
-  const over = pointer && toWorld(pointer.x, pointer.y);
+  // Every frame, as the world can move under a mouse that doesn't
+  const over = pointer && tileAt(pointer.x, pointer.y);
+  const aiming = orderForm.point(over);
+  if (over) markTile(box(over.x, over.y, 1), aiming ? '#ffc933' : '#ffffff');
+
   say(worldText, [
     `tick ${news?.tick ?? 0}${paused ? ', paused' : ''}`,
     `${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
-    `pointer at ${over ? `${Math.floor(over.x)}, ${Math.floor(over.y)}` : '-'}`,
+    `pointer at ${over ? `${over.x}, ${over.y}` : '-'}`,
     hash ? `${hash.value} at tick ${hash.tick}` : ''
   ]);
   if (about) say(minerText, about.person && about.plan ? planLines(about.person, about.plan) : [`There's no miner ${chosen}`]);
+}
+
+/** Around the outside, so that even a small tile can still be seen, with a dark edge to show up on any color */
+function markTile ([x, y, wide, tall]: readonly [number, number, number, number], color: string): void {
+  const line = Math.max(1, Math.round(1.5 * devicePixelRatio));
+  for (const [out, stroke] of [[line * 1.5, '#17130f'], [line / 2, color]] as const) {
+    context.lineWidth = line;
+    context.strokeStyle = stroke;
+    context.strokeRect(x - out, y - out, wide + out * 2, tall + out * 2);
+  }
 }
 
 /** Only when it's different, so that it can be selected */

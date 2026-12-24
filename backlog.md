@@ -39,9 +39,8 @@ Mostly `core/src`, its tests, and the replays.
 
 Mostly `src/core-page.ts`, `src/core-worker.ts`, `src/core.html` and new files beside them. For development only, like the rest of `/core.html`.
 
-1. **Pick a tile by pointing.** The tile under the mouse is marked in the world, and its coordinates go into the order being held as the mouse moves, with no click or typing needed to choose it. Done when any order that takes a tile can be aimed that way.
-2. **See what a miner carries.** For now the panel only says how many things. Show each material and how many, and how many slots are left. It has to be sent from `core/wasm/exports.cpp`, the one C++ file this track changes. Done when the chosen miner's inventory can be read in the panel, and changes as they dig, place and unload.
-3. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
+1. **See what a miner carries.** For now the panel only says how many things. Show each material and how many, and how many slots are left. It has to be sent from `core/wasm/exports.cpp`, the one C++ file this track changes. Done when the chosen miner's inventory can be read in the panel, and changes as they dig, place and unload.
+2. **Scenarios.** A seed, a number of miners and orders, as JSON with a schema, to save, load and play back. It turns into the lab's lines too. Done when a run seen in the page can be kept as a file, and comes to the same hash when it's played again there and in the lab.
 
 ### Track C: tools
 
