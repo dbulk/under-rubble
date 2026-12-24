@@ -152,7 +152,7 @@ async function handle (request: Request): Promise<void> {
     case 'watch': watch.move(request.area); break;
     case 'order':
       changed ||= playback !== undefined;
-      give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y, material: request.material });
+      give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y, material: request.material, size: request.size });
       break;
     case 'choose':
       chosen = request.person;

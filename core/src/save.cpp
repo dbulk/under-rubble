@@ -36,6 +36,17 @@ Point takePoint(Reader& reader) {
   return {x, y};
 }
 
+void add(Writer& writer, Size size) {
+  writer.add(size.wide);
+  writer.add(size.tall);
+}
+
+Size takeSize(Reader& reader) {
+  const auto wide = reader.take<std::int32_t>();
+  const auto tall = reader.take<std::int32_t>();
+  return {wide, tall};
+}
+
 /** As runs of the same value: how many, and what */
 template <typename Value> void add(Writer& writer, const Layer<Value>& layer) {
   for (std::size_t at = 0; at < chunkTiles;) {
@@ -95,6 +106,10 @@ void add(Writer& writer, const Person& person) {
     add(writer, job.at);
     writer.add(job.material);
     writer.add(static_cast<std::uint8_t>(job.trip));
+    if (job.kind != Job::Kind::clear) continue;
+    add(writer, job.corner);
+    add(writer, job.size);
+    writer.add(static_cast<std::uint8_t>(job.fromRight));
   }
   writer.add(static_cast<std::uint32_t>(person.path.size()));
   for (const auto step : person.path) add(writer, step);
@@ -122,13 +137,24 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   }
   const auto jobs = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < jobs && reader.good(); ++i) {
-    const auto kind = reader.take(Job::Kind::place);
+    const auto kind = reader.take(Job::Kind::clear);
     const auto at = takePoint(reader);
     const auto material = reader.take(static_cast<Tile>(kinds.size() - 1));
     const bool trip = reader.take(std::uint8_t{1}) != 0;
     if ((kind == Job::Kind::place) != (material != Tile::air)) reader.refuse();
     if (trip && kind != Job::Kind::unload && kind != Job::Kind::walk) reader.refuse();
-    person.jobs.push_back({kind, at, material, trip});
+    Job job{.kind = kind, .at = at, .material = material, .trip = trip};
+    if (kind == Job::Kind::clear) {
+      job.corner = takePoint(reader);
+      job.size = takeSize(reader);
+      job.fromRight = reader.take(std::uint8_t{1}) != 0;
+      // The order of these matters, as sums with a corner out of reach could overflow
+      const auto [wide, tall] = job.size;
+      if (!World::holds(World::placeOf(job.corner.x, job.corner.y)) || wide < 1 || wide > longestSide ||
+          tall < 1 || tall > longestSide || !job.clears(at))
+        reader.refuse();
+    }
+    person.jobs.push_back(job);
   }
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) person.path.push_back(takePoint(reader));
@@ -206,6 +232,7 @@ std::vector<std::uint8_t> Sim::save() const {
     writer.add(order.kind);
     add(writer, order.at);
     writer.add(order.material);
+    add(writer, order.size);
   }
   world.save(writer);
   writer.add(checksum(writer.bytes));
@@ -242,6 +269,7 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
     order.kind = reader.take(orderKinds.back().kind);
     order.at = takePoint(reader);
     order.material = reader.take(static_cast<Tile>(kinds.size() - 1));
+    order.size = takeSize(reader);
     if (!sim.order(order)) reader.refuse(); // its tick has been
   }
   sim.world.load(reader);

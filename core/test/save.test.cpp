@@ -23,10 +23,12 @@ constexpr std::size_t ending = 8; // the checksum
 Sim busy() {
   Sim sim(1);
   for (std::int32_t x = 1; x < 6; ++x) sim.order({1, 1, Kind::dig, {x, core::surface(1, x)}});
+  sim.order({1, 1, Kind::clear, {7, core::surface(1, 7) + 1}, core::Tile::air, {4, 2}});
   sim.order({1, 1, Kind::walk, {40, core::surface(1, 40) - 1}});
   sim.order({2, 1, Kind::unload, {}});
   sim.order({400, 1, Kind::dig, {30, core::surface(1, 30)}});
   sim.order({400, 1, Kind::stop, {}});
+  sim.order({400, 1, Kind::clear, {9, 30}, core::Tile::air, {3, 5}});
   while (sim.land().changedBy(3, core::surface(1, 3)) == 0) sim.tick();
   while (sim.person(1)->doing != core::Person::Doing::digging) sim.tick();
   return sim;
