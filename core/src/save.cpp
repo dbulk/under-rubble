@@ -1,7 +1,8 @@
 // What a save is made of, all in one place. Raise saveVersion whenever any of it changes.
 //
 // It starts with a mark, the two versions, the seed and the tick, then has the people, what's in the
-// chest, the orders waiting and the chunks that changed, and ends with a checksum of everything before it.
+// chest, the orders waiting, how many chunks changed and each of those, and ends with a checksum of
+// everything before it. One in parts is the same, cut before each chunk, without the checksum.
 #include "bytes.hpp"
 #include "generate.hpp"
 #include "hash.hpp"
@@ -182,18 +183,18 @@ Person takePerson(Reader& reader, std::uint64_t now) {
 }
 
 void World::save(Writer& writer) const {
-  const auto places = changed();
-  writer.add(static_cast<std::uint32_t>(places.size()));
-  for (const auto place : places) {
-    const auto& chunk = chunks.at(place);
-    writer.add(place.x);
-    writer.add(place.y);
-    writer.add(chunk.changes);
-    add(writer, chunk.front);
-    add(writer, chunk.back);
-    add(writer, chunk.water);
-    add(writer, chunk.changedBy);
-  }
+  for (const auto place : changed()) saveChunk(writer, place);
+}
+
+void World::saveChunk(Writer& writer, Place place) const {
+  const auto& chunk = chunks.at(place);
+  writer.add(place.x);
+  writer.add(place.y);
+  writer.add(chunk.changes);
+  add(writer, chunk.front);
+  add(writer, chunk.back);
+  add(writer, chunk.water);
+  add(writer, chunk.changedBy);
 }
 
 void World::load(Reader& reader) {
@@ -220,7 +221,7 @@ void World::load(Reader& reader) {
   }
 }
 
-std::vector<std::uint8_t> Sim::save() const {
+std::vector<std::uint8_t> Sim::saveStart() const {
   Writer writer;
   writer.add(mark);
   writer.add(saveVersion);
@@ -239,6 +240,19 @@ std::vector<std::uint8_t> Sim::save() const {
     writer.add(order.material);
     add(writer, order.size);
   }
+  writer.add(static_cast<std::uint32_t>(world.changed().size()));
+  return std::move(writer.bytes);
+}
+
+std::vector<std::uint8_t> Sim::saveChunk(Place place) const {
+  Writer writer;
+  world.saveChunk(writer, place);
+  return std::move(writer.bytes);
+}
+
+std::vector<std::uint8_t> Sim::save() const {
+  Writer writer;
+  writer.bytes = saveStart();
   world.save(writer);
   writer.add(checksum(writer.bytes));
   return std::move(writer.bytes);
@@ -249,8 +263,11 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
   if (bytes.size() < ending) return std::nullopt;
   const auto body = bytes.first(bytes.size() - ending);
   if (Reader(bytes.last(ending)).take<std::uint64_t>() != checksum(body)) return std::nullopt;
+  return loadParts(body);
+}
 
-  Reader reader(body);
+std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
+  Reader reader(bytes);
   if (reader.take<std::uint32_t>() != mark || reader.take<std::uint32_t>() != saveVersion ||
       reader.take<std::uint32_t>() != generatorVersion)
     return std::nullopt;
