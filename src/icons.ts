@@ -1,0 +1,26 @@
+/** Small line drawings for buttons, 24 across. For development only, like the rest of core.html. */
+const LINES = {
+  play: 'M7 4l13 8-13 8z',
+  pause: 'M8 5v14M16 5v14',
+  step: 'M5 5l10 7-10 7zM19 5v14',
+  pointer: 'M5 3l14 8-6 2-3 6z',
+  walk: 'M4 12h15M13 6l6 6-6 6',
+  dig: 'M4 9c5-6 11-6 16 0M12 5v16',
+  stop: 'M6 6h12v12H6z',
+  join: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-9 14-9 14 0M19 8v6M16 11h6',
+  unload: 'M12 3v10M8 9l4 4 4-4M4 14v6h16v-6',
+  place: 'M4 12h16v8H4zM12 3v6M9 6l3 3 3-3'
+};
+
+/** Undefined if there's none by that name, such as for a new kind of order */
+export function icon (name: string): SVGSVGElement | undefined {
+  if (!(name in LINES)) return;
+  const space = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(space, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(space, 'path');
+  path.setAttribute('d', LINES[name as keyof typeof LINES]);
+  svg.append(path);
+  return svg;
+}

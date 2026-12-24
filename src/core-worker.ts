@@ -18,8 +18,8 @@ export type Request =
   | { readonly type: 'play', readonly on: boolean }
   /** One tick, and no more until it's told to play */
   | { readonly type: 'step' }
-  /** Plays the rest of a scenario as fast as it can */
-  | { readonly type: 'skip' }
+  /** How many times faster than usual to play, or Infinity for as fast as it can */
+  | { readonly type: 'speed', readonly times: number }
   /** Asks for the hash now, to go in a scenario */
   | { readonly type: 'keep' };
 
@@ -49,16 +49,17 @@ export type Reply =
   | { readonly type: 'failed', readonly why: string };
 
 const TICK = 1000 / TICKS_PER_SECOND; // ms
-const CATCH_UP = 5; // ticks at once. Any more that are owed are dropped.
+const CATCH_UP = 250; // ms of ticks at once. Any more that are owed are dropped.
+const FRAME = 1000 / 60; // ms. There's no use in telling the page more often.
 const LOOKING = 8; // ms at a time, so that a big view can't hold up the ticks
-const SKIPPING = 50; // ms at a time, between showing how far it is
+const WORKING = 50; // ms of ticks at a time, when there are more to do, between showing how far it is
 
 let sim: Sim;
 let watch: Watch;
 let busywork: Busywork;
 let playback: Playback | undefined; // until the end of it
 let changed = false; // that it was given other orders too
-let skipping = false;
+let speed = 1;
 let orders: Order[] = []; // that the page hasn't been told of
 let chosen = 1;
 let untold = false; // that someone else was chosen
@@ -80,7 +81,7 @@ function advance (): News['hash'] {
   const hash = regularHash();
   if (playback?.after()) {
     playback = undefined;
-    playing = skipping = false;
+    playing = false;
     reply({ type: 'ended', tick: sim.now(), hash: sim.hash(), changed });
   }
   return hash;
@@ -96,18 +97,16 @@ function turn (step = false): void {
   clearTimeout(timer);
   const before = sim.now();
   let hash = step ? advance() : undefined;
-  if (skipping) {
-    const stop = performance.now() + SKIPPING;
-    while (skipping && performance.now() < stop) hash = advance() ?? hash;
-    due = performance.now() + TICK;
-  }
+  const each = TICK / speed; // 0 at full speed, when one is always due
+  const stop = performance.now() + WORKING;
+  due = Math.max(due, performance.now() - CATCH_UP);
   while (playing && due <= performance.now()) {
-    if (sim.now() - before === CATCH_UP) {
-      due = performance.now() + TICK;
+    hash = advance() ?? hash;
+    due += each;
+    if (performance.now() >= stop) {
+      due = performance.now() + each;
       break;
     }
-    hash = advance() ?? hash;
-    due += TICK;
   }
 
   const pieces: Piece[] = [];
@@ -124,8 +123,8 @@ function turn (step = false): void {
     orders = [];
     untold = false;
   }
-  if (more || skipping) timer = setTimeout(() => { turn(); }, 0);
-  else if (playing) timer = setTimeout(() => { turn(); }, Math.max(0, due - performance.now()));
+  if (more || (playing && speed === Infinity)) timer = setTimeout(() => { turn(); }, 0);
+  else if (playing) timer = setTimeout(() => { turn(); }, Math.max(FRAME, due - performance.now()));
 }
 
 function find (number: number): void {
@@ -160,12 +159,14 @@ async function handle (request: Request): Promise<void> {
       break;
     case 'find': find(request.person); break;
     case 'play':
-      if (request.on && !playing) due = performance.now() + TICK;
+      if (request.on && !playing) due = performance.now() + TICK / speed;
       playing = request.on;
-      skipping &&= playing;
       break;
-    case 'step': playing = skipping = false; break;
-    case 'skip': playing = skipping = playback !== undefined; break;
+    case 'step': playing = false; break;
+    case 'speed':
+      speed = request.times;
+      due = performance.now() + TICK / speed;
+      break;
   }
   turn(request.type === 'step');
   if (request.type === 'keep') reply({ type: 'kept', tick: sim.now(), hash: sim.hash() });

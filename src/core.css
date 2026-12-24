@@ -1,0 +1,74 @@
+/* For development only, like the rest of core.html */
+:root {
+  --back: #14110e; --panel: #1e1a16; --raised: #2b2520; --hover: #3a322b; --line: #3a322b;
+  --text: #ece3d8; --quiet: #a8998a; --accent: #ffc933; --chosen: #ff5fa2;
+  color-scheme: dark; accent-color: var(--accent);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  display: grid; grid-template: "bar bar" 3rem "world miner" minmax(0, 1fr) "status status" 1.75rem / minmax(0, 1fr) 18rem;
+  margin: 0; height: 100vh; overflow: hidden; background: var(--back); color: var(--text);
+  font: 0.8125rem/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+header, footer { display: flex; align-items: center; gap: 0.75rem; padding: 0 0.75rem; background: var(--panel); white-space: nowrap }
+header { grid-area: bar; border-bottom: 1px solid var(--line) }
+footer { grid-area: status; gap: 1.25rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: 0.75rem }
+.space { flex: 1 }
+main { grid-area: world; position: relative; overflow: hidden }
+aside { grid-area: miner; overflow-y: auto; padding: 0.75rem; background: var(--panel); border-left: 1px solid var(--line) }
+canvas { position: absolute; width: 100%; height: 100%; touch-action: none }
+
+button, input, select { height: 2rem; padding: 0 0.7rem; border: 1px solid transparent; border-radius: 0.4rem; background: var(--raised); color: inherit; font: inherit }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; cursor: pointer }
+button:hover { background: var(--hover) }
+button[aria-pressed=true], button.main { background: var(--accent); color: #1c1712 }
+input, select { background: var(--back); border-color: var(--line) }
+input { width: 6rem }
+input:user-invalid { border-color: #ff7a6b }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+label { display: flex; align-items: center; gap: 0.5rem }
+h2 { margin: 1rem 0 0.4rem; color: var(--quiet); font-size: 0.75rem; font-weight: 600 }
+p { margin: 0 0 0.5rem }
+.group { display: flex; gap: 0.4rem }
+#pause { width: 5.5rem }
+.segments { display: flex; padding: 2px; border-radius: 0.5rem; background: var(--back) }
+.segments button { height: 1.75rem; padding: 0 0.6rem }
+.segments button:not([aria-pressed=true], :hover) { background: none }
+
+#message, #notice { position: absolute; top: 0.75rem; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 1.5rem); padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--panel); box-shadow: 0 4px 16px #0008 }
+#message { white-space: pre-line; pointer-events: none }
+#notice { display: flex; align-items: center; gap: 0.75rem; overflow-wrap: anywhere }
+#notice button { width: 1.75rem; height: 1.75rem; padding: 0; flex: none }
+
+#orders { position: absolute; bottom: 0.75rem; left: 50%; translate: -50%; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; width: max-content; max-width: calc(100% - 1.5rem) }
+#orders > * { padding: 0.35rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--panel); box-shadow: 0 4px 16px #0008 }
+#orders .tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2rem }
+#orders .tools button { flex-direction: column; gap: 0.1rem; width: 3.6rem; height: 2.9rem; padding: 0; font-size: 0.7rem }
+#orders .tools button:not([aria-pressed=true], :hover) { background: none }
+#orders hr { margin: 0.3rem 0.2rem; border: 0; border-left: 1px solid var(--line) }
+#orders form { width: 32rem; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem }
+#orders form p { width: 100%; margin: 0; color: var(--quiet) }
+#orders .row { display: flex; gap: 0.6rem }
+
+.heading { display: flex; justify-content: space-between; align-items: center }
+.heading input { width: 4.25rem }
+.heading label { color: var(--chosen); font-size: 1rem; font-weight: 600 }
+#miner .doing { margin: 0.75rem 0; font-size: 1rem }
+#miner .note { color: var(--accent) }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0 }
+dt { color: var(--quiet) }
+dd { margin: 0 }
+#miner dd { text-align: right }
+ol, ul { margin: 0; padding: 0; list-style: none }
+li { display: flex; gap: 0.5rem; padding: 0.2rem 0 }
+li + li { border-top: 1px solid var(--line) }
+li .number { min-width: 1.2rem; color: var(--job); font-weight: 600 }
+li .place { margin-left: auto; color: var(--quiet) }
+
+[popover] { position: fixed; inset: 3.4rem 0.5rem auto auto; width: 22rem; max-height: calc(100vh - 6rem); overflow-y: auto; margin: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--panel); color: var(--text); box-shadow: 0 8px 32px #000a }
+[popover] h2:first-child { margin-top: 0 }
+[popover] form { display: grid; gap: 0.5rem }
+[popover] form label { justify-content: space-between }
+[popover] form input { width: 11rem }

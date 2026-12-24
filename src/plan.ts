@@ -1,26 +1,28 @@
 /** Shows what someone means to do, in words and over the world. For development only, like the rest of core.html. */
 import type { Person, Plan, Point } from './core.ts';
 
-const MOST_LINES = 12; // jobs written out
 const LEGIBLE = 12; // pixels a tile, before the jobs are numbered
 const PATH = '#ff5fa2';
-const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a' } as const;
+export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a' } as const;
 
-/** What they're at, and what comes after it */
-export function planLines (person: Person, { path, jobs, closest, tries, sight }: Plan): string[] {
-  const { doing, at, to } = person;
-  const lines = [
-    `at ${at.x}, ${at.y}, ${doing === 'nothing' ? 'doing nothing' : `${doing} ${to.x}, ${to.y}`}`,
-    `sees ${sight} tiles`,
-    `${path.length} steps planned, ${jobs.length} jobs`
-  ];
-  if (closest !== undefined) lines.push(`got within about ${closest} steps, and has looked ${tries} times since without getting closer`);
-  else if (jobs[0]?.kind === 'place' && tries > 0) lines.push(`has waited ${tries} ticks for someone in the way`);
-  for (const [i, { kind, x, y, material }] of jobs.slice(0, MOST_LINES).entries()) {
-    lines.push(`${i + 1}. ${kind} ${x}, ${y}${material === undefined ? '' : ` ${material}`}`);
-  }
-  if (jobs.length > MOST_LINES) lines.push(`and ${jobs.length - MOST_LINES} more`);
-  return lines;
+/** What they're at, and how it goes */
+export interface Summary {
+  readonly doing: string
+  /** Names and values */
+  readonly facts: readonly (readonly [string, string])[]
+  /** Whether they're having trouble */
+  readonly note: string | undefined
+}
+
+export function summary ({ doing, at, to }: Person, { path, jobs, closest, tries, sight }: Plan): Summary {
+  let note: string | undefined;
+  if (closest !== undefined && tries > 0) note = `Looked ${tries} ${tries === 1 ? 'time' : 'times'} without getting closer`;
+  else if (jobs[0]?.kind === 'place' && tries > 0) note = `Has waited ${tries} ticks for someone in the way`;
+  return {
+    doing: doing === 'nothing' ? 'Doing nothing' : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
+    facts: [['At', `${at.x}, ${at.y}`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
+    note
+  };
 }
 
 /** How to get from tiles in the world to pixels on the canvas */
