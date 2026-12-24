@@ -32,6 +32,20 @@ TEST_CASE("moving to a fuller one keeps what doesn't fit") {
   CHECK(from.total() == 10);
 }
 
+TEST_CASE("one is taken out at a time, and a slot that's empty can be used again") {
+  Inventory bag(2);
+  bag.add(Tile::earth, core::mostInSlot + 1);
+  bag.remove(Tile::coal); // there's none
+  CHECK(bag.total() == core::mostInSlot + 1);
+  bag.remove(Tile::earth);
+  CHECK(bag.stacks().size() == 1);
+  CHECK(bag.hasRoom(Tile::coal));
+  bag.remove(Tile::earth);
+  CHECK(bag.total() == core::mostInSlot - 1);
+  CHECK(bag.has(Tile::earth));
+  CHECK_FALSE(bag.has(Tile::coal));
+}
+
 TEST_CASE("what's dug is carried, and unloaded at a chest") {
   Sim sim(1);
   const auto ground = [](std::int32_t x) { return Point{x, core::surface(1, x)}; };
