@@ -53,7 +53,8 @@ preset() {
   if command -v flock > /dev/null; then flock 9; fi
   # Only the first configure needs the network, for doctest
   if [ ! -f "$core/build/$1/build.ninja" ]; then CORE_NETWORK=bridge quietly tools cmake --preset "$1"; fi
-  tools cmake --build --preset "$1" "${@:2}"
+  # Without this a failed build would go on to run the old one, as set -e is off in a function before &&
+  tools cmake --build --preset "$1" "${@:2}" || return
   exec 9>&-
 }
 

@@ -1,0 +1,71 @@
+#pragma once
+
+#include "chunk.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+
+namespace core {
+
+/** Where a chunk is, counted in chunks */
+struct Place {
+  std::int32_t x;
+  std::int32_t y;
+  constexpr Place(std::int32_t across, std::int32_t down) : x(across), y(down) {}
+  bool operator==(const Place&) const = default;
+};
+
+/** The land, in chunks that are made from the seed when first asked for. It goes on as far as anyone does. */
+class World {
+public:
+  /** The furthest tile from the middle, any way. Past it is bedrock, so that sums can't overflow. */
+  static constexpr std::int32_t reach = 1 << 30;
+
+  explicit World(std::uint64_t from) : seed(from) {}
+
+  [[nodiscard]] Tile front(std::int32_t x, std::int32_t y) {
+    return chunk(placeOf(x, y)).front.get(at(x, y));
+  }
+  [[nodiscard]] Tile back(std::int32_t x, std::int32_t y) { return chunk(placeOf(x, y)).back.get(at(x, y)); }
+  [[nodiscard]] std::uint32_t changedBy(std::int32_t x, std::int32_t y) {
+    return chunk(placeOf(x, y)).changedBy.get(at(x, y));
+  }
+
+  /** Digs or builds a tile. Who did it is their number, from 1. */
+  void set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who);
+
+  /** The chunk at a place, made now if it isn't there. It's only good until the next forget(). */
+  const Chunk& chunk(Place place) { return find(place); }
+
+  /** Throws away every chunk that nobody has changed */
+  void forget();
+
+  /** How many chunks are in memory */
+  [[nodiscard]] std::size_t held() const { return chunks.size(); }
+
+  /** Everything about the land that what happens next depends on. Looking around doesn't change it. */
+  [[nodiscard]] std::uint64_t hash() const;
+
+  /** What the land is in a rectangle of chunks, whether or not anyone has changed it */
+  [[nodiscard]] std::uint64_t landHash(Place first, std::int32_t wide, std::int32_t tall);
+
+  static constexpr Place placeOf(std::int32_t x, std::int32_t y) { return {x >> 5, y >> 5}; }
+
+private:
+  // std::hash is different on each machine. Even so, nothing may depend on the order things are in here.
+  struct Spread {
+    std::size_t operator()(Place place) const;
+  };
+
+  std::uint64_t seed;
+  std::unordered_map<Place, Chunk, Spread> chunks;
+
+  Chunk& find(Place place);
+  static constexpr std::size_t at(std::int32_t x, std::int32_t y) {
+    return static_cast<std::size_t>(y & (chunkSize - 1)) * chunkSize +
+           static_cast<std::size_t>(x & (chunkSize - 1));
+  }
+};
+
+}

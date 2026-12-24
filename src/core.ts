@@ -2,45 +2,53 @@
 interface Exports {
   memory: WebAssembly.Memory
   _initialize? (): void
-  sim_new (seed: bigint): number
-  sim_free (sim: number): void
-  sim_tick (sim: number, times: number): void
-  sim_place (sim: number, x: number, y: number): void
-  sim_hash (sim: number): bigint
-  sim_tiles (sim: number): number
-  sim_size (): number
+  world_new (seed: bigint): number
+  world_free (world: number): void
+  world_set (world: number, x: number, y: number, tile: number, who: number): void
+  world_hash (world: number): bigint
+  world_land_hash (world: number, x: number, y: number, wide: number, tall: number): bigint
+  world_look (world: number, x: number, y: number): number
 }
 
-export interface Sim {
-  readonly size: number
-  tick (times?: number): void
-  place (x: number, y: number): void
+/** Tiles along each side of a chunk, as in core/src/chunk.hpp */
+export const CHUNK = 32;
+
+export interface World {
+  /** Digs or builds a tile. Who did it is their number, from 1. */
+  set (x: number, y: number, tile: number, who: number): void
+  /** Everything that has changed, as one number */
   hash (): string
-  /** The tiles as they are now, straight from the simulation's memory: read them, but don't keep them */
-  tiles (): Uint8Array
+  /** What the land is in a rectangle of chunks, as one number */
+  landHash (x: number, y: number, wide: number, tall: number): string
+  /** One chunk's tiles, row by row, straight from the simulation's memory: read them, but don't keep them */
+  look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
   free (): void
 }
 
-export type NewSim = (seed: bigint) => Sim;
+export type NewWorld = (seed: bigint) => World;
+
+const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
 /** Loads core.wasm, from its bytes or from a fetch of it */
-export async function loadCore (source: BufferSource | Promise<Response>): Promise<NewSim> {
+export async function loadCore (source: BufferSource | Promise<Response>): Promise<NewWorld> {
   const imports = { env: { emscripten_notify_memory_growth () {} } };
   const { instance } = source instanceof Promise
     ? await WebAssembly.instantiateStreaming(source, imports)
     : await WebAssembly.instantiate(source, imports);
   const core = instance.exports as unknown as Exports;
   core._initialize?.();
-  const size = core.sim_size();
   return seed => {
-    const sim = core.sim_new(seed);
+    const world = core.world_new(seed);
     return {
-      size,
-      tick: (times = 1) => core.sim_tick(sim, times),
-      place: (x, y) => core.sim_place(sim, x, y),
-      hash: () => BigInt.asUintN(64, core.sim_hash(sim)).toString(16).padStart(16, '0'),
-      tiles: () => new Uint8Array(core.memory.buffer, core.sim_tiles(sim), size * size),
-      free: () => core.sim_free(sim)
+      set: (x, y, tile, who) => core.world_set(world, x, y, tile, who),
+      hash: () => hex(core.world_hash(world)),
+      landHash: (x, y, wide, tall) => hex(core.world_land_hash(world, x, y, wide, tall)),
+      look: (x, y) => {
+        const start = core.world_look(world, x, y);
+        const tiles = CHUNK * CHUNK;
+        return { front: new Uint8Array(core.memory.buffer, start, tiles), back: new Uint8Array(core.memory.buffer, start + tiles, tiles) };
+      },
+      free: () => core.world_free(world)
     };
   };
 }

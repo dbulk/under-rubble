@@ -6,6 +6,7 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -bugprone-exception-escape,
   -bugprone-signed-bitwise,
+  -modernize-use-designated-initializers,
   -modernize-use-trailing-return-type
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'core/(src|lab|wasm)/'
