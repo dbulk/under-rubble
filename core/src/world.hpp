@@ -25,6 +25,12 @@ public:
   /** The furthest tile from the middle, any way. Past it is bedrock, so that sums can't overflow. */
   static constexpr std::int32_t reach = 1 << 30;
 
+  /** For a map by place. std::hash is different on each machine. Even so, nothing may depend on the order
+   * things are in one. */
+  struct Spread {
+    std::size_t operator()(Place place) const;
+  };
+
   explicit World(std::uint64_t from) : seed(from) {}
 
   /** The seed it's made from */
@@ -76,11 +82,6 @@ public:
   static constexpr Place placeOf(std::int32_t x, std::int32_t y) { return {x >> 5, y >> 5}; }
 
 private:
-  // std::hash is different on each machine. Even so, nothing may depend on the order things are in here.
-  struct Spread {
-    std::size_t operator()(Place place) const;
-  };
-
   std::uint64_t seed;
   std::unordered_map<Place, Chunk, Spread> chunks;
 

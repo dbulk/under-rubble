@@ -210,9 +210,11 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
   Sim sim(reader.take<std::uint64_t>());
   sim.ticks = reader.take<std::uint64_t>();
   sim.people.clear();
+  sim.presence = {};
   const auto count = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < count && reader.good(); ++i) {
     sim.people.push_back(takePerson(reader, sim.ticks));
+    sim.presence.enter(i + 1, sim.people.back().at);
   }
   const auto stores = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < stores && reader.good(); ++i) {
@@ -220,6 +222,7 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
     const bool inOrder = sim.chests.empty() || RowByRow{}(sim.chests.rbegin()->first, at);
     if (!inOrder || !World::holds(World::placeOf(at.x, at.y))) reader.refuse();
     sim.chests.emplace(at, takeInventory(reader));
+    sim.presence.put(at);
   }
   const auto waiting = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < waiting && reader.good(); ++i) {

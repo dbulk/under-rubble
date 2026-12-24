@@ -13,11 +13,28 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  std::array<std::int32_t, 9> person{};                // and sim_person
+  std::vector<std::int32_t> crowd{};                   // and sim_person or sim_crowd
   std::vector<std::uint8_t> saved{};                   // and sim_save
 };
 
 std::vector<std::uint8_t> incoming; // a save on its way in
+
+/** Their number, what they're doing, where they are and are going or digging, how far through it is, how many
+ * jobs they have, and how many things they carry */
+void describe(Handle& handle, std::uint32_t number, const core::Person& person) {
+  const auto small = [](std::uint64_t count) { return static_cast<std::int32_t>(count); };
+  const std::array<std::int32_t, 10> numbers{small(number),
+                                             static_cast<std::int32_t>(person.doing),
+                                             person.at.x,
+                                             person.at.y,
+                                             person.to.x,
+                                             person.to.y,
+                                             small(handle.sim.now() - person.start),
+                                             small(person.end - person.start),
+                                             small(person.jobs.size()),
+                                             small(person.carried.total())};
+  handle.crowd.insert(handle.crowd.end(), numbers.begin(), numbers.end());
+}
 
 }
 
@@ -64,21 +81,37 @@ EMSCRIPTEN_KEEPALIVE const core::Tile* sim_look(Handle* handle, std::int32_t x, 
 EMSCRIPTEN_KEEPALIVE std::uint32_t sim_changes(const Handle* handle, std::int32_t x, std::int32_t y) {
   return handle->sim.land().changes({x, y});
 }
-/** What they're doing, where they are and are going or digging, how far through it is, how many jobs they
- * have, and how many things they carry */
+/** The 10 numbers of describe(), or null if there's nobody with that number */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
-  const auto ticks = [](std::uint64_t count) { return static_cast<std::int32_t>(count); };
-  handle->person = {static_cast<std::int32_t>(person->doing),
-                    person->at.x,
-                    person->at.y,
-                    person->to.x,
-                    person->to.y,
-                    ticks(handle->sim.now() - person->start),
-                    ticks(person->end - person->start),
-                    ticks(person->jobs.size()),
-                    ticks(person->carried.total())};
-  return handle->person.data();
+  handle->crowd.clear();
+  describe(*handle, number, *person);
+  return handle->crowd.data();
+}
+/** Everyone in a rectangle of chunks, and the chests: how many of each, then 10 numbers a person, then for
+ * each chest where it is and how many things are in it */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_crowd(Handle* handle, std::int32_t x, std::int32_t y,
+                                                   std::int32_t wide, std::int32_t tall) {
+  const auto& sim = handle->sim;
+  auto& crowd = handle->crowd;
+  crowd.assign(2, 0);
+  const auto each = [&](const auto& visit) {
+    for (auto down = y; down < y + tall; ++down) {
+      for (auto across = x; across < x + wide; ++across) visit(sim.in({across, down}));
+    }
+  };
+  each([&](const core::Presence::Here& here) {
+    crowd[0] += static_cast<std::int32_t>(here.people.size());
+    for (const auto number : here.people) describe(*handle, number, *sim.person(number));
+  });
+  each([&](const core::Presence::Here& here) {
+    crowd[1] += static_cast<std::int32_t>(here.chests.size());
+    for (const auto at : here.chests) {
+      const auto held = static_cast<std::int32_t>(sim.allChests().at(at).total());
+      crowd.insert(crowd.end(), {at.x, at.y, held});
+    }
+  });
+  return crowd.data();
 }
 }

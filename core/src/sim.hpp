@@ -2,6 +2,7 @@
 
 #include "items.hpp"
 #include "paths.hpp"
+#include "presence.hpp"
 #include "world.hpp"
 
 #include <cstdint>
@@ -55,10 +56,6 @@ struct Person {
   Inventory carried{personSlots};
 };
 
-/** Row by row, so that chests are always gone through in the same order */
-struct RowByRow {
-  bool operator()(Point a, Point b) const { return a.y != b.y ? a.y < b.y : a.x < b.x; }
-};
 using Chests = std::map<Point, Inventory, RowByRow>;
 
 /** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
@@ -83,6 +80,9 @@ public:
   /** By where they are */
   [[nodiscard]] const Chests& allChests() const { return chests; }
 
+  /** Who and what is in a chunk */
+  [[nodiscard]] const Presence::Here& in(Place place) const { return presence.in(place); }
+
   /** Everything the next tick depends on, as one number */
   [[nodiscard]] std::uint64_t hash() const;
 
@@ -100,6 +100,7 @@ private:
   std::uint64_t ticks = 0;
   std::vector<Person> people;
   Chests chests;
+  Presence presence;
   Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
 

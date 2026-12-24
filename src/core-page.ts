@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, TICKS_PER_SECOND, labLine, type Order, type Point } from './core.ts';
+import { CHUNK, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 
@@ -19,11 +19,16 @@ const chunks = new Map<string, Piece & { readonly picture: OffscreenCanvas }>();
 let area: Area = { left: 0, top: 0, wide: 0, tall: 0 };
 const camera = { x: 0, y: 0, zoom: 12 }; // the tile in the middle, and pixels a tile
 let news: News | undefined;
-let heard = 0; // when its tick came
+let crowd: Crowd = { people: [], chests: [] }; // on screen, or nearly
+let heard = 0; // when the last tick came
 let hash: News['hash'];
-const seed = BigInt(new URLSearchParams(location.search).get('seed') ?? 1);
+const asked = new URLSearchParams(location.search);
+const seed = BigInt(asked.get('seed') ?? 1);
+const miners = Number(asked.get('miners') ?? 0);
+let chosen = 1; // whose orders are being given
 const orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
 let copied = 0; // when
+let drawing = false; // which waits to know where to look
 
 function paint ({ front, back }: Piece): OffscreenCanvas {
   const picture = new OffscreenCanvas(CHUNK, CHUNK);
@@ -44,27 +49,23 @@ worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
     output.textContent = data.why;
     return;
   }
-  if (data.type === 'ordered') {
-    orders.push(data.order);
+  if (data.type === 'found') {
+    camera.x = data.at.x + 0.5;
+    camera.y = data.at.y + 0.5;
+    if (!drawing) requestAnimationFrame(frame);
+    drawing = true;
     return;
-  }
-  if (news === undefined) {
-    goToMiner(data);
-    requestAnimationFrame(frame);
   }
   if (data.tick !== news?.tick) heard = performance.now();
   news = data;
+  crowd = readCrowd(data.crowd);
+  orders.push(...data.orders);
   hash = data.hash ?? hash;
   for (const piece of data.pieces) {
     if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
   }
 });
 worker.addEventListener('error', ({ message }) => { output.textContent = message || 'The worker could not start.'; });
-
-function goToMiner ({ person }: News): void {
-  camera.x = person.at.x + 0.5;
-  camera.y = person.at.y + 0.5;
-}
 
 /** The place in the world, in tiles, under one on the page */
 function toWorld (x: number, y: number): Point {
@@ -74,16 +75,31 @@ function toWorld (x: number, y: number): Point {
 function watchScreen (): void {
   const first = toWorld(0, 0);
   const last = toWorld(canvas.clientWidth, canvas.clientHeight);
-  const left = Math.floor(first.x / CHUNK);
-  const top = Math.floor(first.y / CHUNK);
-  const wide = Math.ceil(last.x / CHUNK) - left;
-  const tall = Math.ceil(last.y / CHUNK) - top;
+  // With a tile to spare, as someone moving into view is still listed where they came from
+  const left = Math.floor((first.x - 1) / CHUNK);
+  const top = Math.floor((first.y - 1) / CHUNK);
+  const wide = Math.ceil((last.x + 1) / CHUNK) - left;
+  const tall = Math.ceil((last.y + 1) / CHUNK) - top;
   if (left === area.left && top === area.top && wide === area.wide && tall === area.tall) return;
   area = { left, top, wide, tall };
   for (const [key, chunk] of chunks) {
     if (!holds(area, chunk)) chunks.delete(key);
   }
   ask({ type: 'watch', area });
+}
+
+/** How far through what they're doing someone is by now. Nothing changes between ticks, so the part of one gone
+ * by since can be filled in. */
+function progress ({ part, lasts }: Person, time: number): number {
+  const since = Math.min(1, Math.max(0, time - heard) / 1000 * TICKS_PER_SECOND);
+  return lasts === 0 ? 0 : Math.min(1, part + since / lasts);
+}
+
+/** The top left corner of someone, who may be between tiles */
+function corner (person: Person, time: number): Point {
+  const { doing, at, to } = person;
+  const moved = doing === 'moving' ? progress(person, time) : 0;
+  return { x: at.x + (to.x - at.x) * moved, y: at.y + (to.y - at.y) * moved };
 }
 
 function frame (time: number): void {
@@ -105,18 +121,37 @@ function frame (time: number): void {
   context.imageSmoothingEnabled = false;
   for (const { x, y, picture } of chunks.values()) context.drawImage(picture, ...box(x * CHUNK, y * CHUNK, CHUNK));
 
-  const { person: { doing, at, to, part, lasts, jobs, carrying }, tick } = news!;
-  // Nothing changes between ticks, so the part of one gone by since can be filled in
-  const since = Math.min(1, Math.max(0, time - heard) / 1000 * TICKS_PER_SECOND);
-  const done = lasts === 0 ? 0 : Math.min(1, part + since / lasts);
-  if (doing === 'digging') {
-    context.fillStyle = `rgb(255 255 255 / ${done * 0.6})`;
-    context.fillRect(...box(to.x, to.y, 1));
+  for (const { at, holding } of crowd.chests) {
+    context.fillStyle = holding > 0 ? '#e0803a' : '#8a5a34';
+    context.fillRect(...box(at.x, at.y, 1));
   }
-  const moved = doing === 'moving' ? done : 0;
-  context.fillStyle = '#ffc933';
-  context.fillRect(...box(at.x + (to.x - at.x) * moved, at.y + (to.y - at.y) * moved, 1));
-  output.textContent = `Click to dig, or to walk to somewhere open. Esc stops.\nDrag to look around, scroll to zoom. Home goes back to the miner.\nC copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.\ntick ${tick}, ${doing}, ${jobs} to do, carrying ${carrying}\n${hash ? `${hash.value} at tick ${hash.tick}` : ''}`;
+  for (const person of crowd.people) {
+    if (person.doing !== 'digging') continue;
+    context.fillStyle = `rgb(255 255 255 / ${progress(person, time) * 0.6})`;
+    context.fillRect(...box(person.to.x, person.to.y, 1));
+  }
+  // The chosen one last, so that nobody hides them
+  let mine: Person | undefined;
+  const drawPerson = (person: Person, color: string) => {
+    const { x, y } = corner(person, time);
+    context.fillStyle = color;
+    context.fillRect(...box(x, y, 1));
+  };
+  for (const person of crowd.people) {
+    if (person.number === chosen) mine = person;
+    else drawPerson(person, '#ffc933');
+  }
+  if (mine) drawPerson(mine, '#ff5fa2');
+
+  output.textContent = [
+    'Click a miner to choose them, somewhere open for them to walk there, or a tile to dig. Esc stops them.',
+    'At the pointer: M adds a miner, B puts a chest, U has the chosen miner unload into it.',
+    'Drag to look around, scroll to zoom. Home goes to the chosen miner.',
+    `C copies this run for the lab${time - copied < 2000 && copied > 0 ? ': copied' : ''}.`,
+    `tick ${news?.tick ?? 0}, ${crowd.people.length} miners and ${crowd.chests.length} chests around here`,
+    `miner ${chosen}: ${mine ? `${mine.doing}, ${mine.jobs} to do, carrying ${mine.carrying}` : 'not around here'}`,
+    hash ? `${hash.value} at tick ${hash.tick}` : ''
+  ].join('\n');
 }
 
 let press: { readonly id: number, readonly x: number, readonly y: number, dragging: boolean } | undefined;
@@ -126,8 +161,10 @@ canvas.addEventListener('pointerdown', event => {
   canvas.setPointerCapture(event.pointerId);
 });
 let last: Point = { x: 0, y: 0 };
+let pointer: Point | undefined; // where it is on the canvas
 canvas.addEventListener('pointermove', event => {
   const here = { x: event.offsetX, y: event.offsetY };
+  pointer = here;
   if (press?.id === event.pointerId) {
     if (!press.dragging && Math.hypot(here.x - press.x, here.y - press.y) > STILL) {
       press.dragging = true;
@@ -142,20 +179,35 @@ canvas.addEventListener('pointermove', event => {
 });
 canvas.addEventListener('pointerup', event => {
   if (press?.id !== event.pointerId) return;
-  if (!press.dragging) give(toWorld(press.x, press.y));
+  if (!press.dragging) click(toWorld(press.x, press.y));
   press = undefined;
 });
 canvas.addEventListener('pointercancel', event => {
   if (press?.id === event.pointerId) press = undefined;
 });
 
-function give (place: Point): void {
+canvas.addEventListener('pointerleave', () => { pointer = undefined; });
+
+const order = (kind: OrderKind, { x, y }: Point): void => {
+  ask({ type: 'order', person: chosen, kind, x: Math.floor(x), y: Math.floor(y) });
+};
+
+function click (place: Point): void {
+  const now = performance.now();
+  const under = crowd.people.filter(person => {
+    const { x, y } = corner(person, now);
+    return place.x >= x && place.x < x + 1 && place.y >= y && place.y < y + 1;
+  });
+  if (under.length > 0) { // clicking again goes through those in the same place
+    chosen = under[(under.findIndex(({ number }) => number === chosen) + 1) % under.length].number;
+    return;
+  }
   const [x, y] = [Math.floor(place.x), Math.floor(place.y)];
   const [chunkX, chunkY] = [Math.floor(x / CHUNK), Math.floor(y / CHUNK)];
   const chunk = chunks.get(keyOf(chunkX, chunkY));
   if (chunk === undefined) return; // it isn't there to be seen yet
   const open = chunk.front[(y - chunkY * CHUNK) * CHUNK + x - chunkX * CHUNK] === 0;
-  ask({ type: 'order', kind: open ? 'walk' : 'dig', x, y });
+  order(open ? 'walk' : 'dig', place);
 }
 
 canvas.addEventListener('wheel', event => {
@@ -179,15 +231,19 @@ async function copyRun (): Promise<void> {
   }
 }
 
+const AT_POINTER = new Map<string, OrderKind>([['m', 'join'], ['b', 'chest'], ['u', 'unload']]);
 addEventListener('keydown', ({ key, ctrlKey, metaKey }) => {
-  if (key.toLowerCase() === 'c' && !ctrlKey && !metaKey) void copyRun();
-  if (key === 'Escape') ask({ type: 'order', kind: 'stop', x: 0, y: 0 });
-  if (key === 'Home' && news !== undefined) goToMiner(news);
+  if (key === 'Escape') order('stop', { x: 0, y: 0 });
+  if (key === 'Home') ask({ type: 'find', person: chosen });
+  if (ctrlKey || metaKey) return;
+  if (key.toLowerCase() === 'c') void copyRun();
+  const kind = AT_POINTER.get(key.toLowerCase());
+  if (kind !== undefined && pointer !== undefined) order(kind, toWorld(pointer.x, pointer.y));
 });
 
 // The world waits while nobody can see it
 const play = (): void => { ask({ type: 'play', on: !document.hidden }); };
 document.addEventListener('visibilitychange', play);
 
-ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed });
+ask({ type: 'start', wasm: new URL(wasm, location.href).href, seed, miners });
 play();

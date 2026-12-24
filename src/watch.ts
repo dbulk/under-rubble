@@ -22,7 +22,8 @@ export const holds = ({ left, top, wide, tall }: Area, { x, y }: Point): boolean
 /** The chunks that someone is looking at, and which of them they have yet to be sent. It never changes the simulation. */
 export class Watch {
   private readonly sim: Sim;
-  private places: Point[] = []; // from the middle out
+  private area: Area = { left: 0, top: 0, wide: 0, tall: 0 };
+  private places: Point[] = []; // its chunks, from the middle out
   private readonly sent = new Map<string, number>(); // how many times each had been changed by then
 
   constructor (sim: Sim) {
@@ -31,6 +32,7 @@ export class Watch {
 
   /** What's left behind counts as thrown away, so it's sent again on coming back to it */
   move (area: Area): void {
+    this.area = area;
     const places: Point[] = [];
     for (let y = area.top; y < area.top + area.tall; y++) {
       for (let x = area.left; x < area.left + area.wide; x++) places.push({ x, y });
@@ -42,6 +44,12 @@ export class Watch {
     for (const key of this.sent.keys()) {
       if (!kept.has(key)) this.sent.delete(key);
     }
+  }
+
+  /** Everyone there now, and the chests, for readCrowd */
+  crowd (): Int32Array<ArrayBuffer> {
+    const { left, top, wide, tall } = this.area;
+    return this.sim.crowd(left, top, wide, tall);
   }
 
   /** Those that are new or have changed. Stop partway and the rest come next time. */

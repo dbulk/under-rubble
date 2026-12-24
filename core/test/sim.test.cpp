@@ -287,3 +287,46 @@ TEST_CASE("looking around while it runs changes nothing") {
   }
   CHECK(watched.hash() == alone.hash());
 }
+
+TEST_CASE("each chunk lists who and what is in it, however they got there") {
+  Sim sim(3);
+  REQUIRE(replay::scatter(sim, "scatter:60:300:80"));
+  for (std::uint32_t number = 1; number <= 61; ++number) {
+    const auto x = static_cast<std::int32_t>(number * 37 % 300) - 150;
+    sim.order({2, number, Kind::walk, above(ground(3, x))});
+    sim.order({2, 0, Kind::chest, above(ground(3, x))});
+    sim.order({3, 0, Kind::chest, above(ground(3, x))}); // there's one already
+  }
+  const auto check = [](const Sim& checked) {
+    std::size_t people = 0, chests = 0;
+    for (std::int32_t y = -8; y < 16; ++y) {
+      for (std::int32_t x = -12; x < 12; ++x) {
+        const core::Place place{x, y};
+        const auto& here = checked.in(place);
+        CHECK(std::ranges::is_sorted(here.people));
+        people += here.people.size();
+        chests += here.chests.size();
+        for (const auto number : here.people) {
+          const auto at = checked.person(number)->at;
+          CHECK(core::World::placeOf(at.x, at.y) == place);
+        }
+        for (const auto at : here.chests) {
+          CHECK(core::World::placeOf(at.x, at.y) == place);
+          CHECK(checked.allChests().contains(at));
+        }
+      }
+    }
+    CHECK(people == 61);
+    CHECK(chests == checked.allChests().size());
+  };
+  sim.tick();
+  const auto from = core::World::placeOf(miner(sim).at.x, miner(sim).at.y);
+  for (int i = 0; i < 40; ++i) {
+    run(sim, 10);
+    check(sim);
+    const auto loaded = Sim::load(sim.save());
+    REQUIRE(loaded.has_value());
+    if (loaded) check(*loaded);
+  }
+  CHECK_FALSE(std::ranges::contains(sim.in(from).people, 1U)); // so someone did cross
+}
