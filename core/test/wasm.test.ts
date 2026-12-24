@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { labLine, loadCore, type OrderKind } from '../../src/core.ts';
+import { ORDERS, TILES, labLine, loadCore, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -20,8 +20,8 @@ test('the WebAssembly build replays the same as the native one', async () => {
     } else {
       const [ticks, ...orders] = rest;
       for (const order of orders) {
-        const [tick, person, kind, x, y] = order.split(':');
-        assert.ok(sim.order({ tick: Number(tick), person: Number(person), kind: kind as OrderKind, x: Number(x), y: Number(y) }));
+        const [tick, person, kind, x, y, material] = order.split(':');
+        assert.ok(sim.order({ tick: Number(tick), person: Number(person), kind: kind as OrderKind, x: Number(x), y: Number(y), material: material as Material | undefined }));
       }
       // Saved and loaded again now and then, which should make no difference
       while (sim.now() < Number(ticks)) {
@@ -60,6 +60,23 @@ test('an order can be given and watched from TypeScript', async () => {
 test('a run is written the way the lab reads it', () => {
   const orders = [{ tick: 3, person: 1, kind: 'walk', x: -4, y: 22 }, { tick: 9, person: 1, kind: 'stop', x: 0, y: 0 }] as const;
   assert.equal(labLine(1n, 20, orders), 'npm run lab -- run 1 20 3:1:walk:-4:22 9:1:stop:0:0');
+  assert.equal(labLine(1n, 20, [{ ...orders[0], material: 'coal' }]), 'npm run lab -- run 1 20 3:1:walk:-4:22:coal');
+  // A long one is a file, with an order to a line
+  const long = labLine(1n, 20, Array.from({ length: 1000 }, () => orders[0])).split('\n');
+  assert.equal(long[0], 'npm run lab -- run 1 20 - << END');
+  assert.deepEqual(long.slice(1, 1001), Array(1000).fill('3:1:walk:-4:22'));
+  assert.deepEqual(long.slice(1001), ['END', '']);
+});
+
+test('the kinds of order, what each takes, and the tiles are the same here as in the C++', async () => {
+  const { instance } = await WebAssembly.instantiate(read('../build/wasm/core.wasm'), { env: { emscripten_notify_memory_growth () {} } });
+  const core = instance.exports as unknown as { memory: WebAssembly.Memory, _initialize? (): void, sim_definitions (): number };
+  core._initialize?.();
+  const start = core.sim_definitions();
+  const bytes = new Uint8Array(core.memory.buffer);
+  const theirs = new TextDecoder().decode(bytes.subarray(start, bytes.indexOf(0, start))).split('\n');
+  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' ')];
+  assert.deepEqual(ours, theirs, 'ORDERS and TILES in src/core.ts have to match core/src/orders.hpp and tiles.hpp');
 });
 
 test('a damaged save is refused, and the next one still loads', async () => {

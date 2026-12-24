@@ -5,6 +5,7 @@
 
 #include <array>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -64,8 +65,27 @@ EMSCRIPTEN_KEEPALIVE void sim_tick(Handle* handle, std::uint32_t times) {
 }
 EMSCRIPTEN_KEEPALIVE std::uint64_t sim_now(const Handle* handle) { return handle->sim.now(); }
 EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uint32_t person,
-                                    core::Order::Kind kind, std::int32_t x, std::int32_t y) {
-  return handle->sim.order({tick, person, kind, {x, y}});
+                                    core::Order::Kind kind, std::int32_t x, std::int32_t y,
+                                    core::Tile material) {
+  return handle->sim.order({tick, person, kind, {x, y}, material});
+}
+/** The kinds of order and what each takes, one to a line, then the names of the tiles, for a test that
+ * src/core.ts has the same */
+EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
+  static const std::string text = [] {
+    std::string lines;
+    for (const auto& kind : core::orderKinds) {
+      lines += kind.name;
+      if (kind.person) lines += " person";
+      if (kind.tile) lines += " tile";
+      if (kind.material) lines += " material";
+      lines += '\n';
+    }
+    lines += "tiles";
+    for (const auto& tile : core::kinds) (lines += ' ') += tile.name;
+    return lines;
+  }();
+  return text.c_str();
 }
 EMSCRIPTEN_KEEPALIVE std::uint64_t sim_hash(const Handle* handle) { return handle->sim.hash(); }
 EMSCRIPTEN_KEEPALIVE std::uint64_t sim_land_hash(Handle* handle, std::int32_t x, std::int32_t y,

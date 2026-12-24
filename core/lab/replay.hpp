@@ -2,6 +2,7 @@
 
 #include "bytes.hpp"
 #include "generate.hpp"
+#include "orders.hpp"
 #include "random.hpp"
 #include "sim.hpp"
 
@@ -10,9 +11,11 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <istream>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -20,7 +23,7 @@
 /**
  * What the lab is asked to do, which is also a line of test/replays.txt with the hash left off:
  *   land <seed> <x> <y> <wide> <tall>, in chunks
- *   run <seed> <ticks> [<tick>:<person>:<walk, dig, stop, join, chest or unload>:<x>:<y>]...
+ *   run <seed> <ticks> [<tick>:<person>:<kind, from core::orderKinds>:<x>:<y>[:<material>]]...
  *     where scatter:<count>:<wide>:<tall> can stand for that many joins on the first tick, at random places
  *   save, and the same as for run, for the checksum at the end of a save made then
  */
@@ -34,16 +37,32 @@ template <typename Number> bool read(std::string_view text, Number& value) {
 inline std::optional<core::Order> readOrder(std::string_view text) {
   std::vector<std::string_view> parts;
   for (const auto part : std::views::split(text, ':')) parts.emplace_back(part);
-  constexpr std::array<std::string_view, 6> names{"walk", "dig", "stop", "join", "chest", "unload"};
   core::Order order{};
-  if (parts.size() != 5 || !read(parts[0], order.tick) || !read(parts[1], order.person)) return std::nullopt;
+  if (parts.size() < 5 || parts.size() > 6 || !read(parts[0], order.tick) || !read(parts[1], order.person))
+    return std::nullopt;
   if (!read(parts[3], order.at.x) || !read(parts[4], order.at.y)) return std::nullopt;
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    if (parts[2] != names.at(i)) continue;
-    order.kind = static_cast<core::Order::Kind>(i);
-    return order;
+  const auto kind = std::ranges::find(core::orderKinds, parts[2], &core::OrderKind::name);
+  if (kind == core::orderKinds.end()) return std::nullopt;
+  order.kind = kind->kind;
+  if (parts.size() == 5) return kind->material ? std::nullopt : std::optional(order);
+  const auto material = std::ranges::find(core::kinds, parts[5], &core::Kind::name);
+  if (material == core::kinds.end()) return std::nullopt;
+  order.material = static_cast<core::Tile>(material - core::kinds.begin());
+  if (order.material == core::Tile::air) return std::nullopt; // which is none, and so left off
+  return order;
+}
+
+/** What was typed, with any - replaced by all the words of a file, as a shell can't take very many */
+inline std::vector<std::string> gather(std::span<const char* const> args, std::istream& file) {
+  std::vector<std::string> words;
+  for (const std::string_view arg : args) {
+    if (arg != "-") {
+      words.emplace_back(arg);
+      continue;
+    }
+    for (std::string word; file >> word;) words.push_back(word);
   }
-  return std::nullopt;
+  return words;
 }
 
 /** Somewhere to stand, at random, in so many tiles across the middle and down from the ground */

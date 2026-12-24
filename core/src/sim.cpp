@@ -49,7 +49,7 @@ Sim::Sim(std::uint64_t seed) : world(seed) {
 }
 
 bool Sim::order(const Order& order) {
-  if (order.tick <= ticks) return false;
+  if (order.tick <= ticks || static_cast<std::size_t>(order.kind) >= orderKinds.size()) return false;
   orders.emplace(order.tick, order);
   return true;
 }
@@ -261,6 +261,7 @@ std::uint64_t Sim::hash() const {
     hash.add(order.person);
     hash.add(order.kind);
     add(hash, order.at);
+    hash.add(order.material);
   }
   return hash.value();
 }

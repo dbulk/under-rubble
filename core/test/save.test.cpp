@@ -64,6 +64,14 @@ TEST_CASE("carrying on from a save, from any tick, is the same as never having s
   }
 }
 
+TEST_CASE("the material of an order that's waiting is kept") {
+  Sim plain(1), sim(1);
+  plain.order({5, 1, Kind::walk, {}});
+  sim.order({5, 1, Kind::walk, {}, core::Tile::coal});
+  CHECK(sim.hash() != plain.hash());
+  CHECK(load(sim.save()).hash() == sim.hash());
+}
+
 TEST_CASE("saving changes nothing, and land that has only been seen isn't saved") {
   auto sim = busy();
   const auto before = sim.hash();

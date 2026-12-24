@@ -10,7 +10,7 @@ interface Exports {
   sim_load (): number
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
-  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number): number
+  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number): number
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
@@ -24,10 +24,24 @@ export const CHUNK = 32;
 /** As in core/src/sim.hpp */
 export const TICKS_PER_SECOND = 20;
 
+/** Every kind of order and which parts of one it uses, the same and in the same order as in core/src/orders.hpp */
+export const ORDERS = {
+  walk: ['person', 'tile'],
+  dig: ['person', 'tile'],
+  stop: ['person'],
+  join: ['tile'],
+  chest: ['tile'],
+  unload: ['person', 'tile']
+} as const satisfies Record<string, readonly ('person' | 'tile' | 'material')[]>;
+export type OrderKind = keyof typeof ORDERS;
+const KINDS = Object.keys(ORDERS) as OrderKind[];
+
+/** In the order of their numbers in core/src/tiles.hpp */
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock'] as const;
+export type Material = Exclude<typeof TILES[number], 'air'>;
+
 // In the order of their numbers in core/src/sim.hpp
-const ORDERS = ['walk', 'dig', 'stop', 'join', 'chest', 'unload'] as const;
 const DOING = ['nothing', 'moving', 'digging'] as const;
-export type OrderKind = typeof ORDERS[number];
 
 export interface Point {
   readonly x: number
@@ -40,6 +54,8 @@ export interface Order extends Point {
   /** Whose it is, by number, from 1. For a join or a chest it makes no difference. */
   readonly person: number
   readonly kind: OrderKind
+  /** Only for a kind that takes one */
+  readonly material?: Material
 }
 
 export interface Person {
@@ -99,10 +115,16 @@ export interface Core {
   load (save: Uint8Array): Sim | undefined
 }
 
-/** What to type to have the lab run the same again */
+const LONGEST = 4000; // characters that are still easy to paste as one line
+
+/** What to type to have the lab run the same again. A long run is given as a file, as a shell can't take it all in
+ * one line. */
 export function labLine (seed: bigint, ticks: number, orders: readonly Order[]): string {
-  const given = orders.map(({ tick, person, kind, x, y }) => ` ${tick}:${person}:${kind}:${x}:${y}`).join('');
-  return `npm run lab -- run ${BigInt.asUintN(64, seed)} ${ticks}${given}`;
+  const run = `npm run lab -- run ${BigInt.asUintN(64, seed)} ${ticks}`;
+  const given = orders.map(({ tick, person, kind, x, y, material }) =>
+    [tick, person, kind, x, y, ...material === undefined ? [] : [material]].join(':'));
+  const line = [run, ...given].join(' ');
+  return line.length <= LONGEST ? line : [`${run} - << END`, ...given, 'END', ''].join('\n');
 }
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
@@ -141,7 +163,8 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
     return {
       tick: (times = 1) => core.sim_tick(sim, times),
       now: () => Number(core.sim_now(sim)),
-      order: ({ tick, person, kind, x, y }) => core.sim_order(sim, BigInt(tick), person, ORDERS.indexOf(kind), x, y) !== 0,
+      order: ({ tick, person, kind, x, y, material }) =>
+        core.sim_order(sim, BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air')) !== 0,
       hash: () => hex(core.sim_hash(sim)),
       landHash: (x, y, wide, tall) => hex(core.sim_land_hash(sim, x, y, wide, tall)),
       look: (x, y) => {
