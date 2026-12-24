@@ -1,13 +1,15 @@
-import { TILES, type Material, type Point } from './core.ts';
+import { TILES, type Material, type Point, type Size } from './core.ts';
 
-export type Part = 'person' | 'tile' | 'material';
+export type Part = 'person' | 'tile' | 'material' | 'size';
 
 /** An order without whose it is or when it's for */
 export interface Wanted<Kind extends string> extends Point {
   readonly kind: Kind
   readonly material?: Material
+  readonly size?: Size
 }
 
+const LONGEST_SIDE = 64; // tiles, as in core/src/orders.hpp
 const FURTHEST = 1e9; // tiles, well inside what the simulation's 32 bits hold
 
 /**
@@ -25,6 +27,9 @@ export class OrderForm<Kind extends string> {
   private readonly tile = document.createElement('div');
   private readonly material = document.createElement('select');
   private readonly materialLabel = labelled('material', this.material);
+  private readonly wide = sizeInput();
+  private readonly tall = sizeInput();
+  private readonly size = document.createElement('div');
   private held: Kind | undefined;
   private pointed: Point | undefined;
 
@@ -51,9 +56,11 @@ export class OrderForm<Kind extends string> {
     }
     this.tile.className = 'row';
     this.tile.append(labelled('x', this.x), labelled('y', this.y));
+    this.size.className = 'row';
+    this.size.append(labelled('wide', this.wide), labelled('tall', this.tall));
     const submit = document.createElement('button');
     submit.textContent = 'Give';
-    this.form.append(this.hint, this.tile, this.materialLabel, submit);
+    this.form.append(this.hint, this.tile, this.size, this.materialLabel, submit);
     this.form.addEventListener('submit', event => {
       event.preventDefault();
       this.send({ x: Number(this.x.value), y: Number(this.y.value) });
@@ -76,7 +83,7 @@ export class OrderForm<Kind extends string> {
   click (tile: Point): boolean {
     if (!this.takesTile()) return false;
     this.aim(tile);
-    this.send(tile);
+    if (this.form.reportValidity()) this.send(tile); // or a size is wrong, and it says so
     return true;
   }
 
@@ -116,12 +123,15 @@ export class OrderForm<Kind extends string> {
     const takesTile = this.takesTile();
     this.hint.textContent = [
       `${kind}${parts.includes('person') ? ', for the chosen miner' : ''}.`,
+      parts.includes('size') ? 'The tile is the top left of it.' : '',
       takesTile ? 'Point at a tile and click, or type one.' : '',
       'Esc puts it down.'
     ].filter(Boolean).join(' ');
     this.tile.hidden = !takesTile;
     this.x.disabled = this.y.disabled = !takesTile; // or being empty would stop the form
     this.materialLabel.hidden = !parts.includes('material');
+    this.size.hidden = !parts.includes('size');
+    this.wide.disabled = this.tall.disabled = this.size.hidden;
     this.aim(this.pointed);
   }
 
@@ -130,13 +140,20 @@ export class OrderForm<Kind extends string> {
     const parts = this.kinds[this.held];
     const { x, y } = parts.includes('tile') ? at : { x: 0, y: 0 };
     const material = parts.includes('material') ? { material: this.material.value as Material } : {};
-    this.give({ kind: this.held, x, y, ...material });
+    const size = parts.includes('size') ? { size: { wide: Number(this.wide.value), tall: Number(this.tall.value) } } : {};
+    this.give({ kind: this.held, x, y, ...material, ...size });
   }
 }
 
 function tileInput (): HTMLInputElement {
   const input = document.createElement('input');
   Object.assign(input, { type: 'number', required: true, step: '1', min: String(-FURTHEST), max: String(FURTHEST) });
+  return input;
+}
+
+function sizeInput (): HTMLInputElement {
+  const input = document.createElement('input');
+  Object.assign(input, { type: 'number', required: true, step: '1', min: '1', max: String(LONGEST_SIDE), value: '5' });
   return input;
 }
 

@@ -20,8 +20,10 @@ test('the WebAssembly build replays the same as the native one', async () => {
     } else {
       const [ticks, ...orders] = rest;
       for (const order of orders) {
-        const [tick, person, kind, x, y, material] = order.split(':');
-        assert.ok(sim.order({ tick: Number(tick), person: Number(person), kind: kind as OrderKind, x: Number(x), y: Number(y), material: material as Material | undefined }));
+        const [tick, person, kind, x, y, ...rest] = order.split(':');
+        const size = (ORDERS[kind as OrderKind] as readonly string[]).includes('size') ? { wide: Number(rest.shift()), tall: Number(rest.shift()) } : undefined;
+        const [material] = rest;
+        assert.ok(sim.order({ tick: Number(tick), person: Number(person), kind: kind as OrderKind, x: Number(x), y: Number(y), material: material as Material | undefined, size }));
       }
       // Saved and loaded again now and then, which should make no difference
       while (sim.now() < Number(ticks)) {
@@ -67,7 +69,8 @@ test('what someone means to do can be seen, and seeing it changes nothing', asyn
     { kind: 'dig', x: x + 6, y: y + 6 },
     { kind: 'walk', x, y },
     { kind: 'unload', x, y },
-    { kind: 'place', x, y, material: 'coal' }
+    { kind: 'place', x, y, material: 'coal' },
+    { kind: 'clear', x: x + 3, y, size: { wide: 4, tall: 2 } }
   ] as const;
   for (const job of wanted) {
     const order = { tick: 1, person: 1, ...job };
@@ -122,6 +125,7 @@ test('a run is written the way the lab reads it', () => {
   const orders = [{ tick: 3, person: 1, kind: 'walk', x: -4, y: 22 }, { tick: 9, person: 1, kind: 'stop', x: 0, y: 0 }] as const;
   assert.equal(labLine(1n, 20, orders), 'npm run lab -- run 1 20 3:1:walk:-4:22 9:1:stop:0:0');
   assert.equal(labLine(1n, 20, [{ ...orders[0], material: 'coal' }]), 'npm run lab -- run 1 20 3:1:walk:-4:22:coal');
+  assert.equal(labLine(1n, 20, [{ ...orders[0], kind: 'clear', size: { wide: 8, tall: 3 } }]), 'npm run lab -- run 1 20 3:1:clear:-4:22:8:3');
   // A long one is a file, with an order to a line
   const long = labLine(1n, 20, Array.from({ length: 1000 }, () => orders[0])).split('\n');
   assert.equal(long[0], 'npm run lab -- run 1 20 - << END');

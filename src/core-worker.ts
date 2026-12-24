@@ -113,7 +113,7 @@ async function handle (request: Request): Promise<void> {
   await started; // the rest wait for it, and stay in order
   switch (request.type) {
     case 'watch': watch.move(request.area); break;
-    case 'order': give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y, material: request.material }); break;
+    case 'order': give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y, material: request.material, size: request.size }); break;
     case 'choose':
       chosen = request.person;
       untold = true;
