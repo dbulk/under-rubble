@@ -43,8 +43,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name="under-rubble-core:$(sha256sum core/Dockerfile | cut -c1-12)"
-          kept="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$name"
+          version=$(sha256sum core/Dockerfile | cut -c1-12)
+          name="under-rubble-core:$version"
+          kept="ghcr.io/${GITHUB_REPOSITORY,,}/core-tools:$version"
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN" || true
           if docker pull --quiet "$kept"; then
             docker tag "$kept" "$name"
