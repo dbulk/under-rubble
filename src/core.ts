@@ -14,6 +14,7 @@ interface Exports {
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
+  sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
 }
 
@@ -48,6 +49,8 @@ export interface Person {
   readonly to: Point
   /** How far through that they are, from 0 to 1 */
   readonly part: number
+  /** How many ticks all of that takes, or 0 when doing nothing */
+  readonly lasts: number
   readonly jobs: number
 }
 
@@ -63,6 +66,8 @@ export interface Sim {
   landHash (x: number, y: number, wide: number, tall: number): string
   /** One chunk's tiles, row by row, straight from the simulation's memory: read them, but don't keep them */
   look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
+  /** How many times a chunk has been changed, to tell whether to look again */
+  changes (x: number, y: number): number
   person (number: number): Person | undefined
   /** Everything needed to carry on later, exactly as if it had never stopped */
   save (): Uint8Array<ArrayBuffer>
@@ -97,11 +102,13 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
         const tiles = CHUNK * CHUNK;
         return { front: new Uint8Array(core.memory.buffer, start, tiles), back: new Uint8Array(core.memory.buffer, start + tiles, tiles) };
       },
+      changes: (x, y) => core.sim_changes(sim, x, y) >>> 0,
       person: number => {
         const start = core.sim_person(sim, number);
         if (start === 0) return undefined;
         const [doing, x, y, toX, toY, gone, lasts, jobs] = new Int32Array(core.memory.buffer, start, 8);
-        return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: doing === 0 ? 0 : gone / lasts, jobs };
+        const idle = doing === 0;
+        return { doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs };
       },
       save: () => {
         const size = core.sim_save(sim);

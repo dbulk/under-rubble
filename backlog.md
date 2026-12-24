@@ -11,21 +11,16 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 ## Where it is
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
-- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it, and `/core.html` shows a piece. It ticks 20 times a second, with one miner in it who walks and digs by order, and gives up on what can't be reached.
+- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with one miner in it who walks and digs by order, and gives up on what can't be reached.
+- Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. Nothing keeps a save in the browser yet.
 - The game itself is still the TypeScript prototype in `src/`, and doesn't use the C++. Its rules and tests are there to learn from. Build nothing more on it.
 
-## Step 1: the core
-
-Done when both builds give the same world from the same seed and orders, and it can be seen in the browser.
-
-1. **In the browser.** The simulation in a web worker, with `src/core.html` showing a part of the world to pan and zoom. Send only the chunks on screen, and only when they change. Moving the view must not change the hash. Done when you can look around, give an order and watch it happen while the page stays smooth.
-
 ## Step 2: scale
 
-2. **Benchmark first.** A lab command that reports the time per tick, average and worst, for a given world and number of miners.
-3. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
-4. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
+1. **Benchmark first.** A lab command that reports the time per tick, average and worst, for a given world and number of miners.
+2. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
+3. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
 
 Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here once step 2 has shown what holds up.
 
@@ -45,6 +40,7 @@ Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here 
 ## Small things
 
 - Digging to something buried. The prototype works out what to dig on the way, but the C++ miner gives up unless the tile is in the open. Needed by step 2 if miners are to dig by themselves.
+- `/core.html` asks the worker only about person 1, and is sent them every tick. With more, it should be sent the people in the chunks on screen, from each chunk's list.
 - Falls don't hurt yet, and the top of a tree stays up when its base is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - The emsdk and apt downloads in `core/Dockerfile` can stall if the network drops. The CMake and Ninja ones already recover.

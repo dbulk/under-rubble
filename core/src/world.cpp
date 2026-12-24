@@ -54,6 +54,26 @@ void World::set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
   ++chunk.changes;
 }
 
+void World::look(Place place, std::span<Tile, 2 * chunkTiles> seen) const {
+  const auto copy = [seen](const Chunk& chunk) {
+    for (std::size_t tile = 0; tile < chunkTiles; ++tile) {
+      seen[tile] = chunk.front.get(tile);
+      seen[chunkTiles + tile] = chunk.back.get(tile);
+    }
+  };
+  const auto found = chunks.find(place);
+  if (found != chunks.end()) {
+    copy(found->second);
+  } else {
+    copy(make(seed, place));
+  }
+}
+
+std::uint32_t World::changes(Place place) const {
+  const auto found = chunks.find(place);
+  return found != chunks.end() ? found->second.changes : 0;
+}
+
 void World::forget() {
   std::erase_if(chunks, [](const auto& entry) { return entry.second.changes == 0; });
 }

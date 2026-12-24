@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -42,6 +43,13 @@ public:
 
   /** The chunk at a place, made now if it isn't there. It's only good until the next forget(). */
   const Chunk& chunk(Place place) { return find(place); }
+
+  /** Copies a chunk's fronts, then its walls behind. One that isn't in memory is made and not kept, so that
+   * looking around takes no room. */
+  void look(Place place, std::span<Tile, 2 * chunkTiles> seen) const;
+
+  /** How many times a chunk has been changed, without making it */
+  [[nodiscard]] std::uint32_t changes(Place place) const;
 
   /** Throws away every chunk that nobody has changed */
   void forget();

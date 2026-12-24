@@ -12,9 +12,9 @@ namespace {
 
 struct Handle {
   core::Sim sim;
-  std::vector<core::Tile> seen;         // what sim_look last gave
-  std::array<std::int32_t, 8> person{}; // and sim_person
-  std::vector<std::uint8_t> saved{};    // and sim_save
+  std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
+  std::array<std::int32_t, 8> person{};                // and sim_person
+  std::vector<std::uint8_t> saved{};                   // and sim_save
 };
 
 std::vector<std::uint8_t> incoming; // a save on its way in
@@ -57,13 +57,12 @@ EMSCRIPTEN_KEEPALIVE std::uint64_t sim_land_hash(Handle* handle, std::int32_t x,
 }
 /** One chunk's fronts, then its walls behind */
 EMSCRIPTEN_KEEPALIVE const core::Tile* sim_look(Handle* handle, std::int32_t x, std::int32_t y) {
-  const auto& chunk = handle->sim.land().chunk({x, y});
-  handle->seen.resize(2 * core::chunkTiles);
-  for (std::size_t at = 0; at < core::chunkTiles; ++at) {
-    handle->seen[at] = chunk.front.get(at);
-    handle->seen[core::chunkTiles + at] = chunk.back.get(at);
-  }
+  std::as_const(handle->sim).land().look({x, y}, handle->seen);
   return handle->seen.data();
+}
+/** How many times a chunk has been changed, to tell whether to look again */
+EMSCRIPTEN_KEEPALIVE std::uint32_t sim_changes(const Handle* handle, std::int32_t x, std::int32_t y) {
+  return handle->sim.land().changes({x, y});
 }
 /** What they're doing, where they are and are going or digging, how far through it is, and how many jobs they
  * have */

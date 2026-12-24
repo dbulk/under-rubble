@@ -79,6 +79,7 @@ public:
 
   /** To look at. Only orders may change it. */
   [[nodiscard]] World& land() { return world; }
+  [[nodiscard]] const World& land() const { return world; }
 
 private:
   World world;
