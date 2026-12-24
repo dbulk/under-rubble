@@ -83,6 +83,7 @@ Then the items, one at a time, in this order.
    Done when most trips home use a way that was there, and a tick takes no longer than before. If it costs more than it saves, take it out and say so here.
 6. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. They come after 3, which makes them cheap:
    - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
+   - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
    - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
    - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
 7. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
