@@ -14,6 +14,7 @@
     "core:format": "core/run format",
     "lab": "core/run lab",
     "lab:wasm": "core/run lab-wasm",
+    "report": "node core/report.ts",
     "scenario": "node core/scenario.ts"
   },
   "type": "module",

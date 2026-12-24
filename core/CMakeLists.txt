@@ -48,7 +48,7 @@ if(BUILD_TESTING)
     SYSTEM EXCLUDE_FROM_ALL)
   FetchContent_MakeAvailable(doctest)
 
-  add_executable(core-tests test/main.cpp test/items.test.cpp test/save.test.cpp test/sim.test.cpp test/world.test.cpp)
+  add_executable(core-tests test/main.cpp test/items.test.cpp test/report.test.cpp test/save.test.cpp test/sim.test.cpp test/world.test.cpp)
   target_include_directories(core-tests PRIVATE lab)
   target_link_libraries(core-tests PRIVATE core doctest::doctest)
   target_compile_definitions(core-tests PRIVATE REPLAYS="${CMAKE_CURRENT_SOURCE_DIR}/test/replays.txt")

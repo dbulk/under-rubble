@@ -1,0 +1,182 @@
+#pragma once
+
+#include "replay.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <numeric>
+#include <optional>
+#include <print>
+#include <span>
+#include <string_view>
+#include <vector>
+
+/** What people did with their time in a run, to tell whether a change made them any better at it */
+namespace report {
+
+/** What someone is about. Home is a trip to the chest that they thought of themselves, as their bag is full,
+ * and back is the walk from there to where they were. */
+enum class Errand : std::uint8_t { nothing, work, home, back };
+
+inline Errand errandOf(const core::Person& person) {
+  if (person.jobs.empty()) return Errand::nothing;
+  const auto& job = person.jobs.front();
+  if (!job.trip) return Errand::work;
+  return job.kind == core::Job::Kind::unload ? Errand::home : Errand::back;
+}
+
+/** Counts what happens in each tick by comparing before and after, so that the simulation needn't keep count
+ */
+class Watcher {
+public:
+  using Doing = core::Person::Doing;
+
+  struct Counts {
+    /** Ticks, of everyone who has had something to do, by Errand and Doing. Doing nothing on an errand is
+     * waiting for someone, or having just given up on something. */
+    std::array<std::array<std::uint64_t, 4>, 4> spent{};
+    std::uint64_t dug = 0;
+    std::uint64_t dugHome = 0;
+    /** Of those, how many they had no room for */
+    std::uint64_t lost = 0;
+    std::uint64_t placed = 0;
+    std::uint64_t placedHome = 0;
+    /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
+    std::uint64_t trips = 0;
+    std::uint64_t arrived = 0;
+    std::uint64_t open = 0;
+    /** Tiles dug and placed on those that are over */
+    std::uint64_t dugOnTrips = 0;
+    std::uint64_t placedOnTrips = 0;
+  };
+
+  void before(core::Sim& sim) {
+    done.clear();
+    for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
+      if (number > people.size()) people.emplace_back();
+      auto& known = people[number - 1];
+      known.errand = errandOf(*person);
+      const bool changes = person->doing == Doing::digging || person->doing == Doing::placing;
+      if (!changes || person->end != sim.now() + 1) continue;
+      const auto what = sim.land().front(person->to.x, person->to.y);
+      done.push_back({.who = number,
+                      .at = person->to,
+                      .was = what,
+                      .digging = person->doing == Doing::digging,
+                      .room = person->carried.hasRoom(what)});
+    }
+  }
+
+  void after(core::Sim& sim) {
+    std::vector<core::Point> changed;
+    for (const auto& [who, at, was, digging, room] : done) {
+      // Someone else may have got there first, or it couldn't be done any more
+      if (sim.land().front(at.x, at.y) == was || std::ranges::contains(changed, at)) continue;
+      changed.push_back(at);
+      auto& known = people[who - 1];
+      const bool home = known.errand == Errand::home;
+      ++(digging ? counts.dug : counts.placed);
+      if (digging && !room) ++counts.lost;
+      if (!home) continue;
+      ++(digging ? counts.dugHome : counts.placedHome);
+      ++(digging ? known.dug : known.placed);
+    }
+    for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
+      if (number > people.size()) people.emplace_back();
+      auto& known = people[number - 1];
+      const auto errand = errandOf(*person);
+      known.began |= errand != Errand::nothing;
+      if (known.began) ++counts.spent.at(index(errand)).at(index(person->doing));
+      if (errand == known.errand) continue;
+      if (errand == Errand::home) known.dug = known.placed = 0;
+      if (known.errand != Errand::home) continue;
+      ++counts.trips;
+      counts.dugOnTrips += known.dug;
+      counts.placedOnTrips += known.placed;
+      if (!core::reaches(sim.land(), person->at, sim.chestAt())) continue;
+      ++counts.arrived;
+      if (known.dug == 0 && known.placed == 0) ++counts.open;
+    }
+  }
+
+  [[nodiscard]] const Counts& soFar() const { return counts; }
+
+private:
+  struct Known {
+    Errand errand = Errand::nothing; // before this tick
+    bool began = false;              // they've had something to do
+    std::uint64_t dug = 0;           // on this trip home
+    std::uint64_t placed = 0;
+  };
+  /** A tile that someone finishes with in this tick */
+  struct Done {
+    std::uint32_t who;
+    core::Point at;
+    core::Tile was;
+    bool digging;
+    bool room;
+  };
+  std::vector<Known> people;
+  std::vector<Done> done;
+  Counts counts;
+
+  template <typename Kind> static std::size_t index(Kind kind) { return static_cast<std::size_t>(kind); }
+};
+
+struct Result {
+  Watcher::Counts counts;
+  /** What each tick took, from the first */
+  std::vector<double> milliseconds;
+  std::uint64_t hauled = 0;
+  std::uint64_t hash = 0;
+};
+
+/** Takes the same words as a run */
+inline std::optional<Result> make(std::span<const std::string_view> words) {
+  std::uint64_t seed = 0, ticks = 0;
+  if (words.size() < 3 || !replay::read(words[1], seed) || !replay::read(words[2], ticks) || ticks < 2)
+    return std::nullopt;
+  core::Sim sim(seed);
+  if (!replay::give(sim, words.subspan(3))) return std::nullopt;
+  Watcher watcher;
+  Result result;
+  while (sim.now() < ticks) {
+    watcher.before(sim);
+    const auto start = std::chrono::steady_clock::now();
+    sim.tick();
+    const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
+    result.milliseconds.push_back(took.count());
+    watcher.after(sim);
+  }
+  result.counts = watcher.soFar();
+  result.hauled = sim.chest().total();
+  result.hash = sim.hash();
+  return result;
+}
+
+/** A name and a number to a line, which core/report.ts makes a table of */
+inline void print(const Result& result) {
+  const auto& counts = result.counts;
+  constexpr std::array<std::string_view, 4> errands{"nothing", "work", "home", "back"};
+  constexpr std::array<std::string_view, 4> doings{"waiting", "moving", "digging", "placing"};
+  for (std::size_t errand = 0; errand < errands.size(); ++errand) {
+    for (std::size_t doing = 0; doing < doings.size(); ++doing)
+      std::println("{}-{} {}", errands.at(errand), doings.at(doing), counts.spent.at(errand).at(doing));
+  }
+  std::println("dug {}\ndug-home {}\nlost {}", counts.dug, counts.dugHome, counts.lost);
+  std::println("placed {}\nplaced-home {}", counts.placed, counts.placedHome);
+  std::println("trips {}\narrived {}\nopen {}", counts.trips, counts.arrived, counts.open);
+  std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
+  std::println("hauled {}", result.hauled);
+  // Not the first, when they all arrive and the land around them is made
+  const auto each = std::span(result.milliseconds).subspan(1);
+  std::println("average-ms {:.5f}",
+               std::accumulate(each.begin(), each.end(), 0.0) / static_cast<double>(each.size()));
+  std::println("worst-ms {:.5f}", *std::ranges::max_element(each));
+  std::println("hash {:016x}", result.hash);
+}
+
+}

@@ -1,5 +1,5 @@
 /** What color each tile is drawn in, in the world and in the panel. For development only, like the rest of core.html. */
-import type { TILES } from './core.ts';
+import { TILES } from './core.ts';
 
 export const TILE_COLORS: Readonly<Record<typeof TILES[number], readonly [red: number, green: number, blue: number]>> = {
   air: [126, 166, 196],
@@ -13,3 +13,12 @@ export const TILE_COLORS: Readonly<Record<typeof TILES[number], readonly [red: n
   bedrock: [20, 18, 22],
   ladder: [217, 165, 95]
 };
+
+const BY_NUMBER = TILES.map(tile => TILE_COLORS[tile]);
+
+/** What a tile looks like, by the numbers of its front and of the wall behind, which shows in the dark in a cave */
+export function colorOf (front: number, back: number): readonly [red: number, green: number, blue: number] {
+  if (front !== 0 || back === 0) return BY_NUMBER[front];
+  const [red, green, blue] = BY_NUMBER[back];
+  return [red * 0.35, green * 0.35, blue * 0.35];
+}
