@@ -132,6 +132,25 @@ TEST_CASE("saving changes nothing, and land that has only been seen isn't saved"
   CHECK(load(save).land().held() < 5);
 }
 
+TEST_CASE("a save in parts is the whole one, cut up, and loads the same") {
+  const auto sim = busy();
+  auto parts = sim.saveStart();
+  const auto places = sim.land().changed();
+  REQUIRE(!places.empty());
+  auto oneShort = parts;
+  for (const auto place : places) {
+    oneShort = parts;
+    const auto chunk = sim.saveChunk(place);
+    parts.insert(parts.end(), chunk.begin(), chunk.end());
+  }
+  const auto save = sim.save();
+  CHECK(std::ranges::equal(parts, std::span(save).first(save.size() - ending)));
+  const auto loaded = Sim::loadParts(parts);
+  REQUIRE(loaded.has_value());
+  if (loaded) CHECK(loaded->hash() == sim.hash());
+  CHECK_FALSE(Sim::loadParts(oneShort).has_value());
+}
+
 TEST_CASE("a save from another version is refused") {
   const auto save = busy().save();
   for (const std::size_t at : {4U, 8U}) { // of saves, and of the generator

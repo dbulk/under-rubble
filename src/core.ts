@@ -8,6 +8,10 @@ interface Exports {
   sim_saved (sim: number): number
   sim_room (size: number): number
   sim_load (): number
+  sim_save_start (sim: number): number
+  sim_save_chunk (sim: number, x: number, y: number): number
+  sim_changed (sim: number): number
+  sim_load_parts (): number
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
   sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number): number
@@ -122,6 +126,12 @@ export interface Crowd {
   readonly chest: Chest | undefined
 }
 
+/** A chunk that isn't as it was made */
+export interface Changed extends Point {
+  /** How many times it has been changed */
+  readonly changes: number
+}
+
 export interface Sim {
   tick (times?: number): void
   /** How many ticks there have been */
@@ -143,6 +153,12 @@ export interface Sim {
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
   save (): Uint8Array<ArrayBuffer>
+  /** The same in parts, so that only the chunks that changed since the last one need keeping again: the start, and
+   * then each chunk in changed(). Nothing in them shows whether they've been damaged. */
+  saveStart (): Uint8Array<ArrayBuffer>
+  saveChunk (x: number, y: number): Uint8Array<ArrayBuffer>
+  /** Where the chunks are that have been changed, in the order loadParts needs them */
+  changed (): Changed[]
   free (): void
 }
 
@@ -150,6 +166,8 @@ export interface Core {
   start (seed: bigint): Sim
   /** Carries on from a save. Undefined if it's damaged, or from another version. */
   load (save: Uint8Array): Sim | undefined
+  /** The same for one in parts: the start, then every chunk in order */
+  loadParts (parts: readonly Uint8Array[]): Sim | undefined
 }
 
 const LONGEST = 4000; // characters that are still easy to paste as one line
@@ -171,6 +189,7 @@ const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padS
 
 const EACH_PERSON = 10; // numbers
 const THE_CHEST = 3;
+const EACH_CHANGED = 3;
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
@@ -238,6 +257,8 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
   const core = instance.exports as unknown as Exports;
   core._initialize?.();
   const wrap = (sim: number): Sim => {
+    // Where it is may move while it's written, so it's looked up after
+    const saved = (size: number) => new Uint8Array(core.memory.buffer, core.sim_saved(sim), size).slice();
     return {
       tick: (times = 1) => core.sim_tick(sim, times),
       now: () => Number(core.sim_now(sim)),
@@ -268,20 +289,41 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
         const [people, chest] = new Int32Array(core.memory.buffer, start, 2);
         return new Int32Array(core.memory.buffer, start, 2 + people * EACH_PERSON + chest * THE_CHEST).slice();
       },
-      save: () => {
-        const size = core.sim_save(sim);
-        return new Uint8Array(core.memory.buffer, core.sim_saved(sim), size).slice();
+      save: () => saved(core.sim_save(sim)),
+      saveStart: () => saved(core.sim_save_start(sim)),
+      saveChunk: (x, y) => saved(core.sim_save_chunk(sim, x, y)),
+      changed: () => {
+        const start = core.sim_changed(sim);
+        const [count] = new Int32Array(core.memory.buffer, start, 1);
+        const numbers = new Int32Array(core.memory.buffer, start, 1 + count * EACH_CHANGED);
+        return Array.from({ length: count }, (_, i) => {
+          const [x, y, changes] = numbers.subarray(1 + i * EACH_CHANGED);
+          return { x, y, changes: changes >>> 0 };
+        });
       },
       free: () => core.sim_free(sim)
     };
   };
+  const put = (parts: readonly Uint8Array[]): void => {
+    const size = parts.reduce((sum, { length }) => sum + length, 0);
+    const room = core.sim_room(size); // which can move the memory, so it's looked up after
+    const incoming = new Uint8Array(core.memory.buffer, room, size);
+    let at = 0;
+    for (const part of parts) {
+      incoming.set(part, at);
+      at += part.length;
+    }
+  };
+  const loaded = (sim: number) => sim === 0 ? undefined : wrap(sim);
   return {
     start: seed => wrap(core.sim_new(seed)),
     load: save => {
-      const room = core.sim_room(save.length); // which can move the memory, so it's looked up after
-      new Uint8Array(core.memory.buffer, room, save.length).set(save);
-      const sim = core.sim_load();
-      return sim === 0 ? undefined : wrap(sim);
+      put([save]);
+      return loaded(core.sim_load());
+    },
+    loadParts: parts => {
+      put(parts);
+      return loaded(core.sim_load_parts());
     }
   };
 }

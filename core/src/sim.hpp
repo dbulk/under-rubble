@@ -101,6 +101,15 @@ public:
   /** Nothing if the save is damaged, or from another version of saves or of the generator */
   static std::optional<Sim> load(std::span<const std::uint8_t> bytes);
 
+  /** A save in parts, so that a chunk that hasn't changed since the last one needn't be written again. This
+   * is the start, and the rest is each chunk in land().changed(), in that order. */
+  [[nodiscard]] std::vector<std::uint8_t> saveStart() const;
+  [[nodiscard]] std::vector<std::uint8_t> saveChunk(Place place) const;
+  /** Takes the parts back, joined together. They have no checksum, so whoever keeps them has to notice
+   * damage.
+   */
+  static std::optional<Sim> loadParts(std::span<const std::uint8_t> bytes);
+
   /** To look at. Only orders may change it. */
   [[nodiscard]] World& land() { return world; }
   [[nodiscard]] const World& land() const { return world; }
