@@ -18,9 +18,8 @@ The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.
 
 ## Step 2: scale
 
-1. **Benchmark first.** A lab command that reports the time per tick, average and worst, for a given world and number of miners.
-2. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
-3. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
+1. **1,000 miners** digging and hauling in a 16,384×4,096 world, inside 4 ms a tick at 20 ticks a second. Walking is a path and a start tick, and each chunk lists who is in it, so a walk costs an event a chunk and not one a tile. For now it's an event a tile, everyone is looked at every tick, and a search gives up past 512 tiles or 32,768 looked at.
+2. **10,000 miners,** to see what gives way first. Write down what did, as it settles the architecture.
 
 Steps 3, the lab, and 4, you in it, are in the plan. Break them into items here once step 2 has shown what holds up.
 

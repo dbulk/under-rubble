@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "bench.hpp"
 #include "generate.hpp"
 #include "replay.hpp"
 #include "sim.hpp"
@@ -213,6 +214,58 @@ TEST_CASE("when an order was given makes no difference, only the tick it names")
   run(early, 300);
   run(late, 300);
   CHECK(early.hash() == late.hash());
+}
+
+TEST_CASE("someone who joins gets the next number, and orders of their own") {
+  Sim sim(1);
+  const auto start = above(ground(1, 40));
+  sim.order({1, 0, Kind::join, ground(1, 30)}); // in solid ground, so it's nobody
+  sim.order({1, 0, Kind::join, {std::numeric_limits<std::int32_t>::max(), 0}});
+  sim.order({1, 0, Kind::join, start});
+  sim.order({1, 2, Kind::dig, ground(1, 41)});
+  const auto first = miner(sim).at;
+  run(sim, 30);
+  REQUIRE(sim.person(2) != nullptr);
+  CHECK(sim.person(3) == nullptr);
+  CHECK(miner(sim).at == first);
+  CHECK(sim.land().changedBy(41, ground(1, 41).y) == 2);
+}
+
+TEST_CASE("scattered miners start on their feet, inside the area, and in the same places each time") {
+  Sim sim(5), again(5), refused(5);
+  REQUIRE(replay::scatter(sim, "scatter:200:2000:300"));
+  REQUIRE(replay::scatter(again, "scatter:200:2000:300"));
+  for (const auto* wrong :
+       {"scatter:200:2000", "scatter:0:2000:300", "scatter:200:0:300", "scatter:200:2000:5000"})
+    CHECK_FALSE(replay::scatter(refused, wrong));
+  sim.tick();
+  again.tick();
+  CHECK(sim.hash() == again.hash());
+  CHECK(sim.person(202) == nullptr);
+  int deep = 0;
+  for (std::uint32_t number = 2; number <= 201; ++number) {
+    REQUIRE(sim.person(number) != nullptr);
+    const auto at = sim.person(number)->at;
+    CHECK(core::stands(sim.land(), at));
+    CHECK_FALSE(core::kind(sim.land().front(at.x, at.y)).solid);
+    CHECK(at.x >= -1000);
+    CHECK(at.x < 1000);
+    const auto depth = at.y - core::surface(5, at.x);
+    CHECK(depth >= -1);
+    CHECK(depth < 299);
+    if (depth > 20) ++deep;
+  }
+  CHECK(deep > 100);
+}
+
+TEST_CASE("timing a run keeps everyone busy, and comes out the same each time") {
+  const std::vector<std::string_view> asked{"bench", "1", "300", "scatter:20:500:100", "1:0:join:0:0"};
+  const auto result = bench::time(asked).value_or(bench::Result{});
+  CHECK(result.miners == 22);
+  CHECK(result.milliseconds.size() == 300);
+  CHECK(result.busy > 0.8);
+  CHECK(bench::time(asked).value_or(bench::Result{}).hash == result.hash);
+  CHECK_FALSE(bench::time(std::vector<std::string_view>{"bench", "1", "1"}).has_value());
 }
 
 TEST_CASE("looking around while it runs changes nothing") {

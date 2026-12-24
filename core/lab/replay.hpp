@@ -1,8 +1,11 @@
 #pragma once
 
 #include "bytes.hpp"
+#include "generate.hpp"
+#include "random.hpp"
 #include "sim.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -17,7 +20,8 @@
 /**
  * What the lab is asked to do, which is also a line of test/replays.txt with the hash left off:
  *   land <seed> <x> <y> <wide> <tall>, in chunks
- *   run <seed> <ticks> [<tick>:<person>:<walk, dig or stop>:<x>:<y>]...
+ *   run <seed> <ticks> [<tick>:<person>:<walk, dig, stop or join>:<x>:<y>]...
+ *     where scatter:<count>:<wide>:<tall> can stand for that many joins on the first tick, at random places
  *   save, and the same as for run, for the checksum at the end of a save made then
  */
 namespace replay {
@@ -30,7 +34,7 @@ template <typename Number> bool read(std::string_view text, Number& value) {
 inline std::optional<core::Order> readOrder(std::string_view text) {
   std::vector<std::string_view> parts;
   for (const auto part : std::views::split(text, ':')) parts.emplace_back(part);
-  constexpr std::array<std::string_view, 3> names{"walk", "dig", "stop"};
+  constexpr std::array<std::string_view, 4> names{"walk", "dig", "stop", "join"};
   core::Order order{};
   if (parts.size() != 5 || !read(parts[0], order.tick) || !read(parts[1], order.person)) return std::nullopt;
   if (!read(parts[3], order.at.x) || !read(parts[4], order.at.y)) return std::nullopt;
@@ -40,6 +44,48 @@ inline std::optional<core::Order> readOrder(std::string_view text) {
     return order;
   }
   return std::nullopt;
+}
+
+/** Somewhere to stand, at random, in so many tiles across the middle and down from the ground */
+inline core::Point findStart(core::World& land, std::int32_t who, std::int32_t wide, std::int32_t tall) {
+  const auto seed = land.from();
+  core::Point ground;
+  for (std::uint32_t turn = 0; turn < 64; ++turn) { // in case there's no cave below
+    const auto rolled = core::roll(seed, core::Purpose::starts, who, 0, turn);
+    const auto x = core::below(rolled, wide) - wide / 2;
+    const auto top = core::surface(seed, x) - 1;
+    if (turn == 0) ground = {x, top};
+    const auto end = std::min(top + tall, core::bottom);
+    for (auto y = top + core::below(rolled << 32, tall); y < end; ++y) {
+      if (!core::kind(land.front(x, y)).solid && core::stands(land, {x, y})) return {x, y};
+    }
+  }
+  return ground;
+}
+
+/** Gives the joins that a scatter stands for. The places are found in a copy of the land, so that finding
+ * them makes none of it early. */
+inline bool scatter(core::Sim& sim, std::string_view text) {
+  std::vector<std::string_view> parts;
+  for (const auto part : std::views::split(text, ':')) parts.emplace_back(part);
+  std::int32_t count = 0, wide = 0, tall = 0;
+  if (parts.size() != 4 || !read(parts[1], count) || !read(parts[2], wide) || !read(parts[3], tall))
+    return false;
+  if (count < 1 || wide < 1 || wide > core::World::reach || tall < 1 || tall > core::bottom) return false;
+  core::World land(sim.land().from());
+  for (std::int32_t who = 0; who < count; ++who) {
+    if (!sim.order({1, 0, core::Order::Kind::join, findStart(land, who, wide, tall)})) return false;
+  }
+  return true;
+}
+
+/** Everything after the seed and the ticks. Returns whether it all made sense. */
+inline bool give(core::Sim& sim, std::span<const std::string_view> words) {
+  return std::ranges::all_of(words, [&sim](std::string_view word) {
+    if (word.starts_with("scatter:")) return scatter(sim, word);
+    const auto order = readOrder(word);
+    return order && sim.order(*order);
+  });
 }
 
 /** The hash it comes to, or nothing if it makes no sense. A run can be saved and loaded again every so many
@@ -60,10 +106,7 @@ inline std::optional<std::uint64_t> play(std::span<const std::string_view> words
   std::uint64_t ticks = 0;
   if ((words[0] != "run" && words[0] != "save") || !read(words[2], ticks)) return std::nullopt;
   core::Sim sim(seed);
-  for (const auto word : words.subspan(3)) {
-    const auto order = readOrder(word);
-    if (!order || !sim.order(*order)) return std::nullopt;
-  }
+  if (!give(sim, words.subspan(3))) return std::nullopt;
   while (sim.now() < ticks) {
     sim.tick();
     if (reloadEvery == 0 || sim.now() % reloadEvery != 0) continue;

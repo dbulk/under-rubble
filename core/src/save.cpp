@@ -189,7 +189,7 @@ std::optional<Sim> Sim::load(std::span<const std::uint8_t> bytes) {
     Order order{};
     order.tick = reader.take<std::uint64_t>();
     order.person = reader.take<std::uint32_t>();
-    order.kind = reader.take(Order::Kind::stop);
+    order.kind = reader.take(Order::Kind::join);
     order.at = takePoint(reader);
     if (!sim.order(order)) reader.refuse(); // its tick has been
   }
