@@ -1139,6 +1139,35 @@ TEST_CASE("someone with ladders goes down a shaft and climbs out, and anyone can
   CHECK(sim.land().hash() == land);
 }
 
+TEST_CASE("with ladders they mend a way that's there and dig nothing, and after that it's open") {
+  Sim sim(1);
+  constexpr std::int32_t deep = 9, along = 15;
+  const auto top = ground(1, pitLeft).y;
+  pit(sim, pitLeft, 1, top, deep);
+  pit(sim, pitLeft, along, top + deep - 1, 1); // off to the side at the bottom, away from the chest
+  const Point end{pitLeft + along - 1, top + deep - 1};
+  sim.order({1, 1, Kind::walk, end});
+  sim.tick();
+  give(sim, 1);
+  settle(sim);
+  REQUIRE(miner(sim).at == end);
+  REQUIRE(ladders(sim) == 10);
+
+  sim.order({sim.now() + 1, 1, Kind::walk, sim.chestAt()});
+  settle(sim);
+  CHECK(miner(sim).at == sim.chestAt());
+  CHECK(carries(sim) == ladders(sim)); // so they dug nothing
+  CHECK(ladders(sim) == 10 - laddersIn(sim, {pitLeft, top}, {1, deep}));
+  CHECK(ladders(sim) < 10);
+  const auto land = sim.land().hash();
+  for (const auto to : {end, sim.chestAt()}) {
+    sim.order({sim.now() + 1, 1, Kind::walk, to});
+    settle(sim);
+    CHECK(miner(sim).at == to);
+  }
+  CHECK(sim.land().hash() == land);
+}
+
 TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are still there after") {
   for (std::uint64_t seed = 1; seed <= 12; ++seed) {
     CAPTURE(seed);

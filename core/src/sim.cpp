@@ -18,6 +18,7 @@ namespace {
 constexpr std::uint32_t patience = 6;
 constexpr std::uint32_t wandering = 2; // and before they stop trying ways around, which can go back and forth
 constexpr std::uint32_t patienceHome = 30;
+constexpr std::uint32_t mendingEvery = 64; // steps closer, before they look for a way to mend again
 constexpr std::uint32_t politeness = 2 * ticksPerSecond;   // ticks to wait for someone in the way
 constexpr std::uint32_t remembering = 60 * ticksPerSecond; // ticks between clearing out land nobody is near
 
@@ -436,6 +437,11 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   }
   person.making = true;
   const auto left = stepsLeft(person.at, target);
+  // With no way to mend the last time, there's hardly ever one a few steps on, and it takes long to look. So
+  // they do when they set off, when something is wrong with the way they're on, and each time they've come a
+  // good bit closer.
+  const bool mends = !digs && person.carried.has(Tile::ladder) &&
+                     (!person.path.empty() || left / mendingEvery < person.closest / mendingEvery);
   if (left < person.closest) {
     person.closest = left;
     person.tries = 0;
@@ -470,15 +476,18 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
       return false;
     return fills(at) && (std::abs(at.x - person.at.x) > 1 || !stayIn(at, number));
   };
-  return search.ahead(world, person.at, target, person.sight,
-                      {.digging = digging,
-                       .fills = free,
-                       .tiles = tilesToPlace(person),
-                       .ladders = person.carried.count(Tile::ladder),
-                       .hangs = [this](Point at) { return fills(at); },
-                       .willDo = willDo,
-                       .within = person.tries < wandering ? UINT32_MAX : person.closest,
-                       .passing = !hole});
+  const Means means{.digging = digging,
+                    .fills = free,
+                    .tiles = tilesToPlace(person),
+                    .ladders = person.carried.count(Tile::ladder),
+                    .hangs = [this](Point at) { return fills(at); },
+                    .willDo = willDo,
+                    .within = person.tries < wandering ? UINT32_MAX : person.closest,
+                    .passing = !hole};
+  if (mends) {
+    if (auto mended = search.mend(world, person.at, target, means)) return mended;
+  }
+  return search.ahead(world, person.at, target, person.sight, means);
 }
 
 void Sim::startDigging(Person& person, Point at) {

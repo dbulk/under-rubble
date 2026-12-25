@@ -8,9 +8,14 @@
 // until they next go down, or rise by placing a tile where they stand, which gives them a floor to turn on.
 // Rising closes the way behind them, so they'd rather dig steps, which others can use too. With ladders they
 // can go straight up and leave the way open.
+//
+// So with ladders it's worth mending a way that's there already, which is mostly broken where it crosses a
+// cave or someone else's. Without any it isn't: they would fill one gap after another with tiles, and close
+// the ways they mend.
 #include "paths.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <iterator>
@@ -33,6 +38,28 @@ Point pack(Point at, Mode mode) { return {at.x, at.y * 4 + static_cast<std::int3
 Point tileOf(Point packed) { return {packed.x, packed.y >> 2}; }
 Mode modeOf(Point packed) { return static_cast<Mode>(packed.y & 3); }
 
+/** Which of two places to look at later. The one with the least to go is first, and of those the first come
+ * to, so that it's the same everywhere. */
+constexpr auto later = [](const auto& a, const auto& b) {
+  return std::tie(a.estimate, a.place) > std::tie(b.estimate, b.place);
+};
+
+// For mending a way
+constexpr std::size_t mostMending = 1 << 12; // tiles to look at
+constexpr std::uint32_t worthwhile = 20;     // ticks for each step left, or else they make a new way
+constexpr std::uint32_t heading = 4;         // ticks a tile is taken to be. Over walking, it looks at less.
+constexpr std::uint32_t bridging = 9;        // ticks, a little over what it takes, to save tiles
+constexpr std::uint32_t risingBeside = 12;   // the same, where there's a way past
+constexpr std::uint32_t risingClosed =
+    200; // and where there isn't, so that they'd nearly always use a ladder
+
+/** Whether there's a way down past a tile once it's filled, on either side */
+bool leavesOpen(World& world, Point at) {
+  return std::ranges::any_of(std::array{at.x - 1, at.x + 1}, [&](std::int32_t x) {
+    return !blocked(world, {x, at.y}) && !blocked(world, {x, at.y - 1});
+  });
+}
+
 }
 
 std::uint32_t stepsLeft(Point from, Point target) {
@@ -52,6 +79,49 @@ std::optional<Point> closedCorner(World& world, Point from, Point target) {
   return corner;
 }
 
+void Search::reach(Point at, How how, std::uint32_t before, std::uint32_t cost, Spare spare,
+                   std::uint32_t left) {
+  auto known = slots[slotOf(at)];
+  if (known == 0) {
+    visit(at, before, how);
+    costs.push_back(cost);
+    spares.push_back(spare);
+    known = static_cast<std::uint32_t>(seen.size());
+  } else if (cost < costs[known - 1]) {
+    seen[known - 1].before = before;
+    seen[known - 1].how = how;
+    costs[known - 1] = cost;
+    spares[known - 1] = spare;
+  } else {
+    return;
+  }
+  queue.push_back({cost + left, known - 1});
+  std::ranges::push_heap(queue, later);
+}
+
+Search::Next Search::closest() {
+  std::ranges::pop_heap(queue, later);
+  const auto next = queue.back();
+  queue.pop_back();
+  return next;
+}
+
+std::vector<Step> Search::wayTo(std::uint32_t place) const {
+  std::vector<Step> path;
+  for (auto at = place; at != 0; at = seen[at].before) {
+    const auto to = tileOf(seen[at].at);
+    const auto last = tileOf(seen[seen[at].before].at);
+    const auto how = seen[at].how;
+    if (how == How::climb) { // which is never the start of a fall
+      addBefore(path, {to, how});
+      continue;
+    }
+    for (auto y = to.y; y > last.y; --y) addBefore(path, {{to.x, y}, How::fall});
+    if (how != How::fall) addBefore(path, {{to.x, std::min(to.y, last.y)}, how});
+  }
+  return path;
+}
+
 std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point target, std::int32_t sight,
                                                const Means& means) {
   if (from.y < highest) return std::nullopt;
@@ -67,37 +137,15 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
   }
   const auto each = walking + sum / count;
   const auto left = [target, each](Point at) { return each * stepsLeft(at, target); };
-  // The least first, and of those the first come to, so that it's the same everywhere
-  const auto later = [](const Next& a, const Next& b) {
-    return std::tie(a.estimate, a.place) > std::tie(b.estimate, b.place);
-  };
-  /** Takes note of a way to somewhere, if it's the quickest so far */
   const auto reach = [&](Point packed, How how, std::uint32_t before, std::uint32_t cost, Spare spare) {
-    auto known = slots[slotOf(packed)];
-    if (known == 0) {
-      visit(packed, before, how);
-      costs.push_back(cost);
-      spares.push_back(spare);
-      known = static_cast<std::uint32_t>(seen.size());
-    } else if (cost < costs[known - 1]) {
-      seen[known - 1].before = before;
-      seen[known - 1].how = how;
-      costs[known - 1] = cost;
-      spares[known - 1] = spare;
-    } else {
-      return;
-    }
-    queue.push_back({cost + left(tileOf(packed)), known - 1});
-    std::ranges::push_heap(queue, later);
+    this->reach(packed, how, before, cost, spare, left(tileOf(packed)));
   };
 
   reach(pack(from, Mode::either), How::walk, 0, 0, {.tiles = means.tiles, .ladders = means.ladders});
   std::uint32_t end = 0; // where to go, which is the closest place seen if there's nothing better
   bool arrives = false;
   while (!queue.empty()) {
-    std::ranges::pop_heap(queue, later);
-    const auto [estimate, place] = queue.back();
-    queue.pop_back();
+    const auto [estimate, place] = closest();
     const auto here = tileOf(seen[place].at);
     const auto mode = modeOf(seen[place].at);
     if (estimate > costs[place] + left(here)) continue; // a quicker way here was found since
@@ -163,22 +211,8 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
     }
   }
 
-  std::vector<Step> path;
-  for (auto at = end; at != 0; at = seen[at].before) {
-    const auto to = tileOf(seen[at].at);
-    const auto last = tileOf(seen[seen[at].before].at);
-    const auto how = seen[at].how;
-    if (how == How::climb) { // which is never the start of a fall
-      addBefore(path, {to, how});
-      continue;
-    }
-    for (auto y = to.y; y > last.y; --y) addBefore(path, {{to.x, y}, How::fall});
-    if (how != How::fall) addBefore(path, {{to.x, std::min(to.y, last.y)}, how});
-  }
+  auto path = wayTo(end);
   clear();
-  costs.clear();
-  spares.clear();
-  queue.clear();
   if (path.empty()) return std::nullopt;
   // They look again halfway, before what they can't see yet matters. Not once they've stopped trying ways
   // around, or they could go back and forth between two that look as good.
@@ -187,6 +221,63 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
     while (rest != path.begin() && std::prev(rest)->how == How::fall) --rest; // nor stop in mid-air
     path.erase(path.begin(), rest);
   }
+  return path;
+}
+
+std::optional<std::vector<Step>> Search::mend(World& world, Point from, Point target, const Means& means) {
+  if (from.y < highest || tooFar(from, target)) return std::nullopt;
+  slots.resize(slotCount);
+  const auto limit = worthwhile * stepsLeft(from, target);
+  const auto reach = [&](Point at, How how, std::uint32_t before, std::uint32_t cost, Spare spare) {
+    const auto left =
+        heading * static_cast<std::uint32_t>(std::max({std::abs(at.x - target.x), at.y - target.y, 0}));
+    if (cost + left <= limit) this->reach(pack(at, Mode::either), how, before, cost, spare, left);
+  };
+
+  reach(from, How::walk, 0, 0, {.tiles = means.tiles, .ladders = means.ladders});
+  std::uint32_t end = 0;
+  while (!queue.empty() && seen.size() < mostMending) {
+    const auto place = closest().place;
+    const auto here = tileOf(seen[place].at);
+    if (means.willDo(here)) {
+      end = place;
+      break;
+    }
+    const auto cost = costs[place];
+    const auto spare = spares[place];
+    /** Takes a step, and falls as far as it goes */
+    const auto step = [&](Point to, How how) {
+      auto takes = cost + (how == How::fall ? falling : walking);
+      for (; to != target && !stands(world, to) && takes < limit; takes += falling) to = under(to);
+      reach(to, how, place, takes, spare);
+    };
+    if (!blocked(world, under(here))) step(under(here), climbs(world, under(here)) ? How::climb : How::fall);
+    const bool headroom = !blocked(world, above(here));
+    if (headroom && climbs(world, here)) {
+      step(above(here), How::climb);
+    } else if (headroom && spare.ladders > 0 && means.hangs(here)) {
+      reach(above(here), How::ladder, place, cost + placing + walking,
+            {.tiles = spare.tiles, .ladders = spare.ladders - 1});
+    }
+    if (headroom && spare.tiles > 0 && means.fills(here)) {
+      reach(above(here), How::rise, place, cost + (leavesOpen(world, here) ? risingBeside : risingClosed),
+            {.tiles = spare.tiles - 1, .ladders = spare.ladders});
+    }
+    for (const auto x : {here.x - 1, here.x + 1}) {
+      const Point side{x, here.y};
+      if (blocked(world, side)) {
+        if (headroom && !blocked(world, above(side))) step(above(side), How::up);
+        continue;
+      }
+      step(side, How::walk);
+      if (!stands(world, side) && spare.tiles > 0 && means.fills(under(side)))
+        reach(side, How::bridge, place, cost + bridging,
+              {.tiles = spare.tiles - 1, .ladders = spare.ladders});
+    }
+  }
+  auto path = wayTo(end);
+  clear();
+  if (path.empty()) return std::nullopt;
   return path;
 }
 

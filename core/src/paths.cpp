@@ -20,6 +20,11 @@ bool near(std::int64_t value, std::int64_t a, std::int64_t b) {
 
 }
 
+bool tooFar(Point from, Point target) {
+  return std::abs(std::int64_t{from.x} - target.x) > furthest ||
+         std::abs(std::int64_t{from.y} - target.y) > furthest;
+}
+
 bool blocked(World& world, Point at) { return kind(world.front(at.x, at.y)).solid; }
 
 bool climbs(World& world, Point at) { return kind(world.front(at.x, at.y)).climbs; }
@@ -103,12 +108,14 @@ void Search::addBefore(std::vector<Step>& path, Step step) {
 void Search::clear() {
   // Last first, as looking for one goes past those that came before it
   for (; !seen.empty(); seen.pop_back()) slots[slotOf(seen.back().at)] = 0;
+  costs.clear();
+  spares.clear();
+  queue.clear();
 }
 
 std::optional<std::vector<Step>> Search::find(World& world, Point from, Point target,
                                               const std::function<bool(Point)>& willDo) {
-  if (std::abs(std::int64_t{from.x} - target.x) > furthest) return std::nullopt;
-  if (std::abs(std::int64_t{from.y} - target.y) > furthest) return std::nullopt;
+  if (tooFar(from, target)) return std::nullopt;
   slots.resize(slotCount);
   std::optional<std::vector<Step>> path;
   visit(from, 0, How::walk);

@@ -99,6 +99,9 @@ bool follows(Point from, Step step);
  * for steps straight there for a little more again. */
 std::uint32_t stepsLeft(Point from, Point target);
 
+/** Whether a target is further than anyone looks for a whole way to */
+bool tooFar(Point from, Point target);
+
 /** What someone has to make a way with, and what it's for */
 struct Means {
   /** How many ticks it takes to dig what's somewhere, or 0 if it can't be */
@@ -139,6 +142,13 @@ public:
   std::optional<std::vector<Step>> ahead(World& world, Point from, Point target, std::int32_t sight,
                                          const Means& means);
 
+  /**
+   * A whole way to somewhere that will do, last move first, through what's open already but for a few gaps,
+   * which they place ladders or tiles to cross. It digs nothing. Nothing if there's no such way that's worth
+   * taking.
+   */
+  std::optional<std::vector<Step>> mend(World& world, Point from, Point target, const Means& means);
+
 private:
   struct Seen {
     Point at;
@@ -151,8 +161,8 @@ private:
   /** Where each tile is in `seen`, plus one, or 0 for none, at the first free slot from where it hashes to */
   std::vector<std::uint32_t> slots;
 
-  // For ahead() alone: how many ticks it takes to get to each place in `seen`, what they'd have left to place
-  // by then, and which to look at next
+  // For ahead() and mend(): how many ticks it takes to get to each place in `seen`, what they'd have left to
+  // place by then, and which to look at next
   struct Spare {
     std::uint32_t tiles;
     std::uint32_t ladders;
@@ -167,15 +177,22 @@ private:
   std::vector<Next> queue;
 
   static constexpr std::size_t most = 1 << 15; // tiles to look at
-  // Each tile looked at adds two at most, and ahead() sees far fewer, so this is never more than half full
+  // Each tile looked at adds two at most, and ahead() and mend() see far fewer, so this is never more than
+  // half full
   static constexpr std::size_t slotCount = 4 * most;
 
   /** The slot that a tile has, or would get */
   [[nodiscard]] std::size_t slotOf(Point at) const;
   void visit(Point at, std::uint32_t before, How how);
+  /** Takes note of a way to somewhere, if it's the quickest so far, with about how many ticks are left */
+  void reach(Point at, How how, std::uint32_t before, std::uint32_t cost, Spare spare, std::uint32_t left);
+  /** Takes the next place to look at out of the queue */
+  Next closest();
+  /** The way to a place in `seen`, last move first, with every tile of the falls in it */
+  [[nodiscard]] std::vector<Step> wayTo(std::uint32_t place) const;
   /** Adds the step before the first of a way */
   static void addBefore(std::vector<Step>& path, Step step);
-  /** Empties only the slots that were used, which for most searches are few */
+  /** Gets ready for the next search. It empties only the slots that were used, which for most are few. */
   void clear();
 };
 
