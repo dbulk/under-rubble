@@ -71,21 +71,20 @@ Mostly `core/src`, its tests, and the replays.
 
 Then the items, one at a time, in this order.
 
-1. **Get the speed back.** Putting floors in rooms (#51) made an average tick nearly twice as long, even with no rooms being cleared: 0.10 to 0.18 ms for 1,000 miners, natively. Find out why. Drop chunks that nobody has changed from memory too, as only tests call `World::forget()`. Done when it's near 0.10 again, or there's a good reason that it isn't. This is well inside the 50 ms there are, so do it once and move on.
-2. **Mend a way instead of digging a new one.** Nearly every trip home digs a new way, though they came down by one that's still there. A search for an open way needs all of it to be open, and one drop into a cave breaks it: of 98 drops on 40 first ways down that couldn't be climbed back, 93 were at caves. Then they dig from there, seeing only 12 tiles.
+1. **Mend a way instead of digging a new one.** Nearly every trip home digs a new way, though they came down by one that's still there. A search for an open way needs all of it to be open, and one drop into a cave breaks it: of 98 drops on 40 first ways down that couldn't be climbed back, 93 were at caves. Then they dig from there, seeing only 12 tiles.
    - Measure it again first, as ladders may have helped.
    - Try this before anything else: let the search for an open way cross a small gap, at the cost of a ladder or a few tiles. Nobody has to remember anything, so it takes no memory, and could save time, as they'd search and dig less.
    - Only if that isn't enough, have each remember a few places on their way down, and head for the last one.
    - Making long drops cost more was tried, and made no difference.
 
    Done when most trips home use a way that was there, and a tick takes no longer than before. If it costs more than it saves, take it out and say so here.
-3. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
+2. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
    - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
    - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
    - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
    - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
-4. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
-5. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
+3. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+4. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
 
 Then stage 2 is complete.
 
@@ -118,7 +117,7 @@ Roles and managers come after, as in the plan.
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 24 December 2026, after #57. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 24 December 2026, after #57, but for the times of ticks, which are faster since. Replace them when a change makes a difference that's meant to last.
 
 ```
 20 miners, 20 minutes of play            seed 1    seed 2    seed 3    seed 4       all
@@ -143,12 +142,12 @@ tiles dug                                 18463     18870     18916     19274   
   lost                                    29.2%     27.8%     27.1%     29.9%     28.5%
 tiles in the chest                         8416      6640      6936      8114     30106
 
-average tick, in ms                      0.0034    0.0037    0.0040    0.0036    0.0037
-worst tick, in ms                          0.32      0.54      0.86      0.16      0.86
+average tick, in ms                      0.0024    0.0027    0.0028    0.0025    0.0026
+worst tick, in ms                          0.25      0.12      0.12      0.18      0.25
 ```
 
 - **After an hour,** trips to the chest and back take 77% of the time with seed 1, from `npm run report -- --seeds 1 --minutes 60`.
-- **A tick for 1,000 miners** is 0.18 ms on average, natively, which the report prints too. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
+- **A tick for 1,000 miners** is 0.12 ms on average, natively, which the report prints too, and 0.32 in WebAssembly. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
 
 ## To decide
 

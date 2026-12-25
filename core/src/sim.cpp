@@ -18,7 +18,8 @@ namespace {
 constexpr std::uint32_t patience = 6;
 constexpr std::uint32_t wandering = 2; // and before they stop trying ways around, which can go back and forth
 constexpr std::uint32_t patienceHome = 30;
-constexpr std::uint32_t politeness = 2 * ticksPerSecond; // ticks to wait for someone in the way
+constexpr std::uint32_t politeness = 2 * ticksPerSecond;   // ticks to wait for someone in the way
+constexpr std::uint32_t remembering = 60 * ticksPerSecond; // ticks between clearing out land nobody is near
 
 /** What they carry that can be stood on */
 std::uint32_t tilesToPlace(const Person& person) {
@@ -163,6 +164,7 @@ void Sim::tick() {
     }
     choose(person, number);
   }
+  if (ticks % remembering == 0) world.forget();
 }
 
 void Sim::obey(const Order& order) {
@@ -440,11 +442,14 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   } else if (++person.tries > (kind == Job::Kind::unload ? patienceHome : patience)) {
     return std::nullopt;
   }
+  // These are asked about every tile in sight, so they only go through the jobs if there's a room in them
+  const bool clearing = std::ranges::contains(person.jobs, Job::Kind::clear, &Job::kind);
   const auto digging = [&](Point at) {
     // The floor of where they're going has to be there when they arrive
     const bool floor = !digs && at == Point{target.x, target.y + 1};
     // And they leave the floor of a room alone once they're done with it
-    const bool done = std::ranges::any_of(person.jobs, [at](const Job& each) { return each.floored(at); });
+    const bool done =
+        clearing && std::ranges::any_of(person.jobs, [at](const Job& each) { return each.floored(at); });
     return floor || done ? 0 : core::kind(world.front(at.x, at.y)).digging;
   };
   const auto willDo = [&](Point at) {
@@ -460,7 +465,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   // someone else is, if it's near. From further away they may be gone by the time it matters.
   const auto free = [&](Point at) {
     const bool stuck = kind == Job::Kind::unload && person.tries >= wandering;
-    if (!stuck && std::ranges::any_of(person.jobs, [at](const Job& each) { return each.cleared(at); }))
+    if (clearing && !stuck &&
+        std::ranges::any_of(person.jobs, [at](const Job& each) { return each.cleared(at); }))
       return false;
     return fills(at) && (std::abs(at.x - person.at.x) > 1 || !stayIn(at, number));
   };

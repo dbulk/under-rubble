@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace core {
@@ -37,7 +38,10 @@ std::size_t World::Spread::operator()(Place place) const {
 
 Chunk& World::lookUp(Place place) {
   const auto found = chunks.find(place);
-  return found != chunks.end() ? found->second : chunks.emplace(place, make(seed, place)).first->second;
+  auto& chunk =
+      found != chunks.end() ? found->second : chunks.emplace(place, make(seed, place)).first->second;
+  chunk.used = true;
+  return chunk;
 }
 
 void World::set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
@@ -69,8 +73,11 @@ std::uint32_t World::changes(Place place) const {
 }
 
 void World::forget() {
-  last = nullptr;
-  std::erase_if(chunks, [](const auto& entry) { return entry.second.changes == 0; });
+  last = nullptr; // so that the next to ask for it is noticed
+  std::erase_if(chunks, [](auto& entry) {
+    auto& chunk = entry.second;
+    return !std::exchange(chunk.used, false) && chunk.changes == 0;
+  });
 }
 
 std::vector<Place> World::changed() const {
