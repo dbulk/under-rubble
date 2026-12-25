@@ -114,9 +114,10 @@ export interface Plan {
   readonly jobs: readonly Job[]
   /** About the fewest steps there have been left to what they're digging towards. Undefined when they aren't. */
   readonly closest: number | undefined
-  /** How many times they've looked for a way since without getting closer, or when placing, how many ticks they've
-   * waited for someone in the way. They give up after a few. */
+  /** How many times they've looked for a way since without getting closer. They give up after a few. */
   readonly tries: number
+  /** How many ticks they've waited for someone in the way of a tile they're to place */
+  readonly waited: number
   /** How many tiles away they see when they dig, each way */
   readonly sight: number
 }
@@ -224,13 +225,13 @@ function readPerson (numbers: Int32Array, start: number): Person {
   return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying };
 }
 
-const PLAN_START = 5; // numbers, before the steps
+const PLAN_START = 6; // numbers, before the steps
 const EACH_STEP = 2;
 const EACH_JOB = 6;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
-  const [steps, jobs, closest, tries, sight] = new Int32Array(memory, start, PLAN_START);
+  const [steps, jobs, closest, tries, waited, sight] = new Int32Array(memory, start, PLAN_START);
   const after = PLAN_START + steps * EACH_STEP;
   const numbers = new Int32Array(memory, start, after + jobs * EACH_JOB);
   return {
@@ -245,6 +246,7 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
     }),
     closest: closest < 0 ? undefined : closest,
     tries,
+    waited,
     sight
   };
 }

@@ -57,6 +57,7 @@ void startOver(Person& person) {
   person.making = false;
   person.closest = UINT32_MAX;
   person.tries = 0;
+  person.waited = 0;
 }
 
 /** Done with their first job, or it can't be done */
@@ -100,6 +101,33 @@ bool Job::advance() {
   if (!clears(next)) return false;
   at = next;
   return true;
+}
+
+void putOff(std::deque<Job>& jobs, Job need, Point here) {
+  if (jobs.front().part == Job::Part::back) jobs.pop_front();
+  jobs.push_front({.kind = Job::Kind::walk, .at = here, .part = Job::Part::back});
+  need.part = Job::Part::need;
+  jobs.push_front(need);
+}
+
+void giveUpNeed(std::deque<Job>& jobs) {
+  while (jobs.front().part == Job::Part::need) {
+    jobs.pop_front();
+    jobs.pop_front(); // its way back
+  }
+  jobs.pop_front();
+}
+
+bool inOrder(const std::deque<Job>& jobs) {
+  auto before = Job::Part::work;
+  for (const auto& job : jobs) {
+    // One way back can't follow another, as what was put off is between them
+    if (before == Job::Part::need ? job.part != Job::Part::back
+                                  : before == Job::Part::back && job.part == Job::Part::back)
+      return false;
+    before = job.part;
+  }
+  return before == Job::Part::work;
 }
 
 Sim::Sim(std::uint64_t seed) : world(seed), home{0, surface(seed, 0) - 1} {
@@ -240,14 +268,14 @@ void Sim::finish(Person& person, std::uint32_t number) {
 }
 
 void Sim::unload(Person& person) {
-  const auto then = std::ranges::find(person.jobs, false, &Job::trip);
-  const bool clearing =
-      person.jobs.front().trip && then != person.jobs.end() && then->kind == Job::Kind::clear;
+  const auto then = std::ranges::find(person.jobs, Job::Part::work, &Job::part);
+  const bool needed = person.jobs.front().part == Job::Part::need;
+  const bool clearing = needed && then != person.jobs.end() && then->kind == Job::Kind::clear;
   const auto tile = clearing ? leastMissed(person) : Tile::air;
   const auto tiles = tile == Tile::air ? 0 : std::min(person.carried.count(tile), mostInSlot);
   // Never so many that there's no room to dig
   const auto most = person.carried.size() / 2 * mostInSlot;
-  const auto ladders = person.jobs.front().trip ? std::min(person.carried.count(Tile::ladder), most) : 0;
+  const auto ladders = needed ? std::min(person.carried.count(Tile::ladder), most) : 0;
   for (std::uint32_t i = 0; i < tiles; ++i) person.carried.remove(tile);
   for (std::uint32_t i = 0; i < ladders; ++i) person.carried.remove(Tile::ladder);
   hoard.takeAll(person.carried);
@@ -285,11 +313,12 @@ void Sim::next(Person& person) {
 }
 
 void Sim::giveUp(Person& person) {
-  const auto job = person.jobs.front();
-  next(person);
-  if (!job.trip || job.kind != Job::Kind::unload) return;
-  if (!person.jobs.empty() && person.jobs.front().trip) drop(person); // the walk back
-  if (!person.jobs.empty()) drop(person);
+  if (person.jobs.front().part != Job::Part::need) {
+    next(person);
+    return;
+  }
+  giveUpNeed(person.jobs);
+  startOver(person);
 }
 
 std::optional<Point> Sim::holeUnder(const Job& job) {
@@ -460,11 +489,8 @@ void Sim::startDigging(Person& person, Point at) {
     begin(person, Person::Doing::digging, at, kind(what).digging);
     return;
   }
-  // They set off next tick. If they were still on their way back from the last trip, this one takes its
-  // place.
-  if (person.jobs.front().trip) person.jobs.pop_front();
-  person.jobs.push_front({.kind = Job::Kind::walk, .at = person.at, .trip = true});
-  person.jobs.push_front({.kind = Job::Kind::unload, .at = home, .trip = true});
+  // They set off next tick
+  putOff(person.jobs, {.kind = Job::Kind::unload, .at = home}, person.at);
   startOver(person);
 }
 
@@ -516,8 +542,8 @@ void Sim::choose(Person& person, std::uint32_t number) {
       } else if ((!hole && !core::kind(material).solid) ||
                  !taken(target, number)) { // nobody is in the way of a ladder
         begin(person, Doing::placing, target, placing);
-      } else if (++person.tries > politeness) {
-        next(person);
+      } else if (++person.waited > politeness) {
+        giveUp(person);
       }
       return;
     }
@@ -595,7 +621,7 @@ std::uint64_t Sim::hash() const {
       hash.add(job.kind);
       add(hash, job.at);
       hash.add(job.material);
-      hash.add(job.trip);
+      hash.add(job.part);
       if (job.kind != Job::Kind::clear) continue;
       add(hash, job.corner);
       hash.add(job.size.wide);
@@ -611,6 +637,7 @@ std::uint64_t Sim::hash() const {
     hash.add(person.making);
     hash.add(person.closest);
     hash.add(person.tries);
+    hash.add(person.waited);
     hash.add(person.sight);
     add(hash, person.carried);
   }

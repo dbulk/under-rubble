@@ -106,7 +106,7 @@ void add(Writer& writer, const Person& person) {
     writer.add(job.kind);
     add(writer, job.at);
     writer.add(job.material);
-    writer.add(static_cast<std::uint8_t>(job.trip));
+    writer.add(job.part);
     if (job.kind != Job::Kind::clear) continue;
     add(writer, job.corner);
     add(writer, job.size);
@@ -121,6 +121,7 @@ void add(Writer& writer, const Person& person) {
   writer.add(static_cast<std::uint8_t>(person.making));
   writer.add(person.closest);
   writer.add(person.tries);
+  writer.add(person.waited);
   writer.add(person.sight);
   add(writer, person.carried);
 }
@@ -145,10 +146,10 @@ Person takePerson(Reader& reader, std::uint64_t now) {
     const auto kind = reader.take(Job::Kind::clear);
     const auto at = takePoint(reader);
     const auto material = reader.take(static_cast<Tile>(kinds.size() - 1));
-    const bool trip = reader.take(std::uint8_t{1}) != 0;
+    const auto part = reader.take(Job::Part::back);
     if ((kind == Job::Kind::place) != (material != Tile::air)) reader.refuse();
-    if (trip && kind != Job::Kind::unload && kind != Job::Kind::walk) reader.refuse();
-    Job job{.kind = kind, .at = at, .material = material, .trip = trip};
+    if (part == Job::Part::back && kind != Job::Kind::walk) reader.refuse();
+    Job job{.kind = kind, .at = at, .material = material, .part = part};
     if (kind == Job::Kind::clear) {
       job.corner = takePoint(reader);
       job.size = takeSize(reader);
@@ -162,6 +163,7 @@ Person takePerson(Reader& reader, std::uint64_t now) {
     }
     person.jobs.push_back(job);
   }
+  if (!inOrder(person.jobs)) reader.refuse();
   const auto steps = reader.take<std::uint32_t>();
   for (std::uint32_t i = 0; i < steps && reader.good(); ++i) {
     const auto at = takePoint(reader);
@@ -177,6 +179,7 @@ Person takePerson(Reader& reader, std::uint64_t now) {
   person.making = reader.take(std::uint8_t{1}) != 0;
   person.closest = reader.take<std::uint32_t>();
   person.tries = reader.take<std::uint32_t>();
+  person.waited = reader.take<std::uint32_t>();
   person.sight = reader.take<std::int32_t>();
   if (person.sight < 1 || person.sight > furthestSight) reader.refuse();
   person.carried = takeInventory(reader);

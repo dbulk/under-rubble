@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <deque>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -795,7 +796,7 @@ TEST_CASE("with a full bag they go to the chest, come back, and finish what they
     bool going = false;
     for (int i = 0; i < 30000 && !idle(sim); ++i) {
       const auto& jobs = miner(sim).jobs;
-      const bool goes = !jobs.empty() && jobs.front().trip && jobs.front().kind == core::Job::Kind::unload;
+      const bool goes = !jobs.empty() && jobs.front().part == core::Job::Part::need;
       if (goes && !going) {
         ++trips;
         CHECK(miner(sim).carried.stacks().size() == core::personSlots); // never with slots to spare
@@ -809,6 +810,50 @@ TEST_CASE("with a full bag they go to the chest, come back, and finish what they
     // Some are filled in again to get about, but none are left as they were
     for (const auto at : targets) CHECK(sim.land().changedBy(at.x, at.y) == 1);
   }
+}
+
+TEST_CASE(
+    "a job can be put off for a need, and that for another, and giving up on one ends what it was for") {
+  using core::Job;
+  using Part = core::Job::Part;
+  const Job work{.kind = Job::Kind::dig, .at = {9, 9}};
+  const Job after{.kind = Job::Kind::walk, .at = {5, 5}};
+  const Job fetch{.kind = Job::Kind::dig, .at = {1, 1}};
+  const Job unload{.kind = Job::Kind::unload, .at = {0, 0}};
+  const auto parts = [](const std::deque<Job>& jobs) {
+    std::vector<Part> found(jobs.size());
+    std::ranges::transform(jobs, found.begin(), &Job::part);
+    return found;
+  };
+  std::deque<Job> jobs{work, after};
+  core::putOff(jobs, fetch, {8, 8});
+  CHECK(parts(jobs) == std::vector{Part::need, Part::back, Part::work, Part::work});
+  CHECK(jobs[1].at == Point{8, 8});
+  core::putOff(jobs, unload, {2, 2});
+  CHECK(parts(jobs) == std::vector{Part::need, Part::back, Part::need, Part::back, Part::work, Part::work});
+  CHECK(core::inOrder(jobs));
+
+  auto given = jobs; // up on the inner one, so on the outer one and the work too
+  core::giveUpNeed(given);
+  REQUIRE(given.size() == 1);
+  CHECK(given.front().at == after.at);
+
+  jobs.pop_front(); // done with the inner one, and put off again on the way back from it
+  CHECK(core::inOrder(jobs));
+  core::putOff(jobs, unload, {3, 3});
+  CHECK(jobs.size() == 6);
+  CHECK(jobs[1].at == Point{3, 3});
+  CHECK(jobs[2].at == fetch.at);
+  CHECK(core::inOrder(jobs));
+
+  CHECK(core::inOrder({}));
+  Job need = unload, back = after;
+  need.part = Part::need;
+  back.part = Part::back;
+  CHECK_FALSE(core::inOrder({need}));
+  CHECK_FALSE(core::inOrder({need, work}));
+  CHECK_FALSE(core::inOrder({need, back}));
+  CHECK_FALSE(core::inOrder({back, back, work}));
 }
 
 TEST_CASE("something too deep for one bag is still reached") {

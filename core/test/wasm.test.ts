@@ -63,7 +63,7 @@ test('what someone means to do can be seen, and seeing it changes nothing', asyn
   const { start } = await core();
   const [sim, alone] = [start(1n), start(1n)];
   assert.equal(sim.plan(2), undefined);
-  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, sight: 12 });
+  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12 });
   const { x, y } = sim.person(1)!.at;
   const wanted = [
     { kind: 'dig', x: x + 6, y: y + 6 },

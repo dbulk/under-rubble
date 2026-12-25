@@ -86,7 +86,7 @@ TEST_CASE("someone who's placing a tile, or waiting to, carries on from a save")
     sim.tick();
     const auto& person = *sim.person(1);
     if (person.doing == core::Person::Doing::placing) ++placing;
-    if (person.doing == core::Person::Doing::nothing && person.tries > 0) ++waiting;
+    if (person.doing == core::Person::Doing::nothing && person.waited > 0) ++waiting;
     auto loaded = load(sim.save());
     REQUIRE(loaded.hash() == sim.hash());
     loaded.tick();
@@ -108,7 +108,7 @@ TEST_CASE("someone on a trip to the chest, or on the way back, carries on from a
   int there = 0, back = 0;
   for (int i = 0; i < 6000 && back < 20; ++i) {
     const auto& jobs = sim.person(1)->jobs;
-    if (!jobs.empty() && jobs.front().trip) {
+    if (!jobs.empty() && jobs.front().part != core::Job::Part::work) {
       ++(jobs.front().kind == core::Job::Kind::unload ? there : back);
       auto loaded = load(sim.save());
       REQUIRE(loaded.hash() == sim.hash());
