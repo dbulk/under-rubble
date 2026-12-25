@@ -8,17 +8,26 @@ const words = (root: Element) => [...root.querySelectorAll('li')].map(slot => [.
 const heights = (root: Element) => [...root.querySelectorAll('li')].map(slot => slot.querySelector<HTMLElement>('div > div')?.style.height);
 
 test('a bag is every slot it has, each as full as it is', () => {
-  const bag = { slots: 4, holds: 10, stacks };
+  const bag = { slots: 4, holds: 10, pickaxe: undefined, stacks };
   assert.deepEqual(words(bagSlots(bag)), ['earth 10 of 10', 'coal 4 of 10', 'earth 7 of 10', 'empty']);
   assert.deepEqual(heights(bagSlots(bag)), ['100%', '40%', '70%', undefined]);
   assert.equal(bagTotal(bag), '21 of 40');
 });
 
+test('a pickaxe takes up a slot, and shows how much is left of it', () => {
+  const bag = { slots: 5, holds: 10, pickaxe: { tool: 'stone', uses: 30, lasts: 40 }, stacks } as const;
+  assert.deepEqual(words(bagSlots(bag)), ['stone pickaxe 30 of 40', 'earth 10 of 10', 'coal 4 of 10', 'earth 7 of 10', 'empty']);
+  assert.equal(heights(bagSlots(bag))[0], '75%');
+  assert.equal(bagTotal(bag), '21 of 40');
+  assert.equal(bagRoom(bag), '1 empty slot');
+  assert.equal(bagRoom({ ...bag, slots: 4 }), 'Only room for more coal, earth');
+});
+
 test('it says what there is still room for', () => {
-  assert.equal(bagRoom({ slots: 8, holds: 10, stacks }), '5 empty slots');
-  assert.equal(bagRoom({ slots: 4, holds: 10, stacks }), '1 empty slot');
-  assert.equal(bagRoom({ slots: 3, holds: 10, stacks }), 'Only room for more coal, earth');
-  assert.equal(bagRoom({ slots: 1, holds: 10, stacks: [stacks[0]] }), 'Full');
+  assert.equal(bagRoom({ slots: 8, holds: 10, pickaxe: undefined, stacks }), '5 empty slots');
+  assert.equal(bagRoom({ slots: 4, holds: 10, pickaxe: undefined, stacks }), '1 empty slot');
+  assert.equal(bagRoom({ slots: 3, holds: 10, pickaxe: undefined, stacks }), 'Only room for more coal, earth');
+  assert.equal(bagRoom({ slots: 1, holds: 10, pickaxe: undefined, stacks: [stacks[0]] }), 'Full');
 });
 
 test('the chest is listed by material, and not made again while it stays the same', () => {

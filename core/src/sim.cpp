@@ -43,11 +43,6 @@ Tile leastMissed(const Person& person) {
   return least;
 }
 
-/** The best pickaxe they could make from what they carry */
-Tool canMake(const Person& person) {
-  return bestTool([&](Tile what) { return person.carried.count(what); });
-}
-
 /** Whether someone here is in the right spot to place a tile. They can do it where they stand, and end up on
  * top of it, which is the way to fill a deep hole, or to get out of one. */
 bool placesFrom(World& world, Point from, Point target, Tile what) {
@@ -251,22 +246,14 @@ void Sim::finish(Person& person, std::uint32_t number) {
       }
     }
   } else if (person.doing == Person::Doing::crafting) {
-    if (const auto tool = canMake(person); tool != Tool::hands) {
-      person.carried.remove(Tile::trunk, woodInTool);
-      person.carried.remove(core::kind(tool).head, headInTool);
-      person.tool = tool;
-      person.uses = core::kind(tool).uses;
-    }
+    person.carried.make();
   } else {
     const auto dug = world.front(person.to.x, person.to.y);
     const bool hadNone = tilesToPlace(person) == 0;
     if (core::kind(dug).digging > 0)
       person.carried.add(dug, 1); // if there's room, and nobody else got it first
     world.set(person.to.x, person.to.y, Tile::air, number);
-    if (core::kind(dug).rock && person.uses > 0) {
-      --person.uses;
-      if (person.uses == 0) person.tool = Tool::hands;
-    }
+    if (core::kind(dug).rock) person.carried.wear();
     if (dug == Tile::trunk) fell(person, number, person.to);
     const auto& job = person.jobs.front();
     if (job.digs() && person.to == job.at) { // and not just something in the way
@@ -290,8 +277,9 @@ void Sim::unload(Person& person) {
   const bool clearing = needed && then != person.jobs.end() && then->kind == Job::Kind::clear;
   const auto tile = clearing ? leastMissed(person) : Tile::air;
   const auto tiles = tile == Tile::air ? 0 : std::min(person.carried.count(tile), mostInSlot);
-  // Never so many that there's no room to dig
-  const auto most = person.carried.size() / 2 * mostInSlot;
+  // Never so many that there's no room to dig, with a pickaxe, what the next one takes and those few tiles
+  // too
+  const auto most = (person.carried.size() - 1) / 2 * mostInSlot;
   const auto ladders = needed ? std::min(person.carried.count(Tile::ladder), most) : 0;
   person.carried.remove(tile, tiles);
   person.carried.remove(Tile::ladder, ladders);
@@ -570,14 +558,19 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
 void Sim::startDigging(Person& person, Point at) {
   const auto what = world.front(at.x, at.y);
   if (person.carried.hasRoom(what) || person.jobs.front().kind == Job::Kind::unload) {
-    if (kind(what).rock && person.tool == Tool::hands) {
-      if (canMake(person) != Tool::hands) {
+    if (kind(what).rock && person.carried.tool() == Tool::hands) {
+      if (person.carried.canMake()) {
         begin(person, Person::Doing::crafting, person.at, crafting);
         return;
       }
       // Only when digging is what they're there to do. On the way somewhere they manage by hand.
       const auto& job = person.jobs.front();
-      if (job.part == Job::Part::work && job.digs() && wantsWood(person)) {
+      const bool working = job.part == Job::Part::work && job.digs();
+      if (working && person.carried.best() != Tool::hands) { // there's no slot for it
+        goUnload(person);
+        return;
+      }
+      if (working && wantsWood(person)) {
         person.nextWood = ticks + betweenWood;
         if (const auto tree = nearestTree(person.at)) {
           const bool some = hoard.count(Tile::trunk) >= woodInTool;
@@ -590,10 +583,13 @@ void Sim::startDigging(Person& person, Point at) {
         }
       }
     }
-    begin(person, Person::Doing::digging, at, ticksToDig(what, person.tool));
+    begin(person, Person::Doing::digging, at, ticksToDig(what, person.carried.tool()));
     return;
   }
-  // They set off next tick
+  goUnload(person);
+}
+
+void Sim::goUnload(Person& person) const {
   putOff(person.jobs, {.kind = Job::Kind::unload, .at = home}, person.at);
   startOver(person);
 }

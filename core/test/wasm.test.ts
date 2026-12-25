@@ -63,7 +63,7 @@ test('what someone means to do can be seen, and seeing it changes nothing', asyn
   const { start } = await core();
   const [sim, alone] = [start(1n), start(1n)];
   assert.equal(sim.plan(2), undefined);
-  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12, uses: 0 });
+  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12 });
   const { x, y } = sim.person(1)!.at;
   const wanted = [
     { kind: 'dig', x: x + 6, y: y + 6 },
@@ -107,7 +107,7 @@ test('what someone carries can be seen, and changes as they dig, place and unloa
     assert.equal(sim.person(1)!.jobs, 0);
   };
   assert.equal(sim.carried(2), undefined);
-  assert.deepEqual(sim.carried(1), { slots: 8, holds: 10, stacks: [] });
+  assert.deepEqual(sim.carried(1), { slots: 8, holds: 10, pickaxe: undefined, stacks: [] });
   give('dig', x, y + 1);
   give('dig', x, y + 2);
   const { slots, stacks } = sim.carried(1)!;
@@ -122,7 +122,7 @@ test('what someone carries can be seen, and changes as they dig, place and unloa
   const { holding } = readCrowd(sim.crowd(-1, -1, 3, 3)).chest!;
   assert.ok(holding >= 1);
   assert.deepEqual(sim.chest(), [{ material: 'earth', count: holding }]);
-  assert.deepEqual(sim.carried(1), { slots: 8, holds: 10, stacks: [] });
+  assert.deepEqual(sim.carried(1), { slots: 8, holds: 10, pickaxe: undefined, stacks: [] });
   sim.free();
 });
 

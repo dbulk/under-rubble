@@ -104,7 +104,7 @@ public:
       (digging ? known.dug : known.placed) += digging ? tiles : 1;
     }
     for (const auto number : makers) {
-      if (sim.person(number)->tool == core::Tool::hands) continue;
+      if (sim.person(number)->carried.tool() == core::Tool::hands) continue;
       ++counts.tools;
       counts.used += core::woodInTool + core::headInTool;
     }

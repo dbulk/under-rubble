@@ -123,8 +123,6 @@ export interface Plan {
   readonly waited: number
   /** How many tiles away they see when they dig, each way */
   readonly sight: number
-  /** How many more tiles of rock their tool will dig, or 0 for hands */
-  readonly uses: number
 }
 
 /** Some of one material */
@@ -133,13 +131,24 @@ export interface Stack {
   readonly count: number
 }
 
+/** What someone digs rock with, until it breaks */
+export interface Pickaxe {
+  readonly tool: Exclude<typeof TOOLS[number], 'hands'>
+  /** How many more tiles of rock it will dig */
+  readonly uses: number
+  /** How many it did when it was new */
+  readonly lasts: number
+}
+
 /** What someone has on them */
 export interface Carried {
   /** How many they have, in use or not */
   readonly slots: number
   /** How many things fit in one slot */
   readonly holds: number
-  /** The slots in use. A material can be in several, once one is full. */
+  /** This takes up a slot too */
+  readonly pickaxe: Pickaxe | undefined
+  /** The rest of the slots in use. A material can be in several, once one is full. */
   readonly stacks: readonly Stack[]
 }
 
@@ -230,13 +239,13 @@ function readPerson (numbers: Int32Array, start: number): Person {
   return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool] };
 }
 
-const PLAN_START = 7; // numbers, before the steps
+const PLAN_START = 6; // numbers, before the steps
 const EACH_STEP = 2;
 const EACH_JOB = 6;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
-  const [steps, jobs, closest, tries, waited, sight, uses] = new Int32Array(memory, start, PLAN_START);
+  const [steps, jobs, closest, tries, waited, sight] = new Int32Array(memory, start, PLAN_START);
   const after = PLAN_START + steps * EACH_STEP;
   const numbers = new Int32Array(memory, start, after + jobs * EACH_JOB);
   return {
@@ -252,21 +261,22 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
     closest: closest < 0 ? undefined : closest,
     tries,
     waited,
-    sight,
-    uses
+    sight
   };
 }
 
-const CARRIED_START = 3; // numbers, before the slots in use
+const CARRIED_START = 6; // numbers, before the stacks
 const EACH_STACK = 2;
 
 /** As sim_carried() in core/wasm/exports.cpp writes it */
 function readCarried (memory: ArrayBuffer, start: number): Carried {
-  const [slots, holds, used] = new Int32Array(memory, start, CARRIED_START);
+  const [slots, holds, which, uses, lasts, used] = new Int32Array(memory, start, CARRIED_START);
   const numbers = new Int32Array(memory, start, CARRIED_START + used * EACH_STACK);
+  const tool = TOOLS[which];
   return {
     slots,
     holds,
+    pickaxe: tool === 'hands' ? undefined : { tool, uses, lasts },
     stacks: Array.from({ length: used }, (_, i) => {
       const [tile, count] = numbers.subarray(CARRIED_START + i * EACH_STACK);
       return { material: TILES[tile] as Material, count };

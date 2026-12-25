@@ -42,7 +42,10 @@ bool possible(const Job& job) {
 }
 
 bool possible(const Inventory& inventory) {
-  return inventory.stacks().size() <= inventory.size() &&
+  const auto tool = inventory.tool();
+  const bool armed = tool != Tool::hands;
+  return inventory.stacks().size() + (armed ? 1 : 0) <= inventory.size() &&
+         inventory.uses() <= kind(tool).uses && (inventory.uses() > 0) == armed &&
          std::ranges::all_of(inventory.stacks(), [](const Stack& stack) {
            return stack.count >= 1 && stack.count <= mostInSlot;
          });
@@ -81,7 +84,6 @@ bool possible(const Person& person, std::uint64_t now) {
     if (!follows(from, person.path[i])) return false;
   }
   return person.sight >= 1 && person.sight <= furthestSight && possible(person.carried) &&
-         person.uses <= kind(person.tool).uses && (person.uses == 0) == (person.tool == Tool::hands) &&
          busyWithJob(person);
 }
 
