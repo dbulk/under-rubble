@@ -39,13 +39,15 @@ std::uint32_t Inventory::add(Tile what, std::uint32_t count) {
   return count;
 }
 
-void Inventory::remove(Tile what) {
+void Inventory::remove(Tile what, std::uint32_t count) {
   // From the last slot with any, as the ones before it are full
-  for (auto slot = used.end(); slot != used.begin();) {
+  for (auto slot = used.end(); count > 0 && slot != used.begin();) {
     --slot;
     if (slot->what != what) continue;
-    if (--slot->count == 0) used.erase(slot);
-    return;
+    const auto taken = std::min(count, slot->count);
+    slot->count -= taken;
+    count -= taken;
+    if (slot->count == 0) slot = used.erase(slot);
   }
 }
 
@@ -53,6 +55,12 @@ std::uint64_t Hoard::total() const {
   std::uint64_t sum = 0;
   for (const auto count : counts) sum += count;
   return sum;
+}
+
+void Hoard::giveTo(Inventory& to, Tile what, std::uint32_t most) {
+  auto& here = counts.at(static_cast<std::size_t>(what));
+  const auto taken = static_cast<std::uint32_t>(std::min<std::uint64_t>(most, here));
+  here -= taken - to.add(what, taken);
 }
 
 void Hoard::takeAll(Inventory& from) {

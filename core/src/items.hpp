@@ -37,8 +37,8 @@ public:
 
   /** Fills slots that have some already, then empty ones. Returns how many there was no room for. */
   std::uint32_t add(Tile what, std::uint32_t count);
-  /** Takes one out, if there is one */
-  void remove(Tile what);
+  /** Takes some out, or as many as there are */
+  void remove(Tile what, std::uint32_t count = 1);
   /** Takes everything out */
   void clear() { used.clear(); }
 
@@ -55,6 +55,8 @@ public:
   [[nodiscard]] std::uint64_t count(Tile what) const { return counts.at(static_cast<std::size_t>(what)); }
   [[nodiscard]] std::uint64_t total() const;
   void add(Tile what, std::uint64_t count) { counts.at(static_cast<std::size_t>(what)) += count; }
+  /** Moves up to so many from here to someone, as far as there are any and there's room */
+  void giveTo(Inventory& to, Tile what, std::uint32_t most);
   /** Takes everything someone carries */
   void takeAll(Inventory& from);
 

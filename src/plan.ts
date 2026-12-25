@@ -3,7 +3,7 @@ import type { Person, Plan, Point } from './core.ts';
 
 const LEGIBLE = 12; // pixels a tile, before the jobs are numbered
 const PATH = '#ff5fa2';
-export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a', clear: '#ffd94f' } as const;
+export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a', clear: '#ffd94f', gather: '#5fc46b' } as const;
 
 /** What they're at, and how it goes */
 export interface Summary {
@@ -14,13 +14,13 @@ export interface Summary {
   readonly note: string | undefined
 }
 
-export function summary ({ doing, at, to }: Person, { path, closest, tries, waited, sight }: Plan): Summary {
+export function summary ({ doing, at, to, tool }: Person, { path, closest, tries, waited, sight, uses }: Plan): Summary {
   let note: string | undefined;
   if (waited > 0) note = `Has waited ${waited} ${waited === 1 ? 'tick' : 'ticks'} for someone in the way`;
   else if (tries > 0) note = `Looked ${tries} ${tries === 1 ? 'time' : 'times'} without getting closer`;
   return {
-    doing: doing === 'nothing' ? 'Doing nothing' : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
-    facts: [['At', `${at.x}, ${at.y}`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
+    doing: doing === 'nothing' ? 'Doing nothing' : doing === 'crafting' ? 'Making a pickaxe' : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
+    facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe, ${uses} left`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
     note
   };
 }

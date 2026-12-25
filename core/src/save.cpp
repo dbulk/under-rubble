@@ -33,6 +33,7 @@ bool possible(const Job& job) {
   using Kind = Job::Kind;
   if ((job.kind == Kind::place) != (job.material != Tile::air)) return false;
   if (job.part == Job::Part::back && job.kind != Kind::walk) return false;
+  if (job.kind == Kind::gather && job.part != Job::Part::need) return false;
   if (job.kind != Kind::clear) return true;
   // The order of these matters, as sums with a corner out of reach could overflow
   const auto [wide, tall] = job.size;
@@ -80,6 +81,7 @@ bool possible(const Person& person, std::uint64_t now) {
     if (!follows(from, person.path[i])) return false;
   }
   return person.sight >= 1 && person.sight <= furthestSight && possible(person.carried) &&
+         person.uses <= kind(person.tool).uses && (person.uses == 0) == (person.tool == Tool::hands) &&
          busyWithJob(person);
 }
 

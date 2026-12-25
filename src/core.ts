@@ -50,8 +50,10 @@ export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granit
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
-export const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear'] as const;
+export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather'] as const;
+/** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
+export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 
 export interface Point {
   readonly x: number
@@ -94,6 +96,7 @@ export interface Person {
   readonly jobs: number
   /** How many things they have on them */
   readonly carrying: number
+  readonly tool: typeof TOOLS[number]
 }
 
 /** Something in a person's queue to do */
@@ -120,6 +123,8 @@ export interface Plan {
   readonly waited: number
   /** How many tiles away they see when they dig, each way */
   readonly sight: number
+  /** How many more tiles of rock their tool will dig, or 0 for hands */
+  readonly uses: number
 }
 
 /** Some of one material */
@@ -214,24 +219,24 @@ export function labLine (seed: bigint, ticks: number, orders: readonly Order[]):
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
-const EACH_PERSON = 10; // numbers
+const EACH_PERSON = 11; // numbers
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
-  const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying] = numbers.subarray(start, start + EACH_PERSON);
+  const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying, tool] = numbers.subarray(start, start + EACH_PERSON);
   const idle = doing === 0;
-  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying };
+  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool] };
 }
 
-const PLAN_START = 6; // numbers, before the steps
+const PLAN_START = 7; // numbers, before the steps
 const EACH_STEP = 2;
 const EACH_JOB = 6;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
-  const [steps, jobs, closest, tries, waited, sight] = new Int32Array(memory, start, PLAN_START);
+  const [steps, jobs, closest, tries, waited, sight, uses] = new Int32Array(memory, start, PLAN_START);
   const after = PLAN_START + steps * EACH_STEP;
   const numbers = new Int32Array(memory, start, after + jobs * EACH_JOB);
   return {
@@ -247,7 +252,8 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
     closest: closest < 0 ? undefined : closest,
     tries,
     waited,
-    sight
+    sight,
+    uses
   };
 }
 

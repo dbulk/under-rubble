@@ -27,7 +27,7 @@ void run(Sim& sim, report::Watcher& watcher) {
 TEST_CASE("a report counts a trip home by an open way") {
   Sim sim(1);
   const auto top = core::surface(1, 6);
-  for (std::uint32_t i = 0; i < core::personSlots; ++i) sim.order({1, 1, Kind::give, {}, Tile::stone});
+  for (std::uint32_t i = 0; i < core::personSlots; ++i) sim.order({1, 1, Kind::give, {}, Tile::earth});
   sim.order({1, 1, Kind::dig, {6, top}});
   report::Watcher watcher;
   while (sim.now() < 200) run(sim, watcher);
@@ -69,7 +69,8 @@ TEST_CASE("a report accounts for every tile in a crowd, and for all of their tim
   CHECK(counts.dugHome >= counts.dugOnTrips);
   CHECK(counts.lost > 0);
   CHECK(counts.placed > 0);
-  CHECK(counts.dug - counts.lost - counts.placed == carried + sim.chest().total());
+  CHECK(counts.tools > 0);
+  CHECK(counts.dug - counts.lost - counts.placed - counts.used == carried + sim.chest().total());
 
   std::uint64_t spent = 0;
   for (const auto& each : counts.spent) spent = std::accumulate(each.begin(), each.end(), spent);

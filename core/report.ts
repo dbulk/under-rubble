@@ -89,10 +89,10 @@ function report (seed: string): Counts {
   return Object.fromEntries(Object.entries(counts).map(([name, value]) => [name, Number(value)]));
 }
 
-const DOING = ['waiting', 'moving', 'digging', 'placing'];
+const DOING = ['waiting', 'moving', 'digging', 'placing', 'crafting'];
 const on = (counts: Counts, ...errands: string[]): number =>
   errands.flatMap(errand => DOING.map(doing => counts[`${errand}-${doing}`])).reduce((sum, ticks) => sum + ticks, 0);
-const all = (counts: Counts): number => on(counts, 'nothing', 'work', 'home', 'back');
+const all = (counts: Counts): number => on(counts, 'nothing', 'work', 'home', 'back', 'wood');
 const percent = (part: number, whole: number): string => whole === 0 ? '-' : `${(part / whole * 100).toFixed(1)}%`;
 const each = (sum: number, count: number): string => count === 0 ? '-' : (sum / count).toFixed(1);
 
@@ -100,6 +100,7 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   ['time on trips to the chest and back', counts => percent(on(counts, 'home', 'back'), all(counts))],
   ['  going home', counts => percent(on(counts, 'home'), all(counts))],
   ['  coming back', counts => percent(on(counts, 'back'), all(counts))],
+  ['time on trips for wood', counts => percent(on(counts, 'wood'), all(counts))],
   ['time working', counts => percent(on(counts, 'work'), all(counts))],
   ['time with nothing to do', counts => percent(on(counts, 'nothing'), all(counts))],
   undefined,
@@ -117,6 +118,7 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   ['tiles dug', counts => String(counts.dug)],
   ['  on the way home', counts => percent(counts['dug-home'], counts.dug)],
   ['  lost', counts => percent(counts.lost, counts.dug)],
+  ['pickaxes made', counts => String(counts.tools)],
   ['tiles in the chest', counts => String(counts.hauled)],
   undefined,
   ['average tick, in ms', counts => counts['average-ms'].toFixed(4)],
