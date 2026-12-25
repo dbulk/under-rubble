@@ -4,6 +4,7 @@
 #include "orders.hpp"
 #include "paths.hpp"
 #include "presence.hpp"
+#include "tools.hpp"
 #include "world.hpp"
 
 #include <cstdint>
@@ -19,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 13;
+inline constexpr std::uint32_t saveVersion = 14;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -34,8 +35,9 @@ struct Job {
    * ground. Unload puts everything they carry in the main chest, which is where it's at. Place
    * needs one of the material on them, and something solid beside the tile for it to hold on to. Clear
    * digs a rectangle a tile at a time, but for any ladders, and at is the one they're on. Where there's
-   * nothing under the last row they place a floor, from what they carry. */
-  enum class Kind : std::uint8_t { walk, dig, unload, place, clear };
+   * nothing under the last row they place a floor, from what they carry. Gather cuts trees until they have
+   * enough wood, going on to the next nearest, and is only ever a need. */
+  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather };
   Kind kind;
   Point at;
   /** What to place, or air for the other kinds */
@@ -59,7 +61,7 @@ struct Job {
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
   }
 
-  [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear; }
+  [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
   /** Whether a tile is in the floor of what they're to clear, in the part they're done with */
@@ -84,6 +86,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::unload: return "unload";
   case Job::Kind::place: return "place";
   case Job::Kind::clear: return "clear";
+  case Job::Kind::gather: return "gather";
   }
   return {};
 }
@@ -103,7 +106,7 @@ void giveUpNeed(std::deque<Job>& jobs);
 inline constexpr std::int32_t usualSight = 12; // a first guess
 
 struct Person {
-  enum class Doing : std::uint8_t { nothing, moving, digging, placing };
+  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting };
   /** The tile they're in, or are moving out of */
   Point at;
   Doing doing = Doing::nothing;
@@ -130,12 +133,19 @@ struct Person {
   /** What they dug and still have, which is also what they can place. When they come to a tile they've no
    * room for, they go and unload first. On the way there they dig it anyway, and it's lost. */
   Inventory carried{personSlots};
+  /** What they dig with, and how many more tiles of rock it will do. It isn't in their bag. When it breaks
+   * they make the best they can from what they carry, or go up for wood. */
+  Tool tool = Tool::hands;
+  std::uint32_t uses = 0;
+  /** The tick from which they can go for wood again, as there may have been none to find */
+  std::uint64_t nextWood = 0;
 
   void fields(this auto& self, auto& visit) {
     visit(self.at, self.doing);
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
-    visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried);
+    visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried,
+          self.tool, self.uses, self.nextWood);
   }
 };
 /** The same for what someone is doing, and DOING in src/core.ts */
@@ -145,6 +155,7 @@ constexpr std::string_view nameOf(Person::Doing doing) {
   case Person::Doing::moving: return "moving";
   case Person::Doing::digging: return "digging";
   case Person::Doing::placing: return "placing";
+  case Person::Doing::crafting: return "crafting";
   }
   return {};
 }
@@ -258,7 +269,19 @@ private:
   template <typename Is> [[nodiscard]] bool anyoneNear(Point at, const Is& is) const;
   /** Moves everyone in a tile that someone has just placed to the top of it */
   void lift(Point at, std::uint32_t by);
-  /** Starts on digging a tile, or on a trip to the chest if there's no room for it */
+  /** Whether they could make a pickaxe if only they had the wood, and it's time to go for some */
+  [[nodiscard]] bool wantsWood(const Person& person) const;
+  /** The foot of the nearest tree, if there's one not too far off */
+  std::optional<Point> nearestTree(Point from);
+  /** Makes sure that someone gathering wood is after a tree that's there. False if they've enough, or there
+   * are none. */
+  bool findTree(Person& person);
+  /** Takes what's needed for the next pickaxes out of the chest */
+  void restock(Person& person);
+  /** Takes down the rest of a tree, from what was just cut, into someone's bag */
+  void fell(Person& person, std::uint32_t number, Point cut);
+  /** Starts on digging a tile, or on a trip to the chest if there's no room for it. If it's rock and they've
+   * no pickaxe, they make one first, or go for wood. */
   void startDigging(Person& person, Point at);
   /** The way to someone's first job, or nothing if they give up on it */
   std::optional<std::vector<Step>> look(Person& person, std::uint32_t number);

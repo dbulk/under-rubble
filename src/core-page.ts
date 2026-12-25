@@ -8,7 +8,7 @@ import { icon } from './icons.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { drawPlan } from './plan.ts';
 import { ChestPanel } from './slots.ts';
-import { colorOf } from './tile-colors.ts';
+import { TILE_COLORS, colorOf } from './tile-colors.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
 const SPEEDS = [1, 2, 5, 20, Infinity]; // times
@@ -230,6 +230,9 @@ function frame (time: number): void {
     const { x, y } = corner(person, time);
     context.fillStyle = color;
     context.fillRect(...box(x, y, 1));
+    if (person.tool === 'hands') return;
+    context.fillStyle = `rgb(${TILE_COLORS[person.tool].join(' ')})`; // what their pickaxe is made of
+    context.fillRect(...box(x + 0.5, y, 0.5));
   };
   for (const person of crowd.people) {
     if (person.number === chosen) mine = person;

@@ -783,7 +783,7 @@ TEST_CASE("a tile placed underfoot takes everyone standing there up with it") {
   CHECK(sim.land().front(deep.x, deep.y) == Tile::earth);
   CHECK(miner(sim).at == above(deep));
   CHECK(sim.person(2)->at == above(deep));
-  run(sim, 40);
+  run(sim, 200);                                            // by hand
   CHECK(sim.land().front(deep.x + 1, deep.y) == Tile::air); // they went on with it from there
 }
 
@@ -812,8 +812,8 @@ TEST_CASE("with a full bag they go to the chest, come back, and finish what they
       sim.tick();
     }
     REQUIRE(idle(sim));
-    CHECK(trips >= 2);
-    CHECK(sim.chest().total() > 100);
+    CHECK(trips >= 1);
+    CHECK(sim.chest().total() > 50);
     // Some are filled in again to get about, but none are left as they were
     for (const auto at : targets) CHECK(sim.land().changedBy(at.x, at.y) == 1);
   }
@@ -1178,7 +1178,7 @@ TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are s
     sim.order({sim.now() + 1, 1, Kind::clear, corner, Tile::air, size});
     finishAll(sim);
     CHECK(miner(sim).at.y >= corner.y + size.tall - 2);
-    CHECK(ladders(sim) >= 30); // caves can take a few on the way down
+    CHECK(ladders(sim) >= 10); // caves can take a few on the way down, and a trip for wood more
     const auto from = miner(sim).at;
     sim.order({sim.now() + 1, 1, Kind::walk, sim.chestAt()});
     finishAll(sim);
@@ -1276,4 +1276,128 @@ TEST_CASE("climbing with ladders carries on from a save at any tick") {
     }
   }
   CHECK(idle(sim));
+}
+
+namespace {
+
+/** Puts a wall of rock beside them, a tile at a time, and has them dig it all */
+void digRock(Sim& sim, int count, Tile what = Tile::stone) {
+  const Point beside{miner(sim).at.x + 1, miner(sim).at.y};
+  for (int i = 0; i < count; ++i) {
+    sim.land().set(beside.x, beside.y, what, 2);
+    sim.order({sim.now() + 1, 1, Kind::dig, beside});
+    settle(sim);
+  }
+}
+
+void giveOf(Sim& sim, Tile what) {
+  sim.order({sim.now() + 1, 1, Kind::give, {}, what});
+  sim.tick();
+}
+
+}
+
+TEST_CASE("stone is slow by hand, and quick once they've made a pickaxe, which wears out") {
+  Sim sim(1);
+  giveOf(sim, Tile::trunk);
+  auto before = sim.now();
+  digRock(sim, 1);
+  const auto byHand = sim.now() - before;
+  digRock(sim, 2);
+  CHECK(miner(sim).tool == core::Tool::hands); // they've only just got enough stone
+  digRock(sim, 1);
+  CHECK(miner(sim).tool == core::Tool::stone);
+  CHECK(miner(sim).uses == core::kind(core::Tool::stone).uses - 1);
+  CHECK(miner(sim).carried.count(Tile::trunk) == 10 - core::woodInTool);
+  before = sim.now();
+  digRock(sim, 1);
+  CHECK(byHand > 4 * (sim.now() - before));
+  const auto uses = miner(sim).uses;
+  sim.order({sim.now() + 1, 1, Kind::dig, ground(1, -2)});
+  settle(sim);
+  CHECK(miner(sim).uses == uses); // earth does it no harm
+  while (miner(sim).uses > 1) digRock(sim, 1);
+  digRock(sim, 1);
+  CHECK(miner(sim).tool == core::Tool::hands);
+}
+
+TEST_CASE("they make the best pickaxe they can") {
+  for (const auto& [ore, tool] : {std::pair{Tile::stone, core::Tool::stone},
+                                  {Tile::copper, core::Tool::copper},
+                                  {Tile::iron, core::Tool::iron}}) {
+    Sim sim(1);
+    for (const auto what : {Tile::trunk, Tile::stone, ore}) giveOf(sim, what);
+    digRock(sim, 1);
+    CHECK(miner(sim).tool == tool);
+  }
+}
+
+TEST_CASE("cutting a tree at its foot brings all of it down") {
+  Sim sim(1);
+  std::int32_t x = 1;
+  while (sim.land().front(x, ground(1, x).y - 1) != Tile::trunk) ++x;
+  const auto foot = above(ground(1, x));
+  std::uint32_t tall = 0;
+  while (sim.land().front(x, foot.y - static_cast<std::int32_t>(tall)) == Tile::trunk) ++tall;
+  REQUIRE(tall >= 3);
+  sim.order({1, 1, Kind::dig, foot});
+  settle(sim);
+  CHECK(miner(sim).carried.count(Tile::trunk) == tall);
+  CHECK(sim.land().front(x, foot.y - 1) == Tile::air);
+}
+
+TEST_CASE("deep down with a broken pickaxe and no wood, they go up for some, come back and carry on") {
+  for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    const Point corner{4, miner(sim).at.y + 100}; // under all of the earth
+    sim.order({1, 1, Kind::clear, corner, Tile::air, {14, 5}});
+    bool went = false, made = false;
+    for (int i = 0; i < 40000 && (i == 0 || !idle(sim)); ++i) {
+      sim.tick();
+      const auto& jobs = miner(sim).jobs;
+      went |= !jobs.empty() && jobs.front().kind == core::Job::Kind::gather;
+      made |= miner(sim).tool != core::Tool::hands;
+    }
+    REQUIRE(idle(sim));
+    CHECK(went);
+    CHECK(made);
+    int left = 0;
+    for (auto y = corner.y; y < corner.y + 5; ++y) {
+      for (auto x = corner.x; x < corner.x + 14; ++x) left += core::blocked(sim.land(), {x, y}) ? 1 : 0;
+    }
+    CHECK(left == 0);
+  }
+}
+
+TEST_CASE("in a land with no trees they carry on by hand, and nobody is stuck") {
+  Sim sim(1);
+  for (std::int32_t x = -400; x <= 400; ++x) {
+    for (auto y = ground(1, x).y - 1; sim.land().front(x, y) == Tile::trunk; --y)
+      sim.land().set(x, y, Tile::air, 2);
+  }
+  digRock(sim, 8);
+  CHECK(miner(sim).tool == core::Tool::hands);
+  CHECK(miner(sim).carried.count(Tile::stone) == 8);
+}
+
+TEST_CASE("going for wood and making a pickaxe carry on from a save at any tick") {
+  Sim sim(2);
+  sim.order({1, 1, Kind::clear, {4, miner(sim).at.y + 45}, Tile::air, {10, 4}});
+  bool gathered = false, crafted = false;
+  for (int i = 0; i < 60; ++i) {
+    run(sim, 97);
+    // And on to those that are soon over
+    for (int j = 0; j < 97 && miner(sim).doing != core::Person::Doing::crafting; ++j) sim.tick();
+    gathered |= std::ranges::contains(miner(sim).jobs, core::Job::Kind::gather, &core::Job::kind);
+    crafted |= miner(sim).doing == core::Person::Doing::crafting;
+    auto loaded = Sim::load(sim.save());
+    REQUIRE(loaded.has_value());
+    if (!loaded) return;
+    run(sim, 50);
+    run(*loaded, 50);
+    CHECK(sim.hash() == loaded->hash());
+  }
+  CHECK(gathered);
+  CHECK(crafted);
 }

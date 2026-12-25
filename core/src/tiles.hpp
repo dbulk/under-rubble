@@ -15,20 +15,22 @@ struct Kind {
   std::string_view name;
   /** Can be stood on, and not walked through */
   bool solid;
-  /** How many ticks it takes to dig, or 0 for what can't be */
+  /** How many ticks it takes to dig, with a stone pickaxe if it's rock, or 0 for what can't be */
   std::uint32_t digging;
   /** Can be climbed, stood on and held on to */
   bool climbs = false;
+  /** Slow to dig by hand, and wears out a pickaxe */
+  bool rock = false;
 };
 
 /** Every kind of tile, in the order of their numbers */
 inline constexpr std::array<Kind, 10> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
-                                             {"stone", true, 18},
-                                             {"coal", true, 18},
-                                             {"copper", true, 24},
-                                             {"iron", true, 36},
-                                             {"granite", true, 60},
+                                             {"stone", true, 18, false, true},
+                                             {"coal", true, 18, false, true},
+                                             {"copper", true, 24, false, true},
+                                             {"iron", true, 36, false, true},
+                                             {"granite", true, 60, false, true},
                                              {"trunk", false, 10},
                                              {"bedrock", true, 0},
                                              {"ladder", false, 3, true}}};

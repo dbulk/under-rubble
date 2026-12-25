@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { DOING, JOBS, ORDERS, TILES, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
+import { DOING, JOBS, ORDERS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -51,7 +51,7 @@ test('an order can be given and watched from TypeScript', async () => {
   assert.equal(sim.order({ tick: 0, person: 1, kind: 'dig', x, y: y + 1 }), false);
   assert.equal(sim.order({ tick: 1, person: 1, kind: 'dig', x, y: y + 1 }), true);
   sim.tick(4);
-  assert.deepEqual(sim.person(1), { number: 1, doing: 'digging', at: { x, y }, to: { x, y: y + 1 }, part: 0.5, lasts: 6, jobs: 1, carrying: 0 });
+  assert.deepEqual(sim.person(1), { number: 1, doing: 'digging', at: { x, y }, to: { x, y: y + 1 }, part: 0.5, lasts: 6, jobs: 1, carrying: 0, tool: 'hands' });
   sim.tick(20);
   assert.equal(tile(), 0);
   assert.equal(sim.person(1)!.at.y, y + 1);
@@ -63,7 +63,7 @@ test('what someone means to do can be seen, and seeing it changes nothing', asyn
   const { start } = await core();
   const [sim, alone] = [start(1n), start(1n)];
   assert.equal(sim.plan(2), undefined);
-  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12 });
+  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12, uses: 0 });
   const { x, y } = sim.person(1)!.at;
   const wanted = [
     { kind: 'dig', x: x + 6, y: y + 6 },
@@ -153,7 +153,7 @@ test('the kinds of order, what each takes, the tiles, the jobs and what someone 
   const start = core.sim_definitions();
   const bytes = new Uint8Array(core.memory.buffer);
   const theirs = new TextDecoder().decode(bytes.subarray(start, bytes.indexOf(0, start))).split('\n');
-  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' ')];
+  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['tools', ...TOOLS].join(' ')];
   assert.deepEqual(ours, theirs, 'ORDERS, TILES, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp');
 });
 

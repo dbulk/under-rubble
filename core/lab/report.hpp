@@ -18,13 +18,14 @@
 namespace report {
 
 /** What someone is about. Home is a trip to the chest that they thought of themselves, as their bag is full,
- * and back is the walk from there to where they were. */
-enum class Errand : std::uint8_t { nothing, work, home, back };
+ * and back is the walk from there to where they were. Wood is a trip for some. */
+enum class Errand : std::uint8_t { nothing, work, home, back, wood };
 
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
   const auto& job = person.jobs.front();
   if (job.part == core::Job::Part::back) return Errand::back;
+  if (job.kind == core::Job::Kind::gather) return Errand::wood;
   const bool home = job.part == core::Job::Part::need && job.kind == core::Job::Kind::unload;
   return home ? Errand::home : Errand::work;
 }
@@ -41,13 +42,16 @@ public:
   struct Counts {
     /** Ticks, of everyone who has had something to do, by Errand and Doing. Doing nothing on an errand is
      * waiting for someone, or having just given up on something. */
-    std::array<std::array<std::uint64_t, 4>, 4> spent{};
+    std::array<std::array<std::uint64_t, 5>, 5> spent{};
     std::uint64_t dug = 0;
     std::uint64_t dugHome = 0;
     /** Of those, how many they had no room for */
     std::uint64_t lost = 0;
     std::uint64_t placed = 0;
     std::uint64_t placedHome = 0;
+    /** Tools made, and the tiles that went into them */
+    std::uint64_t tools = 0;
+    std::uint64_t used = 0;
     /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
     std::uint64_t trips = 0;
     std::uint64_t arrived = 0;
@@ -61,34 +65,48 @@ public:
 
   void before(core::Sim& sim) {
     done.clear();
+    makers.clear();
     for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
       if (number > people.size()) people.emplace_back();
       auto& known = people[number - 1];
       known.errand = errandOf(*person);
+      if (person->doing == Doing::crafting && person->end == sim.now() + 1) makers.push_back(number);
       const bool changes = person->doing == Doing::digging || person->doing == Doing::placing;
       if (!changes || person->end != sim.now() + 1) continue;
       const auto what = sim.land().front(person->to.x, person->to.y);
+      // Cutting a tree brings down all of it that's above
+      std::uint32_t tiles = 1;
+      while (what == core::Tile::trunk &&
+             sim.land().front(person->to.x, person->to.y - static_cast<std::int32_t>(tiles)) == what)
+        ++tiles;
+      auto bag = person->carried;
       done.push_back({.who = number,
                       .at = person->to,
                       .was = what,
                       .digging = person->doing == Doing::digging,
-                      .room = person->carried.hasRoom(what)});
+                      .tiles = tiles,
+                      .lost = bag.add(what, tiles)});
     }
   }
 
   void after(core::Sim& sim) {
     std::vector<core::Point> changed;
-    for (const auto& [who, at, was, digging, room] : done) {
+    for (const auto& [who, at, was, digging, tiles, lost] : done) {
       // Someone else may have got there first, or it couldn't be done any more
       if (sim.land().front(at.x, at.y) == was || std::ranges::contains(changed, at)) continue;
       changed.push_back(at);
       auto& known = people[who - 1];
       const bool home = known.errand == Errand::home;
-      ++(digging ? counts.dug : counts.placed);
-      if (digging && !room) ++counts.lost;
+      (digging ? counts.dug : counts.placed) += digging ? tiles : 1;
+      if (digging) counts.lost += lost;
       if (!home) continue;
-      ++(digging ? counts.dugHome : counts.placedHome);
-      ++(digging ? known.dug : known.placed);
+      (digging ? counts.dugHome : counts.placedHome) += digging ? tiles : 1;
+      (digging ? known.dug : known.placed) += digging ? tiles : 1;
+    }
+    for (const auto number : makers) {
+      if (sim.person(number)->tool == core::Tool::hands) continue;
+      ++counts.tools;
+      counts.used += core::woodInTool + core::headInTool;
     }
     for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
       if (number > people.size()) people.emplace_back();
@@ -127,10 +145,13 @@ private:
     core::Point at;
     core::Tile was;
     bool digging;
-    bool room;
+    /** How many come out, and how many of those they've no room for */
+    std::uint32_t tiles;
+    std::uint32_t lost;
   };
   std::vector<Known> people;
   std::vector<Done> done;
+  std::vector<std::uint32_t> makers; // who finishes a tool in this tick
   Counts counts;
 
   template <typename Kind> static std::size_t index(Kind kind) { return static_cast<std::size_t>(kind); }
@@ -170,8 +191,8 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
 /** A name and a number to a line, which core/report.ts makes a table of */
 inline void print(const Result& result) {
   const auto& counts = result.counts;
-  constexpr std::array<std::string_view, 4> errands{"nothing", "work", "home", "back"};
-  constexpr std::array<std::string_view, 4> doings{"waiting", "moving", "digging", "placing"};
+  constexpr std::array<std::string_view, 5> errands{"nothing", "work", "home", "back", "wood"};
+  constexpr std::array<std::string_view, 5> doings{"waiting", "moving", "digging", "placing", "crafting"};
   for (std::size_t errand = 0; errand < errands.size(); ++errand) {
     for (std::size_t doing = 0; doing < doings.size(); ++doing)
       std::println("{}-{} {}", errands.at(errand), doings.at(doing), counts.spent.at(errand).at(doing));
@@ -181,6 +202,7 @@ inline void print(const Result& result) {
   std::println("trips {}\narrived {}\nopen {}\nmended {}", counts.trips, counts.arrived, counts.open,
                counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
+  std::println("tools {}", counts.tools);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made
   const auto each = std::span(result.milliseconds).subspan(1);
