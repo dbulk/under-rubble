@@ -2,6 +2,28 @@
 
 What's next for Under Rubble, in order. This is the only task list for this game. The reasons and the long-term design are in Dave's notes, `../plan-under-rubble.md`. Read that first. How to build and run is in the [README](README.md).
 
+## Paused, 24 December 2026
+
+Dave isn't sure this is worth carrying on with. **Start nothing below until he has decided.** The worry is that it's become an architecture project, and nobody knows yet if there's a game in it.
+
+**To decide:** the game first, or 100,000 miners first? Dave wants at least 100,000 for v1. Claude's suggestion, not agreed to: the game first, with about 30 miners who cut wood, make ladders, go after ore by themselves and dig somewhere to sleep. Dave watches it for 20 minutes. If it's no fun, change the idea or stop. Only if it is, try 100,000, as one experiment with a pass mark set beforehand.
+
+**What was measured,** with `lab bench` and the WebAssembly build in Node, not in the page:
+
+- 200 miners take about 0.1 ms a tick, and 1,000 about 0.5, of the 50 ms there are.
+- 100,000 took about 50 ms on average over the first 200 ticks, and 1.7 seconds for the first, when they all arrive. That was too short for trips home, so longer runs may be worse.
+- Ticks stay nearly flat as a world ages: 0.006 to 0.007 ms over 2 hours, with 20 miners.
+- The page gets slower with age. It hashes every changed chunk once a second (`regularHash` in `src/core-worker.ts`), which over those 2 hours went from 0.03 to 0.16 ms a tick. Drawing wasn't measured.
+
+**What's wrong with the design:** there's no system for scale. Each miner searches for their own way, at once, and each tick loops over everyone. So every new thing they can do costs that much times the crowd, and gets tuned by hand. If it's taken up again, these are the ideas. None has been tried:
+
+- Nothing that runs regularly may cost more because the world is bigger or older, with a test for it.
+- A schedule of events, so that a tick touches only those with something due.
+- One map of the ways, kept up to date as tiles change, that everyone follows. Finding the shortest between junctions is a matrix problem.
+- Thinking as requests, with a fixed amount of work done each tick, counted in tiles and not in time.
+- Jobs that belong to a place, and crews worked out as a whole, by rates.
+- Threads and the GPU after that, as they only make the same work faster.
+
 ## What to do now
 
 The work goes in three stages, one after the other:
