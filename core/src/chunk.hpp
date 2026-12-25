@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bytes.hpp"
 #include "hash.hpp"
 #include "tiles.hpp"
 
@@ -42,21 +43,53 @@ public:
     for (std::size_t at = 0; at < chunkTiles; ++at) hash.add(get(at));
   }
 
+  /** As runs of the same value: how many, and what */
+  void addTo(Writer& writer) const {
+    for (std::size_t at = 0; at < chunkTiles;) {
+      const auto start = at;
+      const auto value = get(start);
+      while (at < chunkTiles && get(at) == value) ++at;
+      writer.add(static_cast<std::uint16_t>(at - start));
+      writer.add(value);
+    }
+  }
+  /** Reads those back, where no value can be more than `last` */
+  static Layer takeFrom(Reader& reader, Value last) {
+    std::array<Value, chunkTiles> values{};
+    for (std::size_t at = 0; at < chunkTiles;) {
+      const std::size_t count = reader.take<std::uint16_t>();
+      const auto value = reader.take(last);
+      if (count == 0 || count > chunkTiles - at) reader.refuse();
+      if (!reader.good()) return {};
+      for (const auto end = at + count; at < end; ++at) values.at(at) = value;
+    }
+    return Layer(values);
+  }
+
 private:
   Value same{};
   std::unique_ptr<std::array<Value, chunkTiles>> each;
 };
 
+inline constexpr std::uint8_t fullOfWater = 240;
+
 struct Chunk {
   Layer<Tile> front;
   /** The wall behind, or air for open sky */
   Layer<Tile> back;
-  /** From 0 for dry to 240 for full. Nothing moves it yet. */
+  /** From 0 for dry to fullOfWater. Nothing moves it yet. */
   Layer<std::uint8_t> water;
   /** The number of whoever last dug or built each tile, or 0 for one as it was generated */
   Layer<std::uint32_t> changedBy;
   /** How many times a tile has been changed. At 0 the chunk can be thrown away, and made again. */
   std::uint32_t changes = 0;
+
+  void fields(this auto& self, auto& visit) {
+    visit(self.changes);
+    self.layers(visit);
+  }
+  /** What its land is, however it came to be */
+  void layers(this auto& self, auto& visit) { visit(self.front, self.back, self.water, self.changedBy); }
 };
 
 }

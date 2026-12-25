@@ -1,5 +1,6 @@
 #include "world.hpp"
 
+#include "fields.hpp"
 #include "generate.hpp"
 #include "random.hpp"
 
@@ -24,13 +25,6 @@ Chunk make(std::uint64_t seed, Place place) {
           .back = Layer<Tile>(std::span(land.back).first<chunkTiles>()),
           .water = {},
           .changedBy = {}};
-}
-
-void add(Hash& hash, const Chunk& chunk) {
-  chunk.front.addTo(hash);
-  chunk.back.addTo(hash);
-  chunk.water.addTo(hash);
-  chunk.changedBy.addTo(hash);
 }
 
 }
@@ -90,21 +84,17 @@ std::vector<Place> World::changed() const {
 
 std::uint64_t World::hash() const {
   Hash hash;
-  hash.add(seed);
-  for (const auto place : changed()) {
-    const auto& chunk = chunks.at(place);
-    hash.add(place.x);
-    hash.add(place.y);
-    hash.add(chunk.changes);
-    add(hash, chunk);
-  }
+  Put put(hash);
+  put(seed);
+  for (const auto place : changed()) put(place.x, place.y, chunks.at(place));
   return hash.value();
 }
 
 std::uint64_t World::landHash(Place first, std::int32_t wide, std::int32_t tall) {
   Hash hash;
+  Put put(hash);
   for (std::int32_t y = 0; y < tall; ++y) {
-    for (std::int32_t x = 0; x < wide; ++x) add(hash, find({first.x + x, first.y + y}));
+    for (std::int32_t x = 0; x < wide; ++x) find({first.x + x, first.y + y}).layers(put);
   }
   return hash.value();
 }

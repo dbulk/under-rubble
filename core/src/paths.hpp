@@ -17,6 +17,7 @@ struct Point {
   std::int32_t x = 0;
   std::int32_t y = 0;
   bool operator==(const Point&) const = default;
+  void fields(this auto& self, auto& visit) { visit(self.x, self.y); }
 };
 
 inline constexpr std::uint32_t walking = 3; // ticks a tile
@@ -47,6 +48,7 @@ enum class How : std::uint8_t {
   /** Straight up, by placing a ladder where they stand and climbing it */
   ladder
 };
+constexpr How lastOf(How) { return How::ladder; }
 
 /** One step of a way */
 struct Step {
@@ -54,6 +56,7 @@ struct Step {
   Point at;
   How how = How::walk;
   bool operator==(const Step&) const = default;
+  void fields(this auto& self, auto& visit) { visit(self.at, self.how); }
 };
 
 // What can be walked through and stood on. Every way, open or made, goes by these.

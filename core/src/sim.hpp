@@ -11,14 +11,22 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace core {
 
 inline constexpr int ticksPerSecond = 20;
 
-/** Goes in saves. Raise it whenever what's in one changes, which is all in save.cpp. */
+/** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
 inline constexpr std::uint32_t saveVersion = 13;
+
+/** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
+template <typename Named> constexpr Named lastNamed() {
+  std::uint8_t last = 0;
+  while (!nameOf(static_cast<Named>(last + 1)).empty()) ++last;
+  return static_cast<Named>(last);
+}
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -46,6 +54,11 @@ struct Job {
    * time. They only do so once, so that it always ends. */
   bool again = false;
 
+  void fields(this auto& self, auto& visit) {
+    visit(self.kind, self.at, self.material, self.part);
+    if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
+  }
+
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear; }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
@@ -62,6 +75,20 @@ private:
   /** Which way they're going along the row they're on */
   [[nodiscard]] bool rightwards() const { return ((at.y - corner.y) % 2 == 0) != fromRight; }
 };
+/** What a kind of job is called. JOBS in src/core.ts has to say the same, in the same order, which
+ * test/wasm.test.ts checks. */
+constexpr std::string_view nameOf(Job::Kind kind) {
+  switch (kind) {
+  case Job::Kind::walk: return "walk";
+  case Job::Kind::dig: return "dig";
+  case Job::Kind::unload: return "unload";
+  case Job::Kind::place: return "place";
+  case Job::Kind::clear: return "clear";
+  }
+  return {};
+}
+constexpr Job::Kind lastOf(Job::Kind) { return lastNamed<Job::Kind>(); }
+constexpr Job::Part lastOf(Job::Part) { return Job::Part::back; }
 
 /** Puts off the first job, for someone here to see to a need before it, and then come back. A need can be put
  * off for another in the same way, to any depth. If they were only on their way back, they come back to here
@@ -103,7 +130,25 @@ struct Person {
   /** What they dug and still have, which is also what they can place. When they come to a tile they've no
    * room for, they go and unload first. On the way there they dig it anyway, and it's lost. */
   Inventory carried{personSlots};
+
+  void fields(this auto& self, auto& visit) {
+    visit(self.at, self.doing);
+    // What's left over from before makes no difference
+    if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
+    visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried);
+  }
 };
+/** The same for what someone is doing, and DOING in src/core.ts */
+constexpr std::string_view nameOf(Person::Doing doing) {
+  switch (doing) {
+  case Person::Doing::nothing: return "nothing";
+  case Person::Doing::moving: return "moving";
+  case Person::Doing::digging: return "digging";
+  case Person::Doing::placing: return "placing";
+  }
+  return {};
+}
+constexpr Person::Doing lastOf(Person::Doing) { return lastNamed<Person::Doing>(); }
 
 /** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
 class Sim {
@@ -164,6 +209,10 @@ private:
   Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
 
+  /** All but the land, and what's worked out from the rest */
+  void fields(this auto& self, auto& visit) { visit(self.ticks, self.people, self.hoard, self.orders); }
+  /** Whether an order makes sense, and is for a tick still to come */
+  [[nodiscard]] bool takes(const Order& order) const;
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);

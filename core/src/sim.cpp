@@ -1,5 +1,6 @@
 #include "sim.hpp"
 
+#include "fields.hpp"
 #include "generate.hpp"
 #include "hash.hpp"
 
@@ -66,20 +67,6 @@ void drop(Person& person) {
   startOver(person);
 }
 
-void add(Hash& hash, Point point) {
-  hash.add(point.x);
-  hash.add(point.y);
-}
-
-void add(Hash& hash, const Inventory& inventory) {
-  hash.add(inventory.size());
-  hash.add(static_cast<std::uint32_t>(inventory.stacks().size()));
-  for (const auto& stack : inventory.stacks()) {
-    hash.add(stack.what);
-    hash.add(stack.count);
-  }
-}
-
 }
 
 bool Job::clears(Point tile) const {
@@ -137,7 +124,7 @@ Sim::Sim(std::uint64_t seed) : world(seed), home{0, surface(seed, 0) - 1} {
   people.push_back(std::move(first));
 }
 
-bool Sim::order(const Order& order) {
+bool Sim::takes(const Order& order) const {
   const auto which = static_cast<std::size_t>(order.kind);
   if (order.tick <= ticks || which >= orderKinds.size()) return false;
   if (static_cast<std::size_t>(order.material) >= kinds.size()) return false;
@@ -148,6 +135,11 @@ bool Sim::order(const Order& order) {
     // So that sums with it can't overflow
     if (!World::holds(World::placeOf(order.at.x, order.at.y))) return false;
   }
+  return true;
+}
+
+bool Sim::order(const Order& order) {
+  if (!takes(order)) return false;
   orders.emplace(order.tick, order);
   return true;
 }
@@ -606,52 +598,9 @@ void Sim::begin(Person& person, Person::Doing doing, Point to, std::uint32_t las
 
 std::uint64_t Sim::hash() const {
   Hash hash;
-  hash.add(ticks);
-  hash.add(world.hash());
-  for (const auto& person : people) {
-    add(hash, person.at);
-    hash.add(person.doing);
-    if (person.doing != Person::Doing::nothing) { // what's left over from before makes no difference
-      add(hash, person.to);
-      hash.add(person.start);
-      hash.add(person.end);
-    }
-    hash.add(static_cast<std::uint32_t>(person.jobs.size()));
-    for (const auto& job : person.jobs) {
-      hash.add(job.kind);
-      add(hash, job.at);
-      hash.add(job.material);
-      hash.add(job.part);
-      if (job.kind != Job::Kind::clear) continue;
-      add(hash, job.corner);
-      hash.add(job.size.wide);
-      hash.add(job.size.tall);
-      hash.add(job.fromRight);
-      hash.add(job.again);
-    }
-    hash.add(static_cast<std::uint32_t>(person.path.size()));
-    for (const auto& [at, how] : person.path) {
-      add(hash, at);
-      hash.add(how);
-    }
-    hash.add(person.making);
-    hash.add(person.closest);
-    hash.add(person.tries);
-    hash.add(person.waited);
-    hash.add(person.sight);
-    add(hash, person.carried);
-  }
-  for (std::size_t what = 0; what < kinds.size(); ++what) hash.add(hoard.count(static_cast<Tile>(what)));
-  for (const auto& [tick, order] : orders) {
-    hash.add(tick);
-    hash.add(order.person);
-    hash.add(order.kind);
-    add(hash, order.at);
-    hash.add(order.material);
-    if (!orderKinds.at(static_cast<std::size_t>(order.kind)).size) continue;
-    hash.add(order.size.wide);
-    hash.add(order.size.tall);
-  }
+  Put put(hash);
+  put(world.hash());
+  fields(put);
   return hash.value();
 }
 
