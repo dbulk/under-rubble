@@ -320,6 +320,13 @@ TEST_CASE("looking around while it runs changes nothing") {
   CHECK(watched.hash() == alone.hash());
 }
 
+TEST_CASE("land that nobody is near any more is thrown away, but for what they changed") {
+  Sim sim(2);
+  for (std::int32_t x = 0; x < 100; ++x) sim.land().chunk({x, 0});
+  for (int i = 0; i < 3 * 60 * core::ticksPerSecond; ++i) sim.tick();
+  CHECK(sim.land().held() < 10);
+}
+
 TEST_CASE("each chunk lists who is in it, however they got there") {
   Sim sim(3);
   REQUIRE(replay::scatter(sim, "scatter:60:300:80"));

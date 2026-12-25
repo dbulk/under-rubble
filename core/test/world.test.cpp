@@ -52,6 +52,11 @@ TEST_CASE("looking around changes nothing, and what's forgotten comes back the s
   CHECK(world.held() == 25);
   CHECK(world.hash() == untouched);
   world.forget();
+  CHECK(world.held() == 25); // as they've only just been looked at
+  world.chunk({0, 0});
+  world.forget();
+  CHECK(world.held() == 1);
+  world.forget();
   CHECK(world.held() == 0);
   CHECK(world.landHash({-2, -2}, 5, 5) == land);
 }
@@ -82,6 +87,7 @@ TEST_CASE("a change is kept, with who made it") {
   world.set(-1, y, Tile::air, 2);
   const auto dug = world.hash();
   CHECK(dug != untouched);
+  world.forget();
   world.forget();
   CHECK(world.held() == 1);
   CHECK(world.front(-1, y) == Tile::air);

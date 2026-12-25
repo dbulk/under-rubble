@@ -60,7 +60,8 @@ public:
   /** Where the chunks that changed are, always in the same order */
   [[nodiscard]] std::vector<Place> changed() const;
 
-  /** Throws away every chunk that nobody has changed */
+  /** Throws away the chunks that nobody has changed, and that haven't been asked for since the last time. So
+   * those in use stay, and don't all have to be made again at once. */
   void forget();
 
   /** How many chunks are in memory */

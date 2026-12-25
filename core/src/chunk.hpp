@@ -83,6 +83,9 @@ struct Chunk {
   Layer<std::uint32_t> changedBy;
   /** How many times a tile has been changed. At 0 the chunk can be thrown away, and made again. */
   std::uint32_t changes = 0;
+  /** Whether it has been asked for since World::forget() last went through them. Not saved or hashed, as it
+   * makes no difference to the land. */
+  bool used = false;
 
   void fields(this auto& self, auto& visit) {
     visit(self.changes);
