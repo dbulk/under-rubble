@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tiles.hpp"
+#include "tools.hpp"
 
 #include <array>
 #include <cstddef>
@@ -22,14 +23,16 @@ struct Stack {
   void fields(this auto& self, auto& visit) { visit(self.what, self.count); }
 };
 
-/** What a person carries. Only slots in use take any room. */
+/** What a person carries: stacks of tiles, and the pickaxe they dig with, which takes up a slot of its own.
+ * Only slots in use take any room. */
 class Inventory {
 public:
   explicit Inventory(std::uint32_t most) : slots(most) {}
 
   [[nodiscard]] std::uint32_t size() const { return slots; }
   [[nodiscard]] std::span<const Stack> stacks() const { return used; }
-  /** How many things there are in all */
+  [[nodiscard]] std::uint32_t emptySlots() const;
+  /** How many things there are in all, but for the pickaxe */
   [[nodiscard]] std::uint32_t total() const;
   [[nodiscard]] bool hasRoom(Tile what) const;
   [[nodiscard]] bool has(Tile what) const;
@@ -39,14 +42,29 @@ public:
   std::uint32_t add(Tile what, std::uint32_t count);
   /** Takes some out, or as many as there are */
   void remove(Tile what, std::uint32_t count = 1);
-  /** Takes everything out */
+  /** Takes everything out but the pickaxe */
   void clear() { used.clear(); }
 
-  void fields(this auto& self, auto& visit) { visit(self.slots, self.used); }
+  /** What they dig with, and how many more tiles of rock it will do */
+  [[nodiscard]] Tool tool() const { return held; }
+  [[nodiscard]] std::uint32_t uses() const { return left; }
+  /** The best pickaxe there's enough here to make, whether or not there's a slot for it */
+  [[nodiscard]] Tool best() const;
+  /** Makes that out of what's here. It needs a slot, which can be one that this empties. Without one, or with
+   * a pickaxe already, nothing changes and it's false. */
+  bool make();
+  /** Whether make() would */
+  [[nodiscard]] bool canMake() const { return Inventory(*this).make(); }
+  /** Digs a tile of rock with it. After the last one it breaks, and its slot is empty again. */
+  void wear();
+
+  void fields(this auto& self, auto& visit) { visit(self.slots, self.used, self.held, self.left); }
 
 private:
   std::uint32_t slots;
   std::vector<Stack> used;
+  Tool held = Tool::hands;
+  std::uint32_t left = 0;
 };
 
 /** What the main chest holds, which has room for as much as anyone brings: how many of each kind of tile */

@@ -20,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 14;
+inline constexpr std::uint32_t saveVersion = 15;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -131,12 +131,9 @@ struct Person {
    */
   std::int32_t sight = usualSight;
   /** What they dug and still have, which is also what they can place. When they come to a tile they've no
-   * room for, they go and unload first. On the way there they dig it anyway, and it's lost. */
+   * room for, they go and unload first. On the way there they dig it anyway, and it's lost. Their pickaxe is
+   * in here too. When it breaks they make the best they can from what they carry, or go up for wood. */
   Inventory carried{personSlots};
-  /** What they dig with, and how many more tiles of rock it will do. It isn't in their bag. When it breaks
-   * they make the best they can from what they carry, or go up for wood. */
-  Tool tool = Tool::hands;
-  std::uint32_t uses = 0;
   /** The tick from which they can go for wood again, as there may have been none to find */
   std::uint64_t nextWood = 0;
 
@@ -145,7 +142,7 @@ struct Person {
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
     visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried,
-          self.tool, self.uses, self.nextWood);
+          self.nextWood);
   }
 };
 /** The same for what someone is doing, and DOING in src/core.ts */
@@ -281,8 +278,10 @@ private:
   /** Takes down the rest of a tree, from what was just cut, into someone's bag */
   void fell(Person& person, std::uint32_t number, Point cut);
   /** Starts on digging a tile, or on a trip to the chest if there's no room for it. If it's rock and they've
-   * no pickaxe, they make one first, or go for wood. */
+   * no pickaxe, they make one first, or go to unload if there's no slot for it, or go for wood. */
   void startDigging(Person& person, Point at);
+  /** Puts off what they're doing for a trip to the chest, to make room. They set off next tick. */
+  void goUnload(Person& person) const;
   /** The way to someone's first job, or nothing if they give up on it */
   std::optional<std::vector<Step>> look(Person& person, std::uint32_t number);
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;

@@ -14,13 +14,13 @@ export interface Summary {
   readonly note: string | undefined
 }
 
-export function summary ({ doing, at, to, tool }: Person, { path, closest, tries, waited, sight, uses }: Plan): Summary {
+export function summary ({ doing, at, to, tool }: Person, { path, closest, tries, waited, sight }: Plan): Summary {
   let note: string | undefined;
   if (waited > 0) note = `Has waited ${waited} ${waited === 1 ? 'tick' : 'ticks'} for someone in the way`;
   else if (tries > 0) note = `Looked ${tries} ${tries === 1 ? 'time' : 'times'} without getting closer`;
   return {
     doing: doing === 'nothing' ? 'Doing nothing' : doing === 'crafting' ? 'Making a pickaxe' : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
-    facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe, ${uses} left`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
+    facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
     note
   };
 }

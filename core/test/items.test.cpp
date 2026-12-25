@@ -48,6 +48,30 @@ TEST_CASE("one is taken out at a time, and a slot that's empty can be used again
   CHECK_FALSE(bag.has(Tile::coal));
 }
 
+TEST_CASE("a pickaxe takes up a slot until it breaks, and can't be made without one") {
+  Inventory bag(3);
+  bag.add(Tile::trunk, core::woodInTool + 1);
+  bag.add(Tile::stone, core::headInTool + 1);
+  bag.add(Tile::earth, 1);
+  CHECK(bag.best() == core::Tool::stone);
+  CHECK_FALSE(bag.canMake());
+  CHECK_FALSE(bag.make());
+  CHECK(bag.total() == core::woodInTool + core::headInTool + 3); // nothing was used up
+  bag.remove(Tile::stone);                                       // so that making it empties a slot
+  CHECK(bag.canMake());
+  CHECK(bag.make());
+  CHECK(bag.tool() == core::Tool::stone);
+  CHECK(bag.total() == 2);
+  CHECK(bag.emptySlots() == 0);
+  CHECK_FALSE(bag.hasRoom(Tile::coal));
+  CHECK(bag.add(Tile::coal, 1) == 1);
+  while (bag.uses() > 1) bag.wear();
+  CHECK(bag.emptySlots() == 0);
+  bag.wear();
+  CHECK(bag.tool() == core::Tool::hands);
+  CHECK(bag.emptySlots() == 1);
+}
+
 TEST_CASE("what's dug is carried, and unloaded at a chest") {
   Sim sim(1);
   const auto ground = [](std::int32_t x) { return Point{x, core::surface(1, x)}; };

@@ -806,7 +806,7 @@ TEST_CASE("with a full bag they go to the chest, come back, and finish what they
       const bool goes = !jobs.empty() && jobs.front().part == core::Job::Part::need;
       if (goes && !going) {
         ++trips;
-        CHECK(miner(sim).carried.stacks().size() == core::personSlots); // never with slots to spare
+        CHECK(miner(sim).carried.emptySlots() == 0); // never with slots to spare
       }
       going = goes;
       sim.tick();
@@ -1255,7 +1255,7 @@ TEST_CASE("a bag full of ladders still makes room on a trip, and one that's full
   sim.order({sim.now() + 1, 1, Kind::dig, at});
   settle(sim);
   CHECK(sim.land().front(at.x, at.y) == Tile::air);
-  CHECK(ladders(sim) == core::personSlots / 2 * core::mostInSlot);
+  CHECK(ladders(sim) == (core::personSlots - 1) / 2 * core::mostInSlot);
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::give, {}}));
 }
 
@@ -1304,21 +1304,21 @@ TEST_CASE("stone is slow by hand, and quick once they've made a pickaxe, which w
   digRock(sim, 1);
   const auto byHand = sim.now() - before;
   digRock(sim, 2);
-  CHECK(miner(sim).tool == core::Tool::hands); // they've only just got enough stone
+  CHECK(miner(sim).carried.tool() == core::Tool::hands); // they've only just got enough stone
   digRock(sim, 1);
-  CHECK(miner(sim).tool == core::Tool::stone);
-  CHECK(miner(sim).uses == core::kind(core::Tool::stone).uses - 1);
+  CHECK(miner(sim).carried.tool() == core::Tool::stone);
+  CHECK(miner(sim).carried.uses() == core::kind(core::Tool::stone).uses - 1);
   CHECK(miner(sim).carried.count(Tile::trunk) == 10 - core::woodInTool);
   before = sim.now();
   digRock(sim, 1);
   CHECK(byHand > 4 * (sim.now() - before));
-  const auto uses = miner(sim).uses;
+  const auto uses = miner(sim).carried.uses();
   sim.order({sim.now() + 1, 1, Kind::dig, ground(1, -2)});
   settle(sim);
-  CHECK(miner(sim).uses == uses); // earth does it no harm
-  while (miner(sim).uses > 1) digRock(sim, 1);
+  CHECK(miner(sim).carried.uses() == uses); // earth does it no harm
+  while (miner(sim).carried.uses() > 1) digRock(sim, 1);
   digRock(sim, 1);
-  CHECK(miner(sim).tool == core::Tool::hands);
+  CHECK(miner(sim).carried.tool() == core::Tool::hands);
 }
 
 TEST_CASE("they make the best pickaxe they can") {
@@ -1328,8 +1328,26 @@ TEST_CASE("they make the best pickaxe they can") {
     Sim sim(1);
     for (const auto what : {Tile::trunk, Tile::stone, ore}) giveOf(sim, what);
     digRock(sim, 1);
-    CHECK(miner(sim).tool == tool);
+    CHECK(miner(sim).carried.tool() == tool);
   }
+}
+
+TEST_CASE("with no slot for a pickaxe they go and unload, then make one and carry on") {
+  Sim sim(1);
+  for (const auto what : {Tile::trunk, Tile::stone, Tile::copper, Tile::ladder, Tile::ladder, Tile::ladder,
+                          Tile::ladder, Tile::ladder})
+    giveOf(sim, what);
+  REQUIRE(miner(sim).carried.emptySlots() == 0);
+  sim.order({sim.now() + 1, 1, Kind::place, {miner(sim).at.x - 1, miner(sim).at.y}, Tile::stone});
+  settle(sim); // which leaves room for the stone, but not for a pickaxe
+  const Point deep{miner(sim).at.x + 3, miner(sim).at.y + 30};
+  sim.land().set(deep.x, deep.y, Tile::stone, 2);
+  sim.order({sim.now() + 1, 1, Kind::dig, deep});
+  settle(sim);
+  CHECK(sim.land().front(deep.x, deep.y) == Tile::air);
+  CHECK(miner(sim).carried.tool() == core::Tool::copper);
+  CHECK(sim.chest().count(Tile::ladder) > 0);
+  CHECK(miner(sim).carried.emptySlots() > 0); // the ladders they kept left room to dig
 }
 
 TEST_CASE("cutting a tree at its foot brings all of it down") {
@@ -1357,7 +1375,7 @@ TEST_CASE("deep down with a broken pickaxe and no wood, they go up for some, com
       sim.tick();
       const auto& jobs = miner(sim).jobs;
       went |= !jobs.empty() && jobs.front().kind == core::Job::Kind::gather;
-      made |= miner(sim).tool != core::Tool::hands;
+      made |= miner(sim).carried.tool() != core::Tool::hands;
     }
     REQUIRE(idle(sim));
     CHECK(went);
@@ -1377,7 +1395,7 @@ TEST_CASE("in a land with no trees they carry on by hand, and nobody is stuck") 
       sim.land().set(x, y, Tile::air, 2);
   }
   digRock(sim, 8);
-  CHECK(miner(sim).tool == core::Tool::hands);
+  CHECK(miner(sim).carried.tool() == core::Tool::hands);
   CHECK(miner(sim).carried.count(Tile::stone) == 8);
 }
 

@@ -1,28 +1,29 @@
 /** Draws what's in a bag or the chest as slots. For development only, like the rest of core.html. */
-import type { Carried, Stack } from './core.ts';
+import type { Carried, Material, Stack } from './core.ts';
 import { TILE_COLORS } from './tile-colors.ts';
 
 const SPACE = '\u00a0'; // so that an empty slot is as tall as the rest
 
-/** How many things there are, of how many there could be if every slot were full */
-export function bagTotal ({ slots, holds, stacks }: Carried): string {
-  return `${total(stacks)} of ${slots * holds}`;
+/** How many things there are, of how many there could be if every slot were full. A pickaxe isn't counted, and nor is its slot. */
+export function bagTotal ({ slots, holds, pickaxe, stacks }: Carried): string {
+  return `${total(stacks)} of ${(slots - (pickaxe ? 1 : 0)) * holds}`;
 }
 
 /** What there's still room for, as they go to the chest when they come to something there isn't */
-export function bagRoom ({ slots, holds, stacks }: Carried): string {
-  const empty = slots - stacks.length;
+export function bagRoom ({ slots, holds, pickaxe, stacks }: Carried): string {
+  const empty = slots - stacks.length - (pickaxe ? 1 : 0);
   if (empty > 0) return `${empty} empty ${empty === 1 ? 'slot' : 'slots'}`;
   const more = new Set(stacks.filter(({ count }) => count < holds).map(({ material }) => material));
   return more.size === 0 ? 'Full' : `Only room for more ${[...more].join(', ')}`;
 }
 
-/** Every slot, in use or not, filled up as far as it is */
-export function bagSlots ({ slots, holds, stacks }: Carried): HTMLElement {
-  return list(Array.from({ length: slots }, (_, i) => {
-    if (i >= stacks.length) return slot(undefined, 0, SPACE);
-    return slot(stacks[i], stacks[i].count / holds, `${stacks[i].count} of ${holds}`);
-  }));
+/** Every slot, in use or not, filled up as far as it is. A pickaxe is first, and goes down as it wears out. */
+export function bagSlots ({ slots, holds, pickaxe, stacks }: Carried): HTMLElement {
+  const used = [
+    ...pickaxe ? [slot(`${pickaxe.tool} pickaxe`, pickaxe.tool, pickaxe.uses / pickaxe.lasts, `${pickaxe.uses} of ${pickaxe.lasts}`)] : [],
+    ...stacks.map(({ material, count }) => slot(material, material, count / holds, `${count} of ${holds}`))
+  ];
+  return list([...used, ...Array.from({ length: slots - used.length }, () => slot('empty', undefined, 0, SPACE))]);
 }
 
 /** Shows what's in the main chest, wherever it is */
@@ -41,7 +42,7 @@ export class ChestPanel {
     this.root.replaceChildren(
       heading('Main chest', total(stacks).toLocaleString('en')),
       // It has room for any number, so there's no telling how full it is
-      stacks.length === 0 ? text('p', 'Nothing yet') : list(stacks.map(stack => slot(stack, 1, stack.count.toLocaleString('en'))))
+      stacks.length === 0 ? text('p', 'Nothing yet') : list(stacks.map(({ material, count }) => slot(material, material, 1, count.toLocaleString('en'))))
     );
   }
 }
@@ -62,17 +63,17 @@ function list (slots: HTMLElement[]): HTMLElement {
   return made;
 }
 
-/** `full` is from 0 to 1 */
-function slot (stack: Stack | undefined, full: number, about: string): HTMLElement {
+/** Filled with the color of a material, or empty without one. `full` is from 0 to 1. */
+function slot (name: string, material: Material | undefined, full: number, about: string): HTMLElement {
   const made = document.createElement('li');
   const box = document.createElement('div');
-  if (stack) {
+  if (material) {
     const fill = document.createElement('div');
     fill.style.height = `${full * 100}%`;
-    fill.style.background = `rgb(${TILE_COLORS[stack.material].join(' ')})`;
+    fill.style.background = `rgb(${TILE_COLORS[material].join(' ')})`;
     box.append(fill);
   }
-  made.append(box, text('span', stack?.material ?? 'empty'), text('span', about));
+  made.append(box, text('span', name), text('span', about));
   return made;
 }
 

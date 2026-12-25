@@ -37,7 +37,7 @@ void describe(Handle& handle, std::uint32_t number, const core::Person& person) 
                                              small(person.end - person.start),
                                              small(person.jobs.size()),
                                              small(person.carried.total()),
-                                             static_cast<std::int32_t>(person.tool)};
+                                             static_cast<std::int32_t>(person.carried.tool())};
   handle.crowd.insert(handle.crowd.end(), numbers.begin(), numbers.end());
 }
 
@@ -154,17 +154,16 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
 }
 /** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
  * the fewest steps there have been left to what they're digging towards, or -1, their tries, how many ticks
- * they've waited for someone in the way, how far they see, and how many uses their tool has left. Then where
- * each step is, the next one first, and for each job its kind, where it is, its material, and its size, or 0
- * and 0. One with a size is where its top left is. */
+ * they've waited for someone in the way, and how far they see. Then where each step is, the next one first,
+ * and for each job its kind, where it is, its material, and its size, or 0 and 0. One with a size is where
+ * its top left is. */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
   auto& plan = handle->crowd;
   plan = {static_cast<std::int32_t>(person->path.size()), static_cast<std::int32_t>(person->jobs.size()),
           static_cast<std::int32_t>(person->closest),     static_cast<std::int32_t>(person->tries),
-          static_cast<std::int32_t>(person->waited),      person->sight,
-          static_cast<std::int32_t>(person->uses)};
+          static_cast<std::int32_t>(person->waited),      person->sight};
   for (auto step = person->path.rbegin(); step != person->path.rend(); ++step) {
     plan.insert(plan.end(), {step->at.x, step->at.y});
   }
@@ -176,14 +175,19 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
   return plan.data();
 }
 /** What someone has on them, or null if there's nobody with that number: how many slots they have, how
- * many things fit in one and how many slots are in use, then for each of those its material and how many
- * there are */
+ * many things fit in one, their tool, how many uses it has left and had when new, and how many slots have
+ * something else in them, then for each of those its material and how many there are. A pickaxe takes up a
+ * slot too. */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_carried(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
   const auto stacks = person->carried.stacks();
   auto& carried = handle->crowd;
-  carried = {static_cast<std::int32_t>(person->carried.size()), static_cast<std::int32_t>(core::mostInSlot),
+  carried = {static_cast<std::int32_t>(person->carried.size()),
+             static_cast<std::int32_t>(core::mostInSlot),
+             static_cast<std::int32_t>(person->carried.tool()),
+             static_cast<std::int32_t>(person->carried.uses()),
+             static_cast<std::int32_t>(core::kind(person->carried.tool()).uses),
              static_cast<std::int32_t>(stacks.size())};
   for (const auto& stack : stacks) {
     carried.insert(carried.end(),

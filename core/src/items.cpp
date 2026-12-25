@@ -1,8 +1,13 @@
 #include "items.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace core {
+
+std::uint32_t Inventory::emptySlots() const {
+  return slots - static_cast<std::uint32_t>(used.size()) - (held == Tool::hands ? 0 : 1);
+}
 
 std::uint32_t Inventory::total() const {
   std::uint32_t sum = 0;
@@ -17,9 +22,9 @@ std::uint32_t Inventory::count(Tile what) const {
 }
 
 bool Inventory::hasRoom(Tile what) const {
-  return used.size() < slots ||
-         std::ranges::any_of(
-             used, [what](const Stack& stack) { return stack.what == what && stack.count < mostInSlot; });
+  return emptySlots() > 0 || std::ranges::any_of(used, [what](const Stack& stack) {
+           return stack.what == what && stack.count < mostInSlot;
+         });
 }
 
 bool Inventory::has(Tile what) const { return std::ranges::contains(used, what, &Stack::what); }
@@ -31,7 +36,7 @@ std::uint32_t Inventory::add(Tile what, std::uint32_t count) {
     stack.count += fits;
     count -= fits;
   }
-  while (count > 0 && used.size() < slots) {
+  while (count > 0 && emptySlots() > 0) {
     const auto fits = std::min(count, mostInSlot);
     used.push_back({what, fits});
     count -= fits;
@@ -49,6 +54,29 @@ void Inventory::remove(Tile what, std::uint32_t count) {
     count -= taken;
     if (slot->count == 0) slot = used.erase(slot);
   }
+}
+
+Tool Inventory::best() const {
+  return bestTool([this](Tile what) { return count(what); });
+}
+
+bool Inventory::make() {
+  const auto tool = best();
+  if (held != Tool::hands || tool == Tool::hands) return false;
+  auto after = *this;
+  after.remove(Tile::trunk, woodInTool);
+  after.remove(kind(tool).head, headInTool);
+  if (after.emptySlots() == 0) return false;
+  after.held = tool;
+  after.left = kind(tool).uses;
+  *this = std::move(after);
+  return true;
+}
+
+void Inventory::wear() {
+  if (left == 0) return;
+  --left;
+  if (left == 0) held = Tool::hands;
 }
 
 std::uint64_t Hoard::total() const {
