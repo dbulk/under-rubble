@@ -6,9 +6,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Busywork } from '../src/busywork.ts';
-import { TICKS_PER_SECOND, labOrder, loadCore } from '../src/core.ts';
+import { TICKS_PER_SECOND, labOrder, loadCore, type Order } from '../src/core.ts';
 import { draw, takeSnapshot, toPng, type Snapshot } from './picture.ts';
 
+const LADDERS_EVERY = 2 * 60 * TICKS_PER_SECOND; // ticks, for ten to each miner
 const BIG_CROWD = ['bench', '1', '4000', 'scatter:999:4096:1024']; // as in backlog.md, to compare with
 
 function fail (why: string): never {
@@ -23,18 +24,19 @@ function options () {
         seeds: { type: 'string', default: '1,2,3,4' },
         miners: { type: 'string', default: '20' },
         minutes: { type: 'string', default: '20' },
-        every: { type: 'string', default: '5' }
+        every: { type: 'string', default: '5' },
+        ladders: { type: 'boolean', default: false }
       }
     });
     const [miners, minutes, every] = [values.miners, values.minutes, values.every].map(Number);
     const seeds = values.seeds.split(',');
     if (![miners, minutes, every].every(number => Number.isInteger(number) && number > 0)) throw new Error('Those have to be whole numbers, from 1.');
     if (!seeds.every(seed => /^\d+$/.test(seed) && BigInt(seed) < 2n ** 64n)) throw new Error('Seeds are whole numbers, with commas between them.');
-    return { seeds, miners, minutes, every };
+    return { seeds, miners, minutes, every, ladders: values.ladders };
   } catch (error) {
     fail(`${(error as Error).message}
-usage: npm run report -- [--seeds 1,2,3,4] [--miners 20] [--minutes 20] [--every 5]
-  where minutes are of play, with a picture every so many`);
+usage: npm run report -- [--seeds 1,2,3,4] [--miners 20] [--minutes 20] [--every 5] [--ladders]
+  where minutes are of play, with a picture every so many, and with --ladders they're given ladders to use`);
   }
 }
 
@@ -46,7 +48,7 @@ function run (args: readonly string[], input = ''): string {
   return stdout;
 }
 
-const { seeds, miners, minutes, every } = options();
+const { seeds, miners, minutes, every, ladders } = options();
 run(['wasm']);
 const core = await loadCore(readFileSync(new URL('build/wasm/core.wasm', import.meta.url)));
 const folder = fileURLToPath(new URL('build/report/', import.meta.url));
@@ -59,10 +61,15 @@ function report (seed: string): Counts {
   const ticks = minutes * 60 * TICKS_PER_SECOND;
   const sim = core.start(BigInt(seed));
   const orders: string[] = [];
-  const busywork = new Busywork(sim, miners, order => { if (sim.order(order)) orders.push(labOrder(order)); });
+  const order = (order: Order) => { if (sim.order(order)) orders.push(labOrder(order)); };
+  const busywork = new Busywork(sim, miners, order);
   const snapshots: Snapshot[] = [];
   const times: number[] = []; // in minutes
   while (sim.now() < ticks) {
+    if (ladders && sim.now() % LADDERS_EVERY === 0) {
+      // They're numbered from 2, as the first miner has nothing to do
+      for (let person = 2; person < 2 + miners; person++) order({ tick: sim.now() + 1, person, kind: 'give', x: 0, y: 0, material: 'ladder' });
+    }
     busywork.give();
     sim.tick();
     const time = sim.now() / 60 / TICKS_PER_SECOND;
@@ -102,6 +109,7 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   undefined,
   ['trips home', counts => String(counts.trips)],
   ['  by a way already open', counts => percent(counts.open, counts.trips)],
+  ['  by mending one, with 10 tiles or fewer', counts => percent(counts.mended, counts.trips)],
   ['  given up on', counts => percent(counts.trips - counts.arrived, counts.trips)],
   ['tiles dug on each', counts => each(counts['dug-on-trips'], counts.trips)],
   ['tiles placed on each', counts => each(counts['placed-on-trips'], counts.trips)],
@@ -125,9 +133,9 @@ const total = Object.fromEntries(Object.keys(results[0]).map(name => {
 const columns = seeds.length > 1 ? [...results, total] : results;
 const heads = [...seeds.map(seed => `seed ${seed}`), ...seeds.length > 1 ? ['all'] : []];
 const line = (name: string, values: readonly string[]) =>
-  console.log(name.padEnd(37) + values.map((value, i) => value.padStart(Math.max(heads[i].length, 8) + 2)).join(''));
+  console.log(name.padEnd(42) + values.map((value, i) => value.padStart(Math.max(heads[i].length, 8) + 2)).join(''));
 console.log();
-line(`${miners} miners, ${minutes} minutes of play`, heads);
+line(`${miners} miners, ${minutes} minutes of play${ladders ? ', ladders' : ''}`, heads);
 for (const row of ROWS) {
   if (row === undefined) console.log();
   else line(row[0], columns.map(row[1]));

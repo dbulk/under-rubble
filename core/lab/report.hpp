@@ -35,6 +35,9 @@ class Watcher {
 public:
   using Doing = core::Person::Doing;
 
+  /** The most tiles dug and placed on a trip that only mended the way */
+  static constexpr std::uint64_t few = 10;
+
   struct Counts {
     /** Ticks, of everyone who has had something to do, by Errand and Doing. Doing nothing on an errand is
      * waiting for someone, or having just given up on something. */
@@ -49,6 +52,8 @@ public:
     std::uint64_t trips = 0;
     std::uint64_t arrived = 0;
     std::uint64_t open = 0;
+    /** And those with only a few, so that most of the way was there already */
+    std::uint64_t mended = 0;
     /** Tiles dug and placed on those that are over */
     std::uint64_t dugOnTrips = 0;
     std::uint64_t placedOnTrips = 0;
@@ -99,7 +104,11 @@ public:
       counts.placedOnTrips += known.placed;
       if (!core::reaches(sim.land(), person->at, sim.chestAt())) continue;
       ++counts.arrived;
-      if (known.dug == 0 && known.placed == 0) ++counts.open;
+      const auto made = known.dug + known.placed;
+      if (made == 0)
+        ++counts.open;
+      else if (made <= few)
+        ++counts.mended;
     }
   }
 
@@ -169,7 +178,8 @@ inline void print(const Result& result) {
   }
   std::println("dug {}\ndug-home {}\nlost {}", counts.dug, counts.dugHome, counts.lost);
   std::println("placed {}\nplaced-home {}", counts.placed, counts.placedHome);
-  std::println("trips {}\narrived {}\nopen {}", counts.trips, counts.arrived, counts.open);
+  std::println("trips {}\narrived {}\nopen {}\nmended {}", counts.trips, counts.arrived, counts.open,
+               counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made

@@ -33,6 +33,7 @@ The work goes in three stages, one after the other:
 
 - The C++ tooling is done: `core/` builds natively and to WebAssembly, and replays give the same hashes on arm64, x86 and in WebAssembly.
 - The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. Each step of a way says how it's made, and nothing works that out from where it goes (`How` in `core/src/paths.hpp`). What can be stood on and walked through is `stands` and `blocked`, there too. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`). That lifts everyone standing there. With ladders they go straight up instead, and leave them there, open for anyone.
+- With a ladder on them, they mend a way that's there before they dig a new one: a second search, through what's open, that can also place ladders and a few tiles to cross gaps (`mend` in `core/src/tunnel.cpp`). They look for one when they set off, when something is wrong with the way they're on, and every 64 steps closer. Without ladders they don't, as it was tried and made nothing better. The gaps are mostly where a way crosses a cave or someone else's staircase. Filling one with tiles closes the way they came by, so by their third trip nearly everyone was cut off. Two staircases that cross can't both be climbed without a ladder.
 - A ladder is a tile that can be stood on, climbed and walked through. Miners use any that are there. An order to dig one takes it down, and `clear` leaves it, as it may be the way out. They keep up to half a bag of ladders on a trip to make room, and leave them all in the chest when told to unload. Nobody can make them yet: `give` puts 10 of any material in a bag, from nowhere, for testing.
 - The world has one main chest, where the first miner starts, with room for everything. Someone who comes to a tile they've no room for goes there first, then walks back and carries on. Any job can be put off like that for something needed first, to any depth, and giving up on what was needed gives up on the job too (`putOff` and `giveUpNeed` in `core/src/sim.hpp`). On the way there, what they've no room for is lost. If they can't get there, they give up on the tile too.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause, go on a tick at a time, and play faster, up to as fast as it goes, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and can follow them (`src/miner-panel.ts` is the panel about them). Their bag is drawn as its slots, and what's in the main chest by material (`src/slots.ts`, from `sim_carried` and `sim_chest`).
@@ -71,20 +72,13 @@ Mostly `core/src`, its tests, and the replays.
 
 Then the items, one at a time, in this order.
 
-1. **Mend a way instead of digging a new one.** Nearly every trip home digs a new way, though they came down by one that's still there. A search for an open way needs all of it to be open, and one drop into a cave breaks it: of 98 drops on 40 first ways down that couldn't be climbed back, 93 were at caves. Then they dig from there, seeing only 12 tiles.
-   - Measure it again first, as ladders may have helped.
-   - Try this before anything else: let the search for an open way cross a small gap, at the cost of a ladder or a few tiles. Nobody has to remember anything, so it takes no memory, and could save time, as they'd search and dig less.
-   - Only if that isn't enough, have each remember a few places on their way down, and head for the last one.
-   - Making long drops cost more was tried, and made no difference.
-
-   Done when most trips home use a way that was there, and a tick takes no longer than before. If it costs more than it saves, take it out and say so here.
-2. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
+1. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
    - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
    - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
    - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
    - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
-3. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
-4. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
+2. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+3. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
 
 Then stage 2 is complete.
 
@@ -103,7 +97,7 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 **Digging and places**
 
-5. **Digging with a plan.** A crowd left digging makes a mesh, with no places in it. Have them share main shafts with ladders, dig level tunnels off them, and turn off for ore they see. It builds on mending ways. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
+5. **Digging with a plan.** A crowd left digging makes a mesh, with no places in it. Have them share main shafts with ladders, dig level tunnels off them, and turn off for ore they see. It builds on mending ways, which needs ladders. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
 6. **Rooms that are for something.** `clear` digs a rectangle, and then nothing knows it was a room. A room is a place, a size and what it's for, listed by its chunk, with things in it such as a bed or a second chest. Done when miners can be told to make one, and others find and use it.
 7. **Sleep,** the first need. They tire, go to a bed in a room, and wake up. With no room near they sleep where they are, and worse. So a long way from home is a reason to dig a room. Done when a crowd that works deep makes itself somewhere to sleep.
 
@@ -117,7 +111,7 @@ Roles and managers come after, as in the plan.
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 24 December 2026, after #57, but for the times of ticks, which are faster since. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 24 December 2026. Replace them when a change makes a difference that's meant to last.
 
 ```
 20 miners, 20 minutes of play            seed 1    seed 2    seed 3    seed 4       all
@@ -133,6 +127,7 @@ of the time going home, digging           67.7%     68.0%     65.9%     67.1%   
 
 trips home                                  122       101       104       120       447
   by a way already open                    0.8%      1.0%      1.9%      0.0%      0.9%
+  by mending one, 10 tiles or fewer        2.5%      2.0%      0.0%      0.0%      1.1%
   given up on                              0.0%      0.0%      0.0%      0.0%      0.0%
 tiles dug on each                          59.7      87.9      81.5      71.4      74.3
 tiles placed on each                       21.8      45.2      45.9      29.5      34.8
@@ -146,17 +141,29 @@ average tick, in ms                      0.0024    0.0027    0.0028    0.0025   
 worst tick, in ms                          0.25      0.12      0.12      0.18      0.25
 ```
 
+- **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it's another game. It's what to expect once they can make them. All four seeds together, before and after they learned to mend:
+
+  | | before | after |
+  |---|---|---|
+  | trips home by a way that was there, open or mended | 6% | 74% |
+  | time on trips to the chest and back | 65% | 57% |
+  | time working | 33% | 41% |
+  | tiles dug on each trip home | 59 | 2.8 |
+  | average tick, in ms | 0.0040 | 0.0046 |
+  | worst tick, in ms | 0.61 | 1.56 |
+  | average tick for 1,000 miners, given 30 each | 0.16 | 0.19 |
+
 - **After an hour,** trips to the chest and back take 77% of the time with seed 1, from `npm run report -- --seeds 1 --minutes 60`.
 - **A tick for 1,000 miners** is 0.12 ms on average, natively, which the report prints too, and 0.32 in WebAssembly. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
 
 ## To decide
 
-- Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. The few could be those who see further, as each has their own `sight`. Mending ways, in stage 2, comes first, as it may be enough for everyone to follow what's there. Still open: how others learn of a path they haven't seen, and what makes someone see further.
+- Who makes the paths? Dave's idea: rather than everyone being good at finding their way, a few build tunnels, steps and bridges that the rest follow, as people do in the woods. Then a good route is something made, and worth making. Seeing only 12 tiles ahead leaves room for that. The few could be those who see further, as each has their own `sight`. Mending ways is done, and with ladders it's nearly enough for everyone to follow what's there. Still open: how others learn of a path they haven't seen, and what makes someone see further.
 - How much can someone carry, and what raises it: bags, or something else? For now it's 8 slots of 10, set in `core/src/items.hpp`, which takes about a minute of digging to fill. Each inventory keeps its own number of slots, so that something can add to it.
 - Why does someone go back? Decided so far: a full bag, which is done, then wood, which is only at the surface, and sleep. Food and sharing with others are still open.
 - Which new materials are there, how deep, and what is each for? Coal could be for torches, as in the prototype, or for smelting ore. Needed for stage 3.
 - What does being tired do: work slower, stop, or something else? And does a bed have to be made? Needed for sleep, in stage 3.
-- With one chest, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Look again once ways are mended.
+- With one chest, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Ways are mended now, for those with ladders, and trips still take 57% of their time.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
 - Who changed a tile that nobody touched directly? Suggested: a planted tree is an object in its chunk, with its place, kind, planter and the tick it was planted. Growing is an event that marks only the tiles it reaches, as the planter's. A tree or roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything grows, falls or flows.

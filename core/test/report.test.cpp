@@ -36,6 +36,7 @@ TEST_CASE("a report counts a trip home by an open way") {
   CHECK(counts.trips == 1);
   CHECK(counts.arrived == 1);
   CHECK(counts.open == 1);
+  CHECK(counts.mended == 0);
   CHECK(counts.dug == 1);
   CHECK(counts.dugHome == 0);
   CHECK(counts.lost == 0);
@@ -63,7 +64,7 @@ TEST_CASE("a report accounts for every tile in a crowd, and for all of their tim
   CHECK(people == 16);
   CHECK(counts.trips > 0);
   CHECK(counts.trips >= counts.arrived);
-  CHECK(counts.arrived >= counts.open);
+  CHECK(counts.arrived >= counts.open + counts.mended);
   CHECK(counts.dugHome >= counts.lost); // as they only dig what they've no room for on the way home
   CHECK(counts.dugHome >= counts.dugOnTrips);
   CHECK(counts.lost > 0);
