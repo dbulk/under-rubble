@@ -33,6 +33,9 @@ inline constexpr std::array<Kind, 10> kinds{{{"air", false, 0},
                                              {"bedrock", true, 0},
                                              {"ladder", false, 3, true}}};
 
+/** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
+constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }
+
 constexpr const Kind& kind(Tile tile) { return kinds.at(static_cast<std::size_t>(tile)); }
 
 }

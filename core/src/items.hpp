@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace core {
@@ -20,14 +19,13 @@ inline constexpr std::uint32_t mostInSlot = 10;
 struct Stack {
   Tile what;
   std::uint32_t count;
+  void fields(this auto& self, auto& visit) { visit(self.what, self.count); }
 };
 
 /** What a person carries. Only slots in use take any room. */
 class Inventory {
 public:
   explicit Inventory(std::uint32_t most) : slots(most) {}
-  /** One that was saved, or that has more slots than it did */
-  Inventory(std::uint32_t most, std::vector<Stack> held) : slots(most), used(std::move(held)) {}
 
   [[nodiscard]] std::uint32_t size() const { return slots; }
   [[nodiscard]] std::span<const Stack> stacks() const { return used; }
@@ -44,6 +42,8 @@ public:
   /** Takes everything out */
   void clear() { used.clear(); }
 
+  void fields(this auto& self, auto& visit) { visit(self.slots, self.used); }
+
 private:
   std::uint32_t slots;
   std::vector<Stack> used;
@@ -57,6 +57,8 @@ public:
   void add(Tile what, std::uint64_t count) { counts.at(static_cast<std::size_t>(what)) += count; }
   /** Takes everything someone carries */
   void takeAll(Inventory& from);
+
+  void fields(this auto& self, auto& visit) { visit(self.counts); }
 
 private:
   std::array<std::uint64_t, kinds.size()> counts{};

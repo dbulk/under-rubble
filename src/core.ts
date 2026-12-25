@@ -49,9 +49,9 @@ const KINDS = Object.keys(ORDERS) as OrderKind[];
 export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
-// In the order of their numbers in core/src/sim.hpp
-const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
-const JOBS = ['walk', 'dig', 'unload', 'place', 'clear'] as const;
+/** In the order of their numbers in core/src/sim.hpp */
+export const DOING = ['nothing', 'moving', 'digging', 'placing'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear'] as const;
 
 export interface Point {
   readonly x: number

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ORDERS, TILES, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
+import { DOING, JOBS, ORDERS, TILES, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -146,15 +146,15 @@ test('a run is written the way the lab reads it', () => {
   assert.deepEqual(long.slice(1001), ['END', '']);
 });
 
-test('the kinds of order, what each takes, and the tiles are the same here as in the C++', async () => {
+test('the kinds of order, what each takes, the tiles, the jobs and what someone can be doing are the same here as in the C++', async () => {
   const { instance } = await WebAssembly.instantiate(read('../build/wasm/core.wasm'), { env: { emscripten_notify_memory_growth () {} } });
   const core = instance.exports as unknown as { memory: WebAssembly.Memory, _initialize? (): void, sim_definitions (): number };
   core._initialize?.();
   const start = core.sim_definitions();
   const bytes = new Uint8Array(core.memory.buffer);
   const theirs = new TextDecoder().decode(bytes.subarray(start, bytes.indexOf(0, start))).split('\n');
-  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' ')];
-  assert.deepEqual(ours, theirs, 'ORDERS and TILES in src/core.ts have to match core/src/orders.hpp and tiles.hpp');
+  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' ')];
+  assert.deepEqual(ours, theirs, 'ORDERS, TILES, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp');
 });
 
 test('a damaged save is refused, and the next one still loads', async () => {

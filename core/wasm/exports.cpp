@@ -40,6 +40,12 @@ void describe(Handle& handle, std::uint32_t number, const core::Person& person) 
   handle.crowd.insert(handle.crowd.end(), numbers.begin(), numbers.end());
 }
 
+template <typename Named> void addNames(std::string& line) {
+  for (std::uint8_t i = 0; i <= static_cast<std::uint8_t>(core::lastNamed<Named>()); ++i) {
+    (line += ' ') += nameOf(static_cast<Named>(i));
+  }
+}
+
 }
 
 extern "C" {
@@ -98,8 +104,8 @@ EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uin
                                     core::Tile material, std::int32_t wide, std::int32_t tall) {
   return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
 }
-/** The kinds of order and what each takes, one to a line, then the names of the tiles, for a test that
- * src/core.ts has the same */
+/** The kinds of order and what each takes, one to a line, then the names of the tiles, of the kinds of job
+ * and of what someone can be doing, for a test that src/core.ts has the same */
 EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
   static const std::string text = [] {
     std::string lines;
@@ -113,6 +119,10 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
     }
     lines += "tiles";
     for (const auto& tile : core::kinds) (lines += ' ') += tile.name;
+    lines += "\njobs";
+    addNames<core::Job::Kind>(lines);
+    lines += "\ndoing";
+    addNames<core::Person::Doing>(lines);
     return lines;
   }();
   return text.c_str();

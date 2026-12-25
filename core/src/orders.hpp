@@ -16,6 +16,7 @@ struct Size {
   std::int32_t wide = 0;
   std::int32_t tall = 0;
   bool operator==(const Size&) const = default;
+  void fields(this auto& self, auto& visit) { visit(self.wide, self.tall); }
 };
 inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can have cleared
 
@@ -36,6 +37,10 @@ struct Order {
   /** Air for none */
   Tile material = Tile::air;
   Size size{};
+
+  void fields(this auto& self, auto& visit) {
+    visit(self.tick, self.person, self.kind, self.at, self.material, self.size);
+  }
 };
 
 /** What a kind of order is called, and which parts of an order it uses. The rest make no difference to it. */
@@ -98,5 +103,6 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
 static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);
 }));
+constexpr Order::Kind lastOf(Order::Kind) { return orderKinds.back().kind; }
 
 }
