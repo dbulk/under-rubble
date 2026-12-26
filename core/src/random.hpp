@@ -5,7 +5,18 @@
 namespace core {
 
 /** What a random number is for, so that two uses at the same place don't get the same one. Never renumber. */
-enum class Purpose : std::uint8_t { hills = 1, caves, openness, layers, coal, copper, iron, trees, starts };
+enum class Purpose : std::uint8_t {
+  hills = 1,
+  caves,
+  openness,
+  layers,
+  coal,
+  copper,
+  iron,
+  trees,
+  starts,
+  saplings
+};
 
 /** SplitMix64's mixing: every bit of the result depends on every bit given */
 constexpr std::uint64_t mix(std::uint64_t z) {

@@ -1,0 +1,27 @@
+#pragma once
+
+#include "random.hpp"
+
+#include <array>
+#include <cstdint>
+
+namespace core {
+
+/** A tile of leaves, from the top of the trunk */
+struct Leaf {
+  std::int32_t across;
+  std::int32_t down;
+};
+
+/** The leaves of every tree. They go only one tile out, and trees are 3 apart, so no two trees share any. */
+inline constexpr std::array<Leaf, 8> crown{
+    {{0, -2}, {-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1}}};
+
+/** How many saplings fall when a tree is cut at a tick: none, one or two, and 1.1 on average, so that a wood
+ * that's replanted grows slowly. A first guess, to be tuned. */
+constexpr std::uint32_t saplingsFrom(std::uint64_t seed, std::int32_t x, std::int32_t y, std::uint32_t tick) {
+  const auto rolled = below(roll(seed, Purpose::saplings, x, y, tick), 10);
+  return rolled < 2 ? 0 : rolled < 7 ? 1 : 2;
+}
+
+}

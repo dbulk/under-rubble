@@ -247,7 +247,7 @@ private:
     bool hopeless = false;
   };
   Aim aim(const Person& person);
-  /** Whether a tile could be placed somewhere empty, without the chest, a tree or a ladder in it */
+  /** Whether a tile could be placed somewhere empty, without the chest, a trunk or a ladder in it */
   bool fills(Point at);
   /** Whether someone making a way could place a tile here, either where they stand, to end up on top of it,
    * or as the floor of their next step. If someone is only passing through, they can wait for them. A ladder
@@ -288,7 +288,8 @@ private:
   bool findTree(Person& person);
   /** Takes what's needed for the next pickaxes out of the chest */
   void restock(Person& person);
-  /** Takes down the rest of a tree, from what was just cut, into someone's bag */
+  /** Takes down the rest of a tree, from what was just cut, into someone's bag. With its leaves come any
+   * saplings. */
   void fell(Person& person, std::uint32_t number, Point cut);
   /** Starts on digging a tile, or on a trip to the chest if there's no room for it. If it's rock and they've
    * no pickaxe, they make one first, or go to unload if there's no slot for it, or go for wood. */

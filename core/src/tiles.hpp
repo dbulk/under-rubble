@@ -20,7 +20,9 @@ enum class Tile : std::uint8_t {
   trunk,
   bedrock,
   ladder,
-  bench
+  bench,
+  leaves,
+  sapling
 };
 
 struct Kind {
@@ -36,7 +38,7 @@ struct Kind {
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 11> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 13> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -46,11 +48,18 @@ inline constexpr std::array<Kind, 11> kinds{{{"air", false, 0},
                                              {"trunk", false, 10},
                                              {"bedrock", true, 0},
                                              {"ladder", false, 3, true},
-                                             {"bench", false, 10}}};
+                                             {"bench", false, 10},
+                                             {"leaves", false, 2},
+                                             {"sapling", false, 2}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }
 
 constexpr const Kind& kind(Tile tile) { return kinds.at(static_cast<std::size_t>(tile)); }
+
+/** Whether something can be put where this is, with nothing dug first. Leaves just make way. */
+constexpr bool empty(Tile tile) { return tile == Tile::air || tile == Tile::leaves; }
+/** Whether digging one gives anything to carry */
+constexpr bool kept(Tile tile) { return !empty(tile); }
 
 }

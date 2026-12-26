@@ -3,6 +3,7 @@
 #include "fields.hpp"
 #include "generate.hpp"
 #include "hash.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <array>
@@ -268,7 +269,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
   } else {
     const auto dug = world.front(person.to.x, person.to.y);
     const bool hadNone = tilesToPlace(person) == 0;
-    if (core::kind(dug).digging > 0)
+    if (kept(dug) && core::kind(dug).digging > 0)
       person.carried.add(dug, 1); // if there's room, and nobody else got it first
     world.set(person.to.x, person.to.y, Tile::air, number);
     if (core::kind(dug).rock) person.carried.wear();
@@ -419,16 +420,29 @@ bool Sim::findTree(Person& person) {
 }
 
 void Sim::fell(Person& person, std::uint32_t number, Point cut) {
-  for (auto y = cut.y - 1; world.front(cut.x, y) == Tile::trunk; --y) {
-    world.set(cut.x, y, Tile::air, number);
+  auto top = cut.y;
+  while (world.front(cut.x, top - 1) == Tile::trunk) {
+    --top;
+    world.set(cut.x, top, Tile::air, number);
     person.carried.add(Tile::trunk, 1);
   }
+  bool leafy = false;
+  for (const auto& leaf : crown) {
+    const Point at{cut.x + leaf.across, top + leaf.down};
+    if (world.front(at.x, at.y) != Tile::leaves) continue;
+    world.set(at.x, at.y, Tile::air, number);
+    leafy = true;
+  }
+  if (leafy)
+    person.carried.add(Tile::sapling,
+                       saplingsFrom(world.from(), cut.x, top, static_cast<std::uint32_t>(ticks)));
 }
 
 bool Sim::canPlace(const Person& person, const Job& job) {
   const auto [x, y] = job.at;
-  if (!person.carried.has(job.material) || world.front(x, y) != Tile::air || job.at == home) return false;
+  if (!person.carried.has(job.material) || !empty(world.front(x, y)) || job.at == home) return false;
   if (job.material == Tile::bench) return blocked(world, {x, y + 1});
+  if (job.material == Tile::sapling) return world.front(x, y + 1) == Tile::earth;
   // A ladder can carry on from another
   if (job.material == Tile::ladder && (climbs(world, {x, y - 1}) || climbs(world, {x, y + 1}))) return true;
   return std::ranges::any_of(std::to_array<Point>({{x, y + 1}, {x - 1, y}, {x + 1, y}, {x, y - 1}}),
@@ -498,7 +512,7 @@ Sim::Aim Sim::aim(const Person& person) {
 
 bool Sim::fills(Point at) {
   const auto there = world.front(at.x, at.y);
-  return (there == Tile::air || core::kind(there).solid) && at != home;
+  return (empty(there) || core::kind(there).solid) && at != home;
 }
 
 bool Sim::canBuild(const Person& person, std::uint32_t number, Point at, Tile what) {
@@ -646,7 +660,7 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
 
 void Sim::startDigging(Person& person, Point at) {
   const auto what = world.front(at.x, at.y);
-  if (person.carried.hasRoom(what) || person.jobs.front().kind == Job::Kind::unload) {
+  if (!kept(what) || person.carried.hasRoom(what) || person.jobs.front().kind == Job::Kind::unload) {
     if (kind(what).rock && person.carried.tool() == Tool::hands) {
       const bool near = nearBench(person.at);
       if (const auto spot = near ? std::nullopt : spotForBench(person)) {
