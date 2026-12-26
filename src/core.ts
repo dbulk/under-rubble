@@ -46,7 +46,7 @@ export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
 /** In the order of their numbers in core/src/tiles.hpp */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench'] as const;
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */

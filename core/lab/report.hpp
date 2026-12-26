@@ -1,6 +1,7 @@
 #pragma once
 
 #include "replay.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <array>
@@ -55,6 +56,8 @@ public:
     std::uint64_t tools = 0;
     std::uint64_t used = 0;
     std::uint64_t benches = 0;
+    /** Saplings that came with a tree, and that there was room for */
+    std::uint64_t saplings = 0;
     /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
     std::uint64_t trips = 0;
     std::uint64_t arrived = 0;
@@ -79,23 +82,37 @@ public:
       if (!changes || person->end != sim.now() + 1) continue;
       const auto what = sim.land().front(person->to.x, person->to.y);
       // Cutting a tree brings down all of it that's above
-      std::uint32_t tiles = 1;
+      std::uint32_t tiles = core::kept(what) || person->doing == Doing::placing ? 1 : 0;
       while (what == core::Tile::trunk &&
              sim.land().front(person->to.x, person->to.y - static_cast<std::int32_t>(tiles)) == what)
         ++tiles;
       auto bag = person->carried;
+      const auto lost = bag.add(what, tiles);
+      std::uint32_t saplings = 0;
+      if (what == core::Tile::trunk && person->doing == Doing::digging) {
+        const auto [x, foot] = person->to;
+        const auto top = foot - static_cast<std::int32_t>(tiles) + 1;
+        const bool leafy = std::ranges::any_of(core::crown, [&](const core::Leaf& leaf) {
+          return sim.land().front(x + leaf.across, top + leaf.down) == core::Tile::leaves;
+        });
+        if (leafy) {
+          saplings = core::saplingsFrom(sim.land().from(), x, top, static_cast<std::uint32_t>(sim.now() + 1));
+          saplings -= bag.add(core::Tile::sapling, saplings);
+        }
+      }
       done.push_back({.who = number,
                       .at = person->to,
                       .was = what,
                       .digging = person->doing == Doing::digging,
                       .tiles = tiles,
-                      .lost = bag.add(what, tiles)});
+                      .lost = lost,
+                      .saplings = saplings});
     }
   }
 
   void after(core::Sim& sim) {
     std::vector<core::Point> changed;
-    for (const auto& [who, at, was, digging, tiles, lost] : done) {
+    for (const auto& [who, at, was, digging, tiles, lost, saplings] : done) {
       // Someone else may have got there first, or it couldn't be done any more
       if (sim.land().front(at.x, at.y) == was || std::ranges::contains(changed, at)) continue;
       changed.push_back(at);
@@ -103,6 +120,7 @@ public:
       const bool home = known.errand == Errand::home;
       (digging ? counts.dug : counts.placed) += digging ? tiles : 1;
       if (digging) counts.lost += lost;
+      counts.saplings += saplings;
       if (!home) continue;
       (digging ? counts.dugHome : counts.placedHome) += digging ? tiles : 1;
       (digging ? known.dug : known.placed) += digging ? tiles : 1;
@@ -158,6 +176,8 @@ private:
     /** How many come out, and how many of those they've no room for */
     std::uint32_t tiles;
     std::uint32_t lost;
+    /** How many come with it that they've room for */
+    std::uint32_t saplings;
   };
   std::vector<Known> people;
   std::vector<Done> done;
@@ -217,7 +237,7 @@ inline void print(const Result& result) {
   std::println("trips {}\narrived {}\nopen {}\nmended {}", counts.trips, counts.arrived, counts.open,
                counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
-  std::println("tools {}\nbenches {}", counts.tools, counts.benches);
+  std::println("tools {}\nbenches {}\nsaplings {}", counts.tools, counts.benches, counts.saplings);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made
   const auto each = std::span(result.milliseconds).subspan(1);

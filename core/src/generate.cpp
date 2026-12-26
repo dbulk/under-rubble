@@ -1,6 +1,7 @@
 #include "generate.hpp"
 
 #include "random.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <array>
@@ -200,17 +201,23 @@ private:
   }
 
   void plant() {
-    for (std::int32_t column = 0; column < wide; ++column) {
+    // Those just outside have leaves in here too
+    for (std::int32_t column = -1; column <= wide; ++column) {
       const auto x = left + column;
       const auto rolled = roll(seed, Purpose::trees, x >> 3, 0);
       static_assert(grove == 1 << 3);
       if ((x & (grove - 1)) != below(rolled, wander)) continue;
       const auto high = groundAt(column);
       const auto tree = high - shortest - below(rolled << 32, tallest - shortest + 1);
-      for (auto y = std::max(tree, top); y < std::min(high, top + tall); ++y) {
-        land.front[inner(column, y - top)] = Tile::trunk;
-      }
+      for (auto y = tree; y < high; ++y) grow(column, y, Tile::trunk);
+      for (const auto& leaf : crown) grow(column + leaf.across, tree + leaf.down, Tile::leaves);
     }
+  }
+
+  /** Puts part of a tree somewhere, if it's in the rectangle and above the ground */
+  void grow(std::int32_t column, std::int32_t y, Tile tile) {
+    if (column < 0 || column >= wide || y < top || y >= top + tall || y >= groundAt(column)) return;
+    land.front[inner(column, y - top)] = tile;
   }
 };
 

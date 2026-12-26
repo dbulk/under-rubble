@@ -1,4 +1,4 @@
-import { CHUNK, TICKS_PER_SECOND, type Order, type Point, type Sim } from './core.ts';
+import { CHUNK, TICKS_PER_SECOND, TILES, type Order, type Point, type Sim } from './core.ts';
 
 const APART = 5; // tiles between them at the start
 const AT_ONCE = 3; // steps ordered at a time
@@ -69,13 +69,13 @@ const atBottom = (at: Point, { top, way, steps }: Stairs): boolean =>
 
 /** The first row of ground in a column, past any tree */
 function ground (sim: Sim, x: number): number {
-  const [AIR, TRUNK] = [0, 7]; // as in core/src/tiles.hpp
+  const above = (['air', 'trunk', 'leaves'] as const).map(tile => TILES.indexOf(tile));
   const chunkX = Math.floor(x / CHUNK);
   for (let chunkY = -4; ; chunkY++) { // higher than any hill
     const { front } = sim.look(chunkX, chunkY);
     for (let y = 0; y < CHUNK; y++) {
       const tile = front[y * CHUNK + x - chunkX * CHUNK];
-      if (tile !== AIR && tile !== TRUNK) return chunkY * CHUNK + y;
+      if (!above.includes(tile)) return chunkY * CHUNK + y;
     }
   }
 }

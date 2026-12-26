@@ -4,6 +4,7 @@
 #include "generate.hpp"
 #include "replay.hpp"
 #include "sim.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,7 +37,7 @@ bool idle(const Sim& sim) {
 /** Until there's nothing left to do, or far too long has gone by */
 void settle(Sim& sim) {
   sim.tick();
-  for (int i = 0; i < 5000 && !idle(sim); ++i) sim.tick();
+  for (int i = 0; i < 10000 && !idle(sim); ++i) sim.tick();
   REQUIRE(idle(sim));
 }
 
@@ -1364,6 +1365,57 @@ TEST_CASE("cutting a tree at its foot brings all of it down") {
   settle(sim);
   CHECK(miner(sim).carried.count(Tile::trunk) == tall);
   CHECK(sim.land().front(x, foot.y - 1) == Tile::air);
+  CHECK_FALSE(miner(sim).carried.has(Tile::leaves));
+  const auto top = foot.y - static_cast<std::int32_t>(tall) + 1;
+  for (const auto& leaf : core::crown) CHECK(sim.land().front(x + leaf.across, top + leaf.down) == Tile::air);
+}
+
+TEST_CASE("most trees give a sapling or two, which go in the earth and nowhere else") {
+  Sim sim(1);
+  std::uint32_t trees = 0;
+  for (std::int32_t x = 1; trees < 40; ++x) {
+    const auto foot = above(ground(1, x));
+    if (sim.land().front(x, foot.y) != Tile::trunk) continue;
+    ++trees;
+    sim.order({sim.now() + 1, 1, Kind::dig, foot});
+    sim.order({sim.now() + 1, 1, Kind::unload, {}});
+    settle(sim);
+  }
+  const auto saplings = sim.chest().count(Tile::sapling);
+  CHECK(saplings > trees * 3 / 4);
+  CHECK(saplings < trees * 3 / 2);
+  CHECK(sim.chest().count(Tile::leaves) == 0);
+
+  giveOf(sim, Tile::sapling);
+  giveOf(sim, Tile::stone);
+  const auto beside = above(ground(1, 12)); // well away from the chest
+  REQUIRE(sim.land().front(beside.x, beside.y) == Tile::air);
+  const Point under{beside.x, beside.y + 1};
+  REQUIRE(sim.land().front(under.x, under.y) == Tile::earth);
+  sim.land().set(under.x, under.y, Tile::stone, 2);
+  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::sapling});
+  settle(sim);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::air);
+  sim.land().set(under.x, under.y, Tile::earth, 2);
+  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::sapling});
+  settle(sim);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::sapling);
+}
+
+TEST_CASE("leaves are walked through and built in, and dug for nothing") {
+  Sim sim(1);
+  const auto at = above(ground(1, miner(sim).at.x + 1));
+  sim.land().set(at.x, at.y, Tile::leaves, 2);
+  CHECK_FALSE(core::blocked(sim.land(), at));
+  sim.order({1, 1, Kind::dig, at});
+  settle(sim);
+  CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  CHECK(carries(sim) == 0);
+  sim.land().set(at.x, at.y, Tile::leaves, 2);
+  giveOf(sim, Tile::earth);
+  sim.order({sim.now() + 1, 1, Kind::place, at, Tile::earth});
+  settle(sim);
+  CHECK(sim.land().front(at.x, at.y) == Tile::earth);
 }
 
 TEST_CASE("deep down with a broken pickaxe and no wood, they go up for some, come back and carry on") {

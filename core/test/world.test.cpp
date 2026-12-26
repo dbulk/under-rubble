@@ -2,6 +2,7 @@
 
 #include "generate.hpp"
 #include "paths.hpp"
+#include "trees.hpp"
 #include "world.hpp"
 
 #include <array>
@@ -43,6 +44,22 @@ TEST_CASE("it has sky, ground, everything there is to find, and a bottom") {
     CAPTURE(core::kinds.at(tile).name);
     CHECK(found.at(tile) > 0);
   }
+}
+
+TEST_CASE("every tree has its own crown, all of it above the ground") {
+  World world(4);
+  int trees = 0;
+  for (std::int32_t x = -300; x < 300; ++x) {
+    auto top = core::surface(4, x);
+    while (world.front(x, top - 1) == Tile::trunk) --top;
+    if (top == core::surface(4, x)) continue;
+    ++trees;
+    for (const auto& leaf : core::crown) {
+      const auto across = x + leaf.across, down = top + leaf.down;
+      if (down < core::surface(4, across)) CHECK(world.front(across, down) == Tile::leaves);
+    }
+  }
+  CHECK(trees > 60);
 }
 
 TEST_CASE("looking around changes nothing, and what's forgotten comes back the same") {
