@@ -17,6 +17,24 @@ struct Leaf {
 inline constexpr std::array<Leaf, 8> crown{
     {{0, -2}, {-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1}}};
 
+// How many tiles of trunk a tree has
+inline constexpr std::int32_t shortest = 3;
+inline constexpr std::int32_t tallest = 6;
+constexpr std::int32_t tallFrom(std::uint64_t rolled) {
+  return shortest + below(rolled, tallest - shortest + 1);
+}
+
+/** Columns from one tree to the next, at least, so that they share no leaves */
+inline constexpr std::int32_t treesApart = 3;
+
+/** How many ticks a sapling planted at a tick takes to grow: from 3 to 5 minutes, so that a wood doesn't
+ * come up all at once. A first guess, to be tuned. */
+constexpr std::uint32_t growsIn(std::uint64_t seed, std::int32_t x, std::int32_t y, std::uint32_t tick) {
+  constexpr std::uint32_t least = 3600;
+  constexpr std::int32_t more = 2400;
+  return least + static_cast<std::uint32_t>(below(roll(seed, Purpose::growing, x, y, tick), more + 1));
+}
+
 /** How many saplings fall when a tree is cut at a tick: none, one or two, and 1.1 on average, so that a wood
  * that's replanted grows slowly. A first guess, to be tuned. */
 constexpr std::uint32_t saplingsFrom(std::uint64_t seed, std::int32_t x, std::int32_t y, std::uint32_t tick) {

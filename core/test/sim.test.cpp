@@ -1373,15 +1373,19 @@ TEST_CASE("cutting a tree at its foot brings all of it down") {
 TEST_CASE("most trees give a sapling or two, which go in the earth and nowhere else") {
   Sim sim(1);
   std::uint32_t trees = 0;
-  for (std::int32_t x = 1; trees < 40; ++x) {
+  std::int32_t last = 1;
+  for (auto x = last; trees < 40; ++x) {
     const auto foot = above(ground(1, x));
     if (sim.land().front(x, foot.y) != Tile::trunk) continue;
     ++trees;
+    last = x;
     sim.order({sim.now() + 1, 1, Kind::dig, foot});
     sim.order({sim.now() + 1, 1, Kind::unload, {}});
     settle(sim);
   }
-  const auto saplings = sim.chest().count(Tile::sapling);
+  // They plant them as they go, and the first have grown by now
+  auto saplings = sim.chest().count(Tile::sapling) + sim.growing().size();
+  for (std::int32_t x = 1; x <= last; ++x) saplings += sim.treeIn(x) ? 1 : 0;
   CHECK(saplings > trees * 3 / 4);
   CHECK(saplings < trees * 3 / 2);
   CHECK(sim.chest().count(Tile::leaves) == 0);
@@ -1400,6 +1404,123 @@ TEST_CASE("most trees give a sapling or two, which go in the earth and nowhere e
   sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::sapling});
   settle(sim);
   CHECK(sim.land().front(beside.x, beside.y) == Tile::sapling);
+}
+
+namespace {
+
+/** Somewhere on the ground with no tree near, where a sapling can go */
+Point clearing(Sim& sim) {
+  for (std::int32_t x = 6;; ++x) {
+    bool open = true;
+    for (auto near = x - 3; near <= x + 3; ++near) open = open && !sim.treeIn(near);
+    if (open) return above(ground(1, x));
+  }
+}
+
+/** Has them plant one there */
+void plant(Sim& sim, Point at) {
+  giveOf(sim, Tile::sapling);
+  sim.order({sim.now() + 1, 1, Kind::place, at, Tile::sapling});
+  settle(sim);
+}
+
+constexpr int longestGrowing = 6000;
+
+}
+
+TEST_CASE("a sapling becomes a tree of its planter's, with leaves, which can be cut like any other") {
+  Sim sim(1);
+  const auto at = clearing(sim);
+  plant(sim, at);
+  REQUIRE(sim.land().front(at.x, at.y) == Tile::sapling);
+  REQUIRE(sim.growing().size() == 1);
+  run(sim, 3000);
+  CHECK(sim.land().front(at.x, at.y) == Tile::sapling);
+  run(sim, longestGrowing - 3000);
+  CHECK(sim.growing().empty());
+  CHECK(sim.treeIn(at.x) == at);
+  auto top = at.y;
+  while (sim.land().front(at.x, top - 1) == Tile::trunk) --top;
+  CHECK(at.y - top + 1 >= core::shortest);
+  CHECK(at.y - top + 1 <= core::tallest);
+  for (const auto& leaf : core::crown) {
+    CHECK(sim.land().front(at.x + leaf.across, top + leaf.down) == Tile::leaves);
+    CHECK(sim.land().changedBy(at.x + leaf.across, top + leaf.down) == 1);
+  }
+  const auto wood = miner(sim).carried.count(Tile::trunk);
+  sim.order({sim.now() + 1, 1, Kind::dig, at});
+  settle(sim);
+  CHECK(miner(sim).carried.count(Tile::trunk) == wood + static_cast<std::uint32_t>(at.y - top + 1));
+}
+
+TEST_CASE("a sapling that's cut early, or loses its earth, is given back and never grows") {
+  for (const std::int32_t down : {0, 1}) {
+    Sim sim(1);
+    const auto at = clearing(sim);
+    plant(sim, at);
+    REQUIRE(miner(sim).carried.count(Tile::sapling) == core::mostInSlot - 1);
+    sim.order({sim.now() + 1, 1, Kind::dig, {at.x, at.y + down}});
+    settle(sim);
+    CHECK(miner(sim).carried.count(Tile::sapling) == core::mostInSlot);
+    CHECK(sim.growing().empty());
+    run(sim, longestGrowing);
+    CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  }
+}
+
+TEST_CASE("saplings aren't planted under a roof or near another, and wait to grow while they're covered") {
+  Sim sim(1);
+  const auto at = clearing(sim);
+  const Point roof{at.x, at.y - 4};
+  sim.land().set(roof.x, roof.y, Tile::stone, 2);
+  plant(sim, at);
+  CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  sim.land().set(roof.x, roof.y, Tile::air, 2);
+  plant(sim, at);
+  REQUIRE(sim.land().front(at.x, at.y) == Tile::sapling);
+  const auto beside = above(ground(1, at.x + 2));
+  plant(sim, beside);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::air);
+  sim.land().set(roof.x, roof.y, Tile::stone, 2);
+  run(sim, longestGrowing);
+  CHECK(sim.land().front(at.x, at.y) == Tile::sapling);
+  sim.land().set(roof.x, roof.y, Tile::air, 2);
+  run(sim, 1000);
+  CHECK(sim.treeIn(at.x) == at);
+}
+
+TEST_CASE("someone who cuts a tree plants another there, unless they're to dig there too") {
+  for (const bool digsOn : {false, true}) {
+    Sim sim(1);
+    std::int32_t x = 6;
+    while (!sim.treeIn(x)) ++x;
+    const auto foot = above(ground(1, x));
+    giveOf(sim, Tile::sapling);
+    sim.order({sim.now() + 1, 1, Kind::dig, foot});
+    if (digsOn) sim.order({sim.now() + 1, 1, Kind::dig, {foot.x, foot.y + 1}});
+    settle(sim);
+    CHECK(sim.land().front(foot.x, foot.y) == (digsOn ? Tile::air : Tile::sapling));
+  }
+}
+
+TEST_CASE("saplings carry on growing from a save") {
+  Sim sim(1);
+  const auto at = clearing(sim);
+  plant(sim, at);
+  auto again = Sim::load(sim.save());
+  REQUIRE(again.has_value());
+  if (again) {
+    CHECK(again->hash() == sim.hash());
+    run(sim, longestGrowing);
+    run(*again, longestGrowing);
+    CHECK(again->hash() == sim.hash());
+    CHECK(again->treeIn(at.x) == at);
+  }
+  // One on the list that isn't in the ground makes no sense
+  plant(sim, clearing(sim));
+  const auto growing = sim.growing().begin()->second.at;
+  sim.land().set(growing.x, growing.y, Tile::air, 2);
+  CHECK_FALSE(Sim::load(sim.save()).has_value());
 }
 
 TEST_CASE("leaves are walked through and built in, and dug for nothing") {

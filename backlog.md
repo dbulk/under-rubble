@@ -31,8 +31,8 @@ Dave stopped here. It had been fun 12 hours earlier, and by the end it wasn't. R
 - With a ladder on them, they mend a way that's there before they dig a new one: a second search, through what's open, that can also place ladders and a few tiles to cross gaps (`mend` in `core/src/tunnel.cpp`). They look for one when they set off, when something is wrong with the way they're on, and every 64 steps closer. Without ladders they don't, as it was tried and made nothing better. The gaps are mostly where a way crosses a cave or someone else's staircase. Filling one with tiles closes the way they came by, so by their third trip nearly everyone was cut off. Two staircases that cross can't both be climbed without a ladder.
 - A ladder is a tile that can be stood on, climbed and walked through. Miners use any that are there. An order to dig one takes it down, and `clear` leaves it, as it may be the way out. They keep up to 3 slots of ladders on a trip to make room, which leaves space for a pickaxe and what the next one takes, and leave them all in the chest when told to unload. Nobody can make them yet: `give` puts 10 of any material in a bag, from nowhere, for testing.
 - Rock is slow by hand. Miners make pickaxes, which wear out, from 2 wood and 3 stone, copper or iron (`core/src/tools.hpp`), and go up for wood when they've none. Copper and iron need a workbench within 4 tiles. It's 20 wood, and a tile, `bench`, like a ladder is. When there's ore on them or in the chest they gather the wood and make one, and carry it. When their pickaxe breaks they put it down, make the next one at it and pick it up again (`Sim::craft`). One placed by an order stays, for anyone. Dave likes carrying a bench along, but doesn't want it to make things too easy, so it has to cost a decent amount and what's made at it has to keep needing wood from the surface.
-- A tree is a trunk with a crown of 8 leaves, always the same shape (`core/src/trees.hpp`), and trees are at least 3 apart, so none share leaves. Leaves are walked through and built in, and give nothing. Cutting the trunk brings the leaves down with it, and none, one or two saplings, 1.1 on average, which are carried and put in the chest. A sapling can be placed on earth, but doesn't grow yet.
-- **Wood runs out.** With 20 miners, every tree within 160 tiles of the chest is gone in about 5 minutes, and in about 20 before there were benches (25 December 2026). None grow back. After that they dig by hand, which was already about three quarters of their digging time. So benches made the crowd dig 11% less, until there's planting.
+- A tree is a trunk with a crown of 8 leaves, always the same shape (`core/src/trees.hpp`), and trees are at least 3 apart, so none share leaves. Leaves are walked through and built in, and give nothing. Cutting the trunk brings the leaves down with it, and none, one or two saplings, 1.1 on average, which are carried and put in the chest. A sapling goes on earth under open sky, at least 3 columns from any other tree, by an order or by a miner who has just cut a tree, who plants all they have there and nearby (`Sim::replant`). It grows in 3 to 5 minutes (`growsIn` in `core/src/trees.hpp`), and the tree is its planter's. Until then it costs nothing: it's in a list by the tick it grows (`Plant` in `core/src/sim.hpp`). With something in its way it tries again every 30 seconds. Cut early, or with the earth dug from under it, it's given back.
+- **Wood lasts if they aren't too many** (25 December 2026). With 20 miners it keeps coming for at least an hour, though they cut most trees soon after they grow. With 5 the wood grows back to 30 or 40 trees near the chest, and with 60 there's hardly ever one standing. They plant by themselves, so 20 miners make over twice the pickaxes they did and dig 40% more.
 - The world has one main chest, where the first miner starts, with room for everything. Someone who comes to a tile they've no room for goes there first, then walks back and carries on. Any job can be put off like that for something needed first, to any depth, and giving up on what was needed gives up on the job too (`putOff` and `giveUpNeed` in `core/src/sim.hpp`). On the way there, what they've no room for is lost. If they can't get there, they give up on the tile too.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause, go on a tick at a time, and play faster, up to as fast as it goes, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and can follow them (`src/miner-panel.ts` is the panel about them). Their bag is drawn as its slots, and what's in the main chest by material (`src/slots.ts`, from `sim_carried` and `sim_chest`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` and `give` are the only ones that take a material so far, and `clear` the only one that takes a size. `clear` digs out a rectangle, which can be a shaft, a level tunnel or a room, a row at a time from the top, so that there's always a floor to stand on (`Job` in `core/src/sim.hpp`). Where there's a cave under the last row, they place the floor that's missing (`holeUnder` and `aim` in `core/src/sim.cpp`). With nothing to place they come back for it at the end, and if they still have nothing, take tiles from the walls or a low roof. On a trip to the chest from the middle of a room they keep a few tiles for it. They build in what they've cleared only when there's no other way home, and then go over the room again.
@@ -45,20 +45,19 @@ Dave stopped here. It had been fun 12 hours earlier, and by the end it wasn't. R
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
-1. **Planting trees** (agreed with Dave, 25 December 2026). Trees have leaves and drop saplings now. Next, a sapling goes on earth with open sky above it, by an order or by a miner who has just cut a tree and has one. After a few minutes it becomes a tree with its own leaves. Cut early, it gives the sapling back. How long it takes is the number to tune, with the 20 miners of `npm run report`, so that wood lasts if they replant and still runs out if they cut too fast. Settle who changed a tile that nobody touched first, under "To decide". Done when a crowd left digging still has wood after 20 minutes.
-2. **Crafting.** Pickaxes and workbenches are made, by miners themselves. Still to come: a short list of recipes, as data, and a `make` order. Miners make things wherever they are, from what they carry. The first are ladders and planks from wood. A bag holds only tiles and a pickaxe, so it has to hold other things. Done when someone told to cut a tree and make ladders can climb with them.
-3. **Building.** Things to put in the world that are more than a tile: a door, a bed and a torch to start with, each made from a recipe. They're listed by their chunk. Done when miners can be told to build a small house of planks with a door and a bed in it, and it's drawn as one.
-4. **Crops.** Planted, grown and harvested in the same way.
+1. **Crafting.** Pickaxes and workbenches are made, by miners themselves. Still to come: a short list of recipes, as data, and a `make` order. Miners make things wherever they are, from what they carry. The first are ladders and planks from wood. A bag holds only tiles and a pickaxe, so it has to hold other things. Done when someone told to cut a tree and make ladders can climb with them.
+2. **Building.** Things to put in the world that are more than a tile: a door, a bed and a torch to start with, each made from a recipe. They're listed by their chunk. Done when miners can be told to build a small house of planks with a door and a bed in it, and it's drawn as one.
+3. **Crops.** Planted, grown and harvested in the same way.
 
 After that, in this order:
 
-5. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
+4. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
    - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
    - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
    - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
    - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
-6. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
-7. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
+5. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+6. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
 
 ## Later: the game
 
@@ -88,38 +87,40 @@ Roles and managers come after, as in the plan.
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 25 December 2026, with workbenches and saplings that nobody plants yet. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 25 December 2026, with workbenches and trees that miners replant. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
 
 ```
 20 miners, 20 minutes of play                 seed 1    seed 2    seed 3    seed 4       all
-time on trips to the chest and back            54.8%     53.4%     57.5%     56.7%     55.6%
-  going home                                   35.7%     41.9%     43.6%     40.8%     40.5%
-  coming back                                  19.1%     11.5%     13.9%     15.9%     15.1%
-time on trips for wood                          2.8%      3.7%      5.1%      4.1%      3.9%
-time working                                   41.7%     40.5%     36.2%     38.3%     39.2%
-time with nothing to do                         0.7%      2.4%      1.3%      0.8%      1.3%
+time on trips to the chest and back            64.5%     63.0%     64.1%     64.9%     64.1%
+  going home                                   43.7%     48.2%     46.9%     46.5%     46.3%
+  coming back                                  20.9%     14.9%     17.2%     18.5%     17.8%
+time on trips for wood                          9.6%     11.2%     11.7%      9.4%     10.5%
+time working                                   24.5%     23.5%     22.6%     24.1%     23.7%
+time with nothing to do                         1.4%      2.3%      1.6%      1.5%      1.7%
 
-of the time going home, digging                79.1%     80.7%     79.4%     80.0%     79.8%
-  moving                                       18.0%     15.6%     16.6%     16.5%     16.6%
-  placing                                       2.5%      3.1%      3.5%      3.0%      3.1%
+of the time going home, digging                70.4%     72.9%     70.7%     68.9%     70.7%
+  moving                                       24.4%     20.9%     23.0%     24.9%     23.3%
+  placing                                       4.1%      4.9%      5.0%      4.7%      4.7%
 
-trips home                                        99        85        86        94       364
-  by a way already open                         6.1%      0.0%      3.5%      0.0%      2.5%
-  by mending one, with 10 tiles or fewer       12.1%      3.5%      0.0%      2.1%      4.7%
+trips home                                       140       117       106       134       497
+  by a way already open                         2.1%      0.0%      1.9%      0.0%      1.0%
+  by mending one, with 10 tiles or fewer        5.0%      2.6%      2.8%      1.5%      3.0%
   given up on                                   0.0%      0.0%      0.0%      0.0%      0.0%
-tiles dug on each                               32.4      44.3      47.7      35.0      39.5
-tiles placed on each                            12.8      18.9      25.9      18.7      18.8
+tiles dug on each                               39.0      53.1      54.2      44.8      47.1
+tiles placed on each                            17.6      28.3      31.5      22.9      24.5
 
-tiles dug                                      10574     10992     11528     11126     44220
-  on the way home                              33.0%     39.8%     38.8%     34.9%     36.7%
-  lost                                         20.9%     21.6%     21.0%     20.1%     20.9%
-pickaxes made                                     59        74        84        89       306
-workbenches made                                  11         5         6         4        26
-saplings brought down                             79        61        64        58       262
-tiles in the chest                              4872      4329      4266      4358     17825
+tiles dug                                      16002     15158     14698     15833     61691
+  on the way home                              39.3%     45.6%     41.7%     42.1%     42.2%
+  lost                                         22.5%     20.9%     18.1%     21.3%     20.8%
+pickaxes made                                    172       162       188       207       729
+workbenches made                                  16        11        13        14        54
+saplings brought down                            167       148       179       173       667
+saplings planted                                 165       147       174       169       655
+trees within 160 tiles at the end                  4        11        28         4        47
+tiles in the chest                              6080      5191      5004      5932     22207
 
-average tick, in ms                           0.0014    0.0017    0.0019    0.0015    0.0016
-worst tick, in ms                               0.25      0.59      0.16      0.15      0.59
+average tick, in ms                           0.0026    0.0025    0.0032    0.0027    0.0028
+worst tick, in ms                               0.28      0.48      1.68      0.21      1.68
 ```
 
 - **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it's another game. It's what to expect once they can make them. All four seeds together, before and after they learned to mend:
@@ -147,7 +148,7 @@ worst tick, in ms                               0.25      0.59      0.16      0.
 - With one chest, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Ways are mended now, for those with ladders, and trips still take 57% of their time.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
-- Who changed a tile that nobody touched directly? Suggested: a planted tree is an object in its chunk, with its place, kind, planter and the tick it was planted. Growing is an event that marks only the tiles it reaches, as the planter's. A tree or roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything grows, falls or flows.
+- Who changed a tile that nobody touched directly? A tree is its planter's, and what comes down with a tree is marked as whoever cut it. Suggested for the rest: a roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything falls or flows.
 - How do players and managers tell miners what to do? Suggested, in three layers: an order ("dig here"), a job that turns into orders ("keep this chest full of coal"), and a behavior, which is a short ranked list ("if hungry, eat; if the bag's full, unload; otherwise dig ore nearby"). Behaviors would be data that a player can edit and a manager can hand out, and stop well short of a programming language. Miners who do things by themselves (under Later) will be the first, so find the shape there.
 - What does taking control of a manager mean? Not needed until step 4.
 

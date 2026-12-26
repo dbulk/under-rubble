@@ -20,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 16;
+inline constexpr std::uint32_t saveVersion = 17;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -106,6 +106,17 @@ void giveUpNeed(std::deque<Job>& jobs);
 /** Whether every need has a way back and then a job behind it, as the two above count on */
 [[nodiscard]] bool inOrder(const std::deque<Job>& jobs);
 
+/** A sapling in the ground. Nothing happens to it until the tick it grows. */
+struct Plant {
+  /** When it becomes a tree, or tries to */
+  std::uint64_t tick = 0;
+  Point at{};
+  /** The number of whoever planted it, whose tree it is too */
+  std::uint32_t planter = 0;
+
+  void fields(this auto& self, auto& visit) { visit(self.tick, self.at, self.planter); }
+};
+
 inline constexpr std::int32_t usualSight = 12; // a first guess
 
 struct Person {
@@ -186,6 +197,12 @@ public:
   /** What's in it */
   [[nodiscard]] const Hoard& chest() const { return hoard; }
 
+  /** The saplings that are growing, by the tick each will be a tree */
+  [[nodiscard]] const std::multimap<std::uint64_t, Plant>& growing() const { return plants; }
+
+  /** The foot of the tree in a column, if there's one on the ground */
+  std::optional<Point> treeIn(std::int32_t x);
+
   /** Who is in a chunk */
   [[nodiscard]] const Presence::Here& in(Place place) const { return presence.in(place); }
 
@@ -219,11 +236,16 @@ private:
   Presence presence;
   Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
+  std::multimap<std::uint64_t, Plant> plants;
 
   /** All but the land, and what's worked out from the rest */
-  void fields(this auto& self, auto& visit) { visit(self.ticks, self.people, self.hoard, self.orders); }
+  void fields(this auto& self, auto& visit) {
+    visit(self.ticks, self.people, self.hoard, self.orders, self.plants);
+  }
   /** Whether an order makes sense, and is for a tick still to come */
   [[nodiscard]] bool takes(const Order& order) const;
+  /** Whether a sapling that was loaded could be there */
+  bool possible(const Plant& plant);
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);
@@ -281,6 +303,18 @@ private:
   /** Whether they could make a pickaxe if only they had the wood, and it's time to go for some. A bench they
    * want takes more. */
   [[nodiscard]] bool wantsWood(const Person& person) const;
+  /** Whether a sapling can be planted somewhere, or one there can grow: in earth, under open sky, and not too
+   * near another tree */
+  bool canGrow(Point at);
+  /** Makes trees of the saplings whose time has come. One with something in its way tries again later. */
+  void growTrees();
+  /** Takes a sapling that's no longer there off the list */
+  void uproot(Point at);
+  /** Has someone who has just cut a tree plant another in its place, or near it if they can't there or have
+   * more, but not where they've something else to do */
+  void replant(Person& person, Point cut);
+  /** Where a tree would stand in a column, on the ground as it is now */
+  Point footIn(std::int32_t x);
   /** The foot of the nearest tree, if there's one not too far off */
   std::optional<Point> nearestTree(Point from);
   /** Makes sure that someone gathering wood is after a tree that's there. False if they've enough, or there

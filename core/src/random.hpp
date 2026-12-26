@@ -15,7 +15,8 @@ enum class Purpose : std::uint8_t {
   iron,
   trees,
   starts,
-  saplings
+  saplings,
+  growing
 };
 
 /** SplitMix64's mixing: every bit of the result depends on every bit given */
