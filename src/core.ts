@@ -46,12 +46,12 @@ export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
 /** In the order of their numbers in core/src/tiles.hpp */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder'] as const;
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
 export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 

@@ -23,7 +23,9 @@ enum class Errand : std::uint8_t { nothing, work, home, back, wood };
 
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
-  const auto& job = person.jobs.front();
+  // Making a pickaxe is part of what they were about, which is behind it and its way back
+  const bool crafts = person.jobs.front().kind == core::Job::Kind::craft && person.jobs.size() > 2;
+  const auto& job = person.jobs.at(crafts ? 2 : 0);
   if (job.part == core::Job::Part::back) return Errand::back;
   if (job.kind == core::Job::Kind::gather) return Errand::wood;
   const bool home = job.part == core::Job::Part::need && job.kind == core::Job::Kind::unload;
@@ -52,6 +54,7 @@ public:
     /** Tools made, and the tiles that went into them */
     std::uint64_t tools = 0;
     std::uint64_t used = 0;
+    std::uint64_t benches = 0;
     /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
     std::uint64_t trips = 0;
     std::uint64_t arrived = 0;
@@ -70,7 +73,8 @@ public:
       if (number > people.size()) people.emplace_back();
       auto& known = people[number - 1];
       known.errand = errandOf(*person);
-      if (person->doing == Doing::crafting && person->end == sim.now() + 1) makers.push_back(number);
+      if (person->doing == Doing::crafting && person->end == sim.now() + 1)
+        makers.push_back({.who = number, .benches = person->carried.count(core::Tile::bench)});
       const bool changes = person->doing == Doing::digging || person->doing == Doing::placing;
       if (!changes || person->end != sim.now() + 1) continue;
       const auto what = sim.land().front(person->to.x, person->to.y);
@@ -103,8 +107,14 @@ public:
       (digging ? counts.dugHome : counts.placedHome) += digging ? tiles : 1;
       (digging ? known.dug : known.placed) += digging ? tiles : 1;
     }
-    for (const auto number : makers) {
-      if (sim.person(number)->carried.tool() == core::Tool::hands) continue;
+    for (const auto& [who, benches] : makers) {
+      const auto& bag = sim.person(who)->carried;
+      if (bag.count(core::Tile::bench) > benches) {
+        ++counts.benches;
+        counts.used += core::woodInBench - 1; // as they carry the bench itself
+        continue;
+      }
+      if (bag.tool() == core::Tool::hands) continue;
       ++counts.tools;
       counts.used += core::woodInTool + core::headInTool;
     }
@@ -151,7 +161,12 @@ private:
   };
   std::vector<Known> people;
   std::vector<Done> done;
-  std::vector<std::uint32_t> makers; // who finishes a tool in this tick
+  /** Who finishes making something in this tick, and how many benches they had */
+  struct Maker {
+    std::uint32_t who;
+    std::uint32_t benches;
+  };
+  std::vector<Maker> makers;
   Counts counts;
 
   template <typename Kind> static std::size_t index(Kind kind) { return static_cast<std::size_t>(kind); }
@@ -202,7 +217,7 @@ inline void print(const Result& result) {
   std::println("trips {}\narrived {}\nopen {}\nmended {}", counts.trips, counts.arrived, counts.open,
                counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
-  std::println("tools {}", counts.tools);
+  std::println("tools {}\nbenches {}", counts.tools, counts.benches);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made
   const auto each = std::span(result.milliseconds).subspan(1);

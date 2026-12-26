@@ -53,13 +53,13 @@ TEST_CASE("a pickaxe takes up a slot until it breaks, and can't be made without 
   bag.add(Tile::trunk, core::woodInTool + 1);
   bag.add(Tile::stone, core::headInTool + 1);
   bag.add(Tile::earth, 1);
-  CHECK(bag.best() == core::Tool::stone);
-  CHECK_FALSE(bag.canMake());
-  CHECK_FALSE(bag.make());
+  CHECK(bag.best(false) == core::Tool::stone);
+  CHECK_FALSE(bag.canMake(false));
+  CHECK_FALSE(bag.make(false));
   CHECK(bag.total() == core::woodInTool + core::headInTool + 3); // nothing was used up
   bag.remove(Tile::stone);                                       // so that making it empties a slot
-  CHECK(bag.canMake());
-  CHECK(bag.make());
+  CHECK(bag.canMake(false));
+  CHECK(bag.make(false));
   CHECK(bag.tool() == core::Tool::stone);
   CHECK(bag.total() == 2);
   CHECK(bag.emptySlots() == 0);
@@ -70,6 +70,22 @@ TEST_CASE("a pickaxe takes up a slot until it breaks, and can't be made without 
   bag.wear();
   CHECK(bag.tool() == core::Tool::hands);
   CHECK(bag.emptySlots() == 1);
+}
+
+TEST_CASE("copper needs a workbench, which is made of wood") {
+  Inventory bag(core::personSlots);
+  bag.add(Tile::trunk, core::woodInBench - 1);
+  CHECK_FALSE(bag.makeBench());
+  CHECK(bag.count(Tile::trunk) == core::woodInBench - 1);
+  bag.add(Tile::trunk, 1 + core::woodInTool);
+  CHECK(bag.makeBench());
+  CHECK(bag.count(Tile::bench) == 1);
+  CHECK(bag.count(Tile::trunk) == core::woodInTool);
+  bag.add(Tile::copper, core::headInTool);
+  CHECK(bag.best(false) == core::Tool::hands);
+  CHECK_FALSE(bag.canMake(false));
+  CHECK(bag.make(true));
+  CHECK(bag.tool() == core::Tool::copper);
 }
 
 TEST_CASE("what's dug is carried, and unloaded at a chest") {

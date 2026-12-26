@@ -16,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using core::Order;
@@ -871,7 +872,8 @@ TEST_CASE("something too deep for one bag is still reached") {
     while (!core::kind(sim.land().front(target.x, target.y)).solid) ++target.y;
     sim.order({1, 1, Kind::dig, target});
     sim.tick();
-    for (int i = 0; i < 60000 && !idle(sim); ++i) sim.tick();
+    // Long, as with no wood left they may dig all the way home by hand
+    for (int i = 0; i < 150000 && !idle(sim); ++i) sim.tick();
     CHECK(sim.land().front(target.x, target.y) == Tile::air);
     CHECK(sim.chest().total() > 0);
   }
@@ -1326,7 +1328,7 @@ TEST_CASE("they make the best pickaxe they can") {
                                   {Tile::copper, core::Tool::copper},
                                   {Tile::iron, core::Tool::iron}}) {
     Sim sim(1);
-    for (const auto what : {Tile::trunk, Tile::stone, ore}) giveOf(sim, what);
+    for (const auto what : {Tile::trunk, Tile::stone, Tile::bench, ore}) giveOf(sim, what);
     digRock(sim, 1);
     CHECK(miner(sim).carried.tool() == tool);
   }
@@ -1334,7 +1336,7 @@ TEST_CASE("they make the best pickaxe they can") {
 
 TEST_CASE("with no slot for a pickaxe they go and unload, then make one and carry on") {
   Sim sim(1);
-  for (const auto what : {Tile::trunk, Tile::stone, Tile::copper, Tile::ladder, Tile::ladder, Tile::ladder,
+  for (const auto what : {Tile::trunk, Tile::stone, Tile::coal, Tile::ladder, Tile::ladder, Tile::ladder,
                           Tile::ladder, Tile::ladder})
     giveOf(sim, what);
   REQUIRE(miner(sim).carried.emptySlots() == 0);
@@ -1345,7 +1347,7 @@ TEST_CASE("with no slot for a pickaxe they go and unload, then make one and carr
   sim.order({sim.now() + 1, 1, Kind::dig, deep});
   settle(sim);
   CHECK(sim.land().front(deep.x, deep.y) == Tile::air);
-  CHECK(miner(sim).carried.tool() == core::Tool::copper);
+  CHECK(miner(sim).carried.tool() == core::Tool::stone);
   CHECK(sim.chest().count(Tile::ladder) > 0);
   CHECK(miner(sim).carried.emptySlots() > 0); // the ladders they kept left room to dig
 }
@@ -1418,4 +1420,87 @@ TEST_CASE("going for wood and making a pickaxe carry on from a save at any tick"
   }
   CHECK(gathered);
   CHECK(crafted);
+}
+
+namespace {
+
+int benches(Sim& sim, Point around, std::int32_t far) {
+  int count = 0;
+  for (auto y = around.y - far; y <= around.y + far; ++y) {
+    for (auto x = around.x - far; x <= around.x + far; ++x) count += sim.land().front(x, y) == Tile::bench;
+  }
+  return count;
+}
+
+}
+
+TEST_CASE("without a workbench or the wood for one, they make do with stone") {
+  Sim sim(1);
+  for (const auto what : {Tile::trunk, Tile::stone, Tile::copper}) giveOf(sim, what);
+  digRock(sim, 1);
+  CHECK(miner(sim).carried.tool() == core::Tool::stone);
+}
+
+TEST_CASE("deep down they put a bench down, make a copper pickaxe at it and take it along") {
+  for (const bool made : {false, true}) { // from wood, or carried already
+    CAPTURE(made);
+    Sim sim(1);
+    giveOf(sim, Tile::copper);
+    if (made) giveOf(sim, Tile::bench);
+    for (int i = 0; i < (made ? 1 : 3); ++i) giveOf(sim, Tile::trunk);
+    const Point deep{miner(sim).at.x + 3, miner(sim).at.y + 40};
+    for (const auto down : {0, 1}) sim.land().set(deep.x, deep.y + down, Tile::stone, 2);
+    sim.order({sim.now() + 1, 1, Kind::dig, deep});
+    int most = 0;
+    for (int i = 0; i < 5000 && (i == 0 || !idle(sim)); ++i) {
+      sim.tick();
+      most = std::max(most, benches(sim, miner(sim).at, 2));
+    }
+    REQUIRE(idle(sim));
+    CHECK(most == 1);
+    CHECK(benches(sim, miner(sim).at, 50) == 0);
+    CHECK(miner(sim).carried.tool() == core::Tool::copper);
+    CHECK(miner(sim).carried.count(Tile::bench) >= 1); // more than one goes in the chest if they pass it
+    CHECK(sim.land().front(deep.x, deep.y) == Tile::air);
+  }
+}
+
+TEST_CASE("a bench that someone was told to place is used by anyone near, and stays") {
+  Sim sim(1);
+  for (const auto what : {Tile::trunk, Tile::copper, Tile::bench}) giveOf(sim, what);
+  const Point spot{miner(sim).at.x - 1, core::surface(1, miner(sim).at.x - 1) - 1};
+  sim.order({sim.now() + 1, 1, Kind::place, {spot.x, spot.y - 3}, Tile::bench}); // in the air, so it can't be
+  sim.order({sim.now() + 1, 1, Kind::place, spot, Tile::bench});
+  settle(sim);
+  REQUIRE(sim.land().front(spot.x, spot.y) == Tile::bench);
+  CHECK(miner(sim).carried.count(Tile::bench) == core::mostInSlot - 1);
+  digRock(sim, 1);
+  CHECK(miner(sim).carried.tool() == core::Tool::copper);
+  CHECK(sim.land().front(spot.x, spot.y) == Tile::bench);
+  sim.order({sim.now() + 1, 1, Kind::dig, spot});
+  settle(sim);
+  CHECK(miner(sim).carried.count(Tile::bench) == core::mostInSlot);
+}
+
+TEST_CASE("with ore in the chest they gather wood for a bench, and come to dig with copper") {
+  Sim sim(2);
+  giveOf(sim, Tile::copper);
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  sim.order({sim.now() + 1, 1, Kind::clear, {4, miner(sim).at.y + 45}, Tile::air, {30, 8}});
+  bool copper = false, crafting = false;
+  for (int i = 0; i < 40000 && (i == 0 || !idle(sim)); ++i) {
+    sim.tick();
+    copper |= miner(sim).carried.tool() == core::Tool::copper;
+    const bool crafts = std::ranges::contains(miner(sim).jobs, core::Job::Kind::craft, &core::Job::kind);
+    crafting |= crafts;
+    if (!crafts) continue;
+    auto loaded = Sim::load(sim.save()); // at every tick of it
+    REQUIRE(loaded.has_value());
+    if (!loaded) return;
+    CHECK(sim.hash() == loaded->hash());
+    sim = std::move(*loaded); // so the rest is played from the saved one
+  }
+  REQUIRE(idle(sim));
+  CHECK(crafting);
+  CHECK(copper);
 }

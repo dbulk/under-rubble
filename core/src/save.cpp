@@ -33,7 +33,7 @@ bool possible(const Job& job) {
   using Kind = Job::Kind;
   if ((job.kind == Kind::place) != (job.material != Tile::air)) return false;
   if (job.part == Job::Part::back && job.kind != Kind::walk) return false;
-  if (job.kind == Kind::gather && job.part != Job::Part::need) return false;
+  if ((job.kind == Kind::gather || job.kind == Kind::craft) && job.part != Job::Part::need) return false;
   if (job.kind != Kind::clear) return true;
   // The order of these matters, as sums with a corner out of reach could overflow
   const auto [wide, tall] = job.size;
@@ -59,7 +59,7 @@ bool busyWithJob(const Person& person) {
   const auto& job = person.jobs.front();
   const bool places = job.kind == Job::Kind::place;
   if (person.doing == Doing::digging) return !places;
-  if (places) return job.at == person.to;
+  if (places || job.kind == Job::Kind::craft) return job.at == person.to;
   const bool builds = person.making && !person.path.empty();
   const bool floors =
       job.kind == Job::Kind::clear && person.path.empty() && person.to == Point{job.at.x, job.at.y + 1};

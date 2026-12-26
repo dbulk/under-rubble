@@ -19,8 +19,6 @@ Dave stopped here. It had been fun 12 hours earlier, and by the end it wasn't. R
 
 ## What to do now
 
-Dave has stepped away, and says when and where this picks up. The order under Next isn't agreed (see above).
-
 - Start from `dev`, or from an open PR's branch if the item builds on it. `gh pr list` shows them.
 - An item is about one PR. If it's too big, do the first part, and leave the rest here.
 - To finish one, run every check, delete it here in the same PR, and open the PR into `dev`. Merging is Dave's.
@@ -32,6 +30,8 @@ Dave has stepped away, and says when and where this picks up. The order under Ne
 - The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. Each step of a way says how it's made, and nothing works that out from where it goes (`How` in `core/src/paths.hpp`). What can be stood on and walked through is `stands` and `blocked`, there too. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`). That lifts everyone standing there. With ladders they go straight up instead, and leave them there, open for anyone.
 - With a ladder on them, they mend a way that's there before they dig a new one: a second search, through what's open, that can also place ladders and a few tiles to cross gaps (`mend` in `core/src/tunnel.cpp`). They look for one when they set off, when something is wrong with the way they're on, and every 64 steps closer. Without ladders they don't, as it was tried and made nothing better. The gaps are mostly where a way crosses a cave or someone else's staircase. Filling one with tiles closes the way they came by, so by their third trip nearly everyone was cut off. Two staircases that cross can't both be climbed without a ladder.
 - A ladder is a tile that can be stood on, climbed and walked through. Miners use any that are there. An order to dig one takes it down, and `clear` leaves it, as it may be the way out. They keep up to 3 slots of ladders on a trip to make room, which leaves space for a pickaxe and what the next one takes, and leave them all in the chest when told to unload. Nobody can make them yet: `give` puts 10 of any material in a bag, from nowhere, for testing.
+- Rock is slow by hand. Miners make pickaxes, which wear out, from 2 wood and 3 stone, copper or iron (`core/src/tools.hpp`), and go up for wood when they've none. Copper and iron need a workbench within 4 tiles. It's 20 wood, and a tile, `bench`, like a ladder is. When there's ore on them or in the chest they gather the wood and make one, and carry it. When their pickaxe breaks they put it down, make the next one at it and pick it up again (`Sim::craft`). One placed by an order stays, for anyone. Dave likes carrying a bench along, but doesn't want it to make things too easy, so it has to cost a decent amount and what's made at it has to keep needing wood from the surface.
+- **Wood runs out.** With 20 miners, every tree within 160 tiles of the chest is gone in about 5 minutes, and in about 20 before there were benches (25 December 2026). None grow back. After that they dig by hand, which was already about three quarters of their digging time. So benches made the crowd dig 11% less, until there's planting.
 - The world has one main chest, where the first miner starts, with room for everything. Someone who comes to a tile they've no room for goes there first, then walks back and carries on. Any job can be put off like that for something needed first, to any depth, and giving up on what was needed gives up on the job too (`putOff` and `giveUpNeed` in `core/src/sim.hpp`). On the way there, what they've no room for is lost. If they can't get there, they give up on the tile too.
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. It can pause, go on a tick at a time, and play faster, up to as fast as it goes, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and can follow them (`src/miner-panel.ts` is the panel about them). Their bag is drawn as its slots, and what's in the main chest by material (`src/slots.ts`, from `sim_carried` and `sim_chest`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. `place` and `give` are the only ones that take a material so far, and `clear` the only one that takes a size. `clear` digs out a rectangle, which can be a shaft, a level tunnel or a room, a row at a time from the top, so that there's always a floor to stand on (`Job` in `core/src/sim.hpp`). Where there's a cave under the last row, they place the floor that's missing (`holeUnder` and `aim` in `core/src/sim.cpp`). With nothing to place they come back for it at the end, and if they still have nothing, take tiles from the walls or a low roof. On a trip to the chest from the middle of a room they keep a few tiles for it. They build in what they've cleared only when there's no other way home, and then go over the room again.
@@ -44,8 +44,8 @@ Dave has stepped away, and says when and where this picks up. The order under Ne
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
-1. **Crafting.** A short list of recipes, as data, and a `make` order. Miners make things wherever they are, from what they carry. The first are ladders and planks from wood. A bag holds only tiles now, so it has to hold things that aren't. Done when someone told to cut a tree and make ladders can climb with them.
-2. **Building.** Things to put in the world that are more than a tile: a door, a bed, a workbench and a torch to start with, each made from a recipe. They're listed by their chunk. Done when miners can be told to build a small house of planks with a door and a bed in it, and it's drawn as one.
+1. **Crafting.** Pickaxes and workbenches are made, by miners themselves. Still to come: a short list of recipes, as data, and a `make` order. Miners make things wherever they are, from what they carry. The first are ladders and planks from wood. A bag holds only tiles and a pickaxe, so it has to hold other things. Done when someone told to cut a tree and make ladders can climb with them.
+2. **Building.** Things to put in the world that are more than a tile: a door, a bed and a torch to start with, each made from a recipe. They're listed by their chunk. Done when miners can be told to build a small house of planks with a door and a bed in it, and it's drawn as one.
 3. **Planting.** Saplings from trees, and a crop, which are planted, grow over time and are harvested. Settle who changed a tile that nobody touched first, under "To decide". Done when a miner can plant a row of trees, and someone can cut them for wood later.
 
 After that, in this order:
@@ -86,34 +86,37 @@ Roles and managers come after, as in the plan.
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 24 December 2026. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 25 December 2026, with workbenches. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
 
 ```
-20 miners, 20 minutes of play            seed 1    seed 2    seed 3    seed 4       all
-time on trips to the chest and back       63.9%     66.4%     66.7%     63.4%     65.1%
-  going home                              44.7%     51.8%     51.9%     46.9%     48.8%
-  coming back                             19.2%     14.6%     14.9%     16.6%     16.3%
-time working                              34.4%     30.6%     31.1%     35.0%     32.7%
-time with nothing to do                    1.7%      3.0%      2.2%      1.6%      2.1%
+20 miners, 20 minutes of play                 seed 1    seed 2    seed 3    seed 4       all
+time on trips to the chest and back            52.6%     51.1%     53.3%     58.6%     53.9%
+  going home                                   34.3%     37.8%     38.4%     41.5%     38.0%
+  coming back                                  18.3%     13.4%     14.9%     17.1%     15.9%
+time on trips for wood                          9.6%      5.3%     10.6%      4.2%      7.4%
+time working                                   37.1%     41.8%     34.9%     36.0%     37.4%
+time with nothing to do                         0.7%      1.7%      1.2%      1.3%      1.2%
 
-of the time going home, digging           67.7%     68.0%     65.9%     67.1%     67.1%
-  moving                                  27.7%     25.2%     27.4%     27.6%     26.9%
-  placing                                  4.4%      6.6%      6.5%      5.1%      5.7%
+of the time going home, digging                75.9%     77.1%     73.0%     82.1%     77.1%
+  moving                                       20.6%     18.1%     22.0%     14.7%     18.7%
+  placing                                       3.1%      4.1%      4.6%      2.9%      3.6%
 
-trips home                                  122       101       104       120       447
-  by a way already open                    0.8%      1.0%      1.9%      0.0%      0.9%
-  by mending one, 10 tiles or fewer        2.5%      2.0%      0.0%      0.0%      1.1%
-  given up on                              0.0%      0.0%      0.0%      0.0%      0.0%
-tiles dug on each                          59.7      87.9      81.5      71.4      74.3
-tiles placed on each                       21.8      45.2      45.9      29.5      34.8
+trips home                                       104        94        95        85       378
+  by a way already open                         2.9%      1.1%      4.2%      0.0%      2.1%
+  by mending one, with 10 tiles or fewer        5.8%      0.0%      2.1%      0.0%      2.1%
+  given up on                                   0.0%      0.0%      1.1%      0.0%      0.3%
+tiles dug on each                               36.8      46.0      40.0      40.8      40.8
+tiles placed on each                            15.4      22.8      27.5      19.9      21.3
 
-tiles dug                                 18463     18870     18916     19274     75523
-  on the way home                         43.3%     53.3%     51.7%     46.3%     48.7%
-  lost                                    29.2%     27.8%     27.1%     29.9%     28.5%
-tiles in the chest                         8416      6640      6936      8114     30106
+tiles dug                                      11662     11927     11896     10461     45946
+  on the way home                              34.4%     39.6%     34.5%     37.1%     36.4%
+  lost                                         21.0%     20.4%     16.2%     20.7%     19.5%
+pickaxes made                                     71        82        88        68       309
+workbenches made                                  10        11         6         7        34
+tiles in the chest                              5001      4540      4750      4146     18437
 
-average tick, in ms                      0.0024    0.0027    0.0028    0.0025    0.0026
-worst tick, in ms                          0.25      0.12      0.12      0.18      0.25
+average tick, in ms                           0.0017    0.0017    0.0021    0.0015    0.0017
+worst tick, in ms                               0.32      0.41      0.13      0.16      0.41
 ```
 
 - **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it's another game. It's what to expect once they can make them. All four seeds together, before and after they learned to mend:

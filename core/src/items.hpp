@@ -48,13 +48,16 @@ public:
   /** What they dig with, and how many more tiles of rock it will do */
   [[nodiscard]] Tool tool() const { return held; }
   [[nodiscard]] std::uint32_t uses() const { return left; }
-  /** The best pickaxe there's enough here to make, whether or not there's a slot for it */
-  [[nodiscard]] Tool best() const;
+  /** The best pickaxe there's enough here to make, with or without a workbench near, whether or not there's
+   * a slot for it */
+  [[nodiscard]] Tool best(bool bench) const;
   /** Makes that out of what's here. It needs a slot, which can be one that this empties. Without one, or with
    * a pickaxe already, nothing changes and it's false. */
-  bool make();
+  bool make(bool bench);
   /** Whether make() would */
-  [[nodiscard]] bool canMake() const { return Inventory(*this).make(); }
+  [[nodiscard]] bool canMake(bool bench) const { return Inventory(*this).make(bench); }
+  /** Makes a workbench to carry, out of the wood here. False if there's not enough. */
+  bool makeBench();
   /** Digs a tile of rock with it. After the last one it breaks, and its slot is empty again. */
   void wear();
 

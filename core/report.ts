@@ -119,6 +119,7 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   ['  on the way home', counts => percent(counts['dug-home'], counts.dug)],
   ['  lost', counts => percent(counts.lost, counts.dug)],
   ['pickaxes made', counts => String(counts.tools)],
+  ['workbenches made', counts => String(counts.benches)],
   ['tiles in the chest', counts => String(counts.hauled)],
   undefined,
   ['average tick, in ms', counts => counts['average-ms'].toFixed(4)],
