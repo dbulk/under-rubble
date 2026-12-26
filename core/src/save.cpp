@@ -126,6 +126,12 @@ void World::load(Reader& reader) {
   }
 }
 
+bool Sim::possible(const Plant& plant) {
+  const auto [x, y] = plant.at;
+  return plant.tick > ticks && World::holds(World::placeOf(x, y)) && world.front(x, y) == Tile::sapling &&
+         person(plant.planter) != nullptr;
+}
+
 std::vector<std::uint8_t> Sim::saveStart() const {
   Writer writer;
   Put put(writer);
@@ -169,10 +175,12 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
   if (!reader.good() || !reader.finished()) return std::nullopt;
   if (!std::ranges::all_of(sim.orders, [&sim](const auto& each) { return sim.takes(each.second); }))
     return std::nullopt;
+  if (!std::ranges::all_of(sim.plants, [&sim](const auto& each) { return sim.possible(each.second); }))
+    return std::nullopt;
   sim.presence = {};
   std::uint32_t number = 0;
   for (auto& person : sim.people) {
-    if (!possible(person, sim.ticks)) return std::nullopt;
+    if (!core::possible(person, sim.ticks)) return std::nullopt;
     if (person.doing == Person::Doing::nothing) person.to = person.at;
     sim.presence.enter(++number, person.at);
   }

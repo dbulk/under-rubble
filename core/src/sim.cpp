@@ -24,6 +24,10 @@ constexpr std::uint32_t politeness = 2 * ticksPerSecond;         // ticks to wai
 constexpr std::uint32_t enoughWood = 3 * woodInTool;             // to come back with
 constexpr std::uint32_t woodForBench = woodInBench + woodInTool; // and a pickaxe to make at it
 constexpr std::int32_t farthestTree = 128;                       // columns away
+constexpr std::int32_t groundMoves = 8;                          // rows up or down, to look for one in
+constexpr std::int32_t plantingReach = 6;                        // columns from the tree they cut
+constexpr std::uint32_t saplingsToTake = 2;                      // from the chest, when going for wood
+constexpr std::uint32_t growAgain = 30 * ticksPerSecond;         // ticks until a sapling tries again
 constexpr std::uint32_t betweenWood = 120 * ticksPerSecond;      // ticks between trips for it
 constexpr std::uint32_t remembering = 60 * ticksPerSecond; // ticks between clearing out land nobody is near
 
@@ -170,6 +174,7 @@ void Sim::tick() {
     }
     choose(person, number);
   }
+  growTrees();
   if (ticks % remembering == 0) world.forget();
 }
 
@@ -243,6 +248,10 @@ void Sim::finish(Person& person, std::uint32_t number) {
                 : canBuild(person, number, at, material) && !(solid && passThrough(at, number))) {
       person.carried.remove(material);
       world.set(at.x, at.y, material, number);
+      if (material == Tile::sapling) {
+        const auto lasting = growsIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
+        plants.emplace(ticks + lasting, Plant{.tick = ticks + lasting, .at = at, .planter = number});
+      }
       if (!ordered && solid) {
         for (auto& each : person.jobs) {
           if (each.cleared(at)) each.restart();
@@ -251,6 +260,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
       if (person.at == at && solid) lift(at, number);
       if (ordered) {
         drop(person);
+        // Any more they have go in too, if they thought of it themselves
+        if (job.part == Job::Part::need) replant(person, at);
       } else if (!person.path.empty() && person.path.back().how == How::rise) { // which that was
         person.path.pop_back();
       }
@@ -268,12 +279,24 @@ void Sim::finish(Person& person, std::uint32_t number) {
     }
   } else {
     const auto dug = world.front(person.to.x, person.to.y);
+    if (dug == Tile::sapling && person.jobs.front().kind == Job::Kind::gather) {
+      person.doing = Person::Doing::nothing; // someone else cut that tree, and has planted another
+      return;
+    }
     const bool hadNone = tilesToPlace(person) == 0;
     if (kept(dug) && core::kind(dug).digging > 0)
       person.carried.add(dug, 1); // if there's room, and nobody else got it first
     world.set(person.to.x, person.to.y, Tile::air, number);
     if (core::kind(dug).rock) person.carried.wear();
     if (dug == Tile::trunk) fell(person, number, person.to);
+    if (dug == Tile::sapling) uproot(person.to);
+    // What was growing in it comes up with it
+    const Point over{person.to.x, person.to.y - 1};
+    if (core::kind(dug).solid && world.front(over.x, over.y) == Tile::sapling) {
+      person.carried.add(Tile::sapling, 1);
+      world.set(over.x, over.y, Tile::air, number);
+      uproot(over);
+    }
     const auto& job = person.jobs.front();
     if (job.digs() && person.to == job.at) { // and not just something in the way
       if (job.kind == Job::Kind::gather || holeUnder(job)) {
@@ -284,6 +307,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
     } else if (hadNone && holeUnder(job)) {
       startOver(person); // as now they've something to fill it with
     }
+    if (dug == Tile::trunk) replant(person, person.to);
   }
   person.doing = Person::Doing::nothing;
 }
@@ -396,12 +420,26 @@ bool Sim::wantsWood(const Person& person) const {
   });
 }
 
+Point Sim::footIn(std::int32_t x) {
+  Point foot{x, surface(world.from(), x) - 1};
+  if (world.front(foot.x, foot.y) == Tile::trunk) return foot;
+  // The ground may have been dug or built up since
+  const auto high = foot.y - groundMoves, low = foot.y + groundMoves;
+  while (foot.y > high && core::kind(world.front(foot.x, foot.y)).solid) --foot.y;
+  while (foot.y < low && !core::kind(world.front(foot.x, foot.y + 1)).solid) ++foot.y;
+  return foot;
+}
+
+std::optional<Point> Sim::treeIn(std::int32_t x) {
+  const auto foot = footIn(x);
+  return world.front(foot.x, foot.y) == Tile::trunk ? std::optional(foot) : std::nullopt;
+}
+
 std::optional<Point> Sim::nearestTree(Point from) {
   for (std::int32_t away = 0; away <= farthestTree; ++away) {
     for (const auto x : {from.x - away, from.x + away}) {
       if (!World::holds(World::placeOf(x, from.y))) continue;
-      const Point foot{x, surface(world.from(), x) - 1};
-      if (world.front(foot.x, foot.y) == Tile::trunk) return foot;
+      if (const auto tree = treeIn(x)) return tree;
     }
   }
   return std::nullopt;
@@ -438,11 +476,81 @@ void Sim::fell(Person& person, std::uint32_t number, Point cut) {
                        saplingsFrom(world.from(), cut.x, top, static_cast<std::uint32_t>(ticks)));
 }
 
+bool Sim::canGrow(Point at) {
+  const auto [x, y] = at;
+  if (world.front(x, y + 1) != Tile::earth) return false;
+  for (auto across = 1 - treesApart; across < treesApart; ++across) {
+    if (across == 0) continue;
+    for (auto down = -tallest - 2; down <= tallest + 2; ++down) {
+      const auto near = world.front(x + across, y + down);
+      if (near == Tile::trunk || near == Tile::sapling) return false;
+    }
+  }
+  // Open sky goes up from the ground there was, and a tree needs room over that
+  const auto high = std::min(y, surface(world.from(), x)) - tallest - 2;
+  for (auto up = y - 1; up >= high; --up) {
+    if (!empty(world.front(x, up)) || Point{x, up} == home) return false;
+  }
+  return true;
+}
+
+void Sim::growTrees() {
+  while (!plants.empty() && plants.begin()->first <= ticks) {
+    auto plant = plants.begin()->second;
+    plants.erase(plants.begin());
+    const auto [x, foot] = plant.at;
+    if (!canGrow(plant.at)) {
+      plant.tick = ticks + growAgain;
+      plants.emplace(plant.tick, plant);
+      continue;
+    }
+    const auto turn = static_cast<std::uint32_t>(ticks);
+    const auto top = foot + 1 - tallFrom(roll(world.from(), Purpose::growing, x, foot, turn));
+    for (auto y = top; y <= foot; ++y) world.set(x, y, Tile::trunk, plant.planter);
+    for (const auto& leaf : crown) {
+      const Point at{x + leaf.across, top + leaf.down};
+      if (at != home && world.front(at.x, at.y) == Tile::air)
+        world.set(at.x, at.y, Tile::leaves, plant.planter);
+    }
+  }
+}
+
+void Sim::uproot(Point at) {
+  std::erase_if(plants, [at](const auto& each) { return each.second.at == at; });
+}
+
+void Sim::replant(Person& person, Point cut) {
+  if (!person.carried.has(Tile::sapling)) return;
+  const auto spot = [&]() -> std::optional<Job> {
+    for (std::int32_t away = 0; away <= plantingReach; ++away) {
+      for (const auto x : {cut.x - away, cut.x + away}) {
+        const auto foot = away == 0 ? cut : footIn(x);
+        const Job job{.kind = Job::Kind::place, .at = foot, .material = Tile::sapling};
+        // Not where they're about to dig, or to clear a room
+        const Point under{foot.x, foot.y + 1}, over{foot.x, foot.y - 1};
+        const bool wanted = std::ranges::any_of(person.jobs, [&](const Job& each) {
+          return each.clears(foot) || each.clears(under) || each.clears(over) ||
+                 (each.kind == Job::Kind::dig && (each.at == foot || each.at == under));
+        });
+        if (!wanted && canPlace(person, job)) return job;
+      }
+    }
+    return std::nullopt;
+  }();
+  if (!spot) return;
+  if (person.jobs.empty()) {
+    person.jobs.push_back(*spot);
+  } else {
+    putOff(person.jobs, *spot, person.at);
+  }
+  startOver(person);
+}
+
 bool Sim::canPlace(const Person& person, const Job& job) {
   const auto [x, y] = job.at;
   if (!person.carried.has(job.material) || !empty(world.front(x, y)) || job.at == home) return false;
   if (job.material == Tile::bench) return blocked(world, {x, y + 1});
-  if (job.material == Tile::sapling) return world.front(x, y + 1) == Tile::earth;
+  if (job.material == Tile::sapling) return canGrow(job.at);
   // A ladder can carry on from another
   if (job.material == Tile::ladder && (climbs(world, {x, y - 1}) || climbs(world, {x, y + 1}))) return true;
   return std::ranges::any_of(std::to_array<Point>({{x, y + 1}, {x - 1, y}, {x + 1, y}, {x, y - 1}}),
@@ -474,7 +582,8 @@ void Sim::giveUp(Person& person) {
     next(person);
     return;
   }
-  if (person.jobs.front().kind == Job::Kind::gather) { // they can do without, by hand
+  const auto kind = person.jobs.front().kind;
+  if (kind == Job::Kind::gather || kind == Job::Kind::place) { // they can do without, by hand or unplanted
     drop(person);
     return;
   }
@@ -761,6 +870,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
         if (const auto tree = needed && wantsWood(person) ? nearestTree(person.at) : std::nullopt) {
           person.nextWood = ticks + betweenWood;
           person.jobs.front() = {.kind = Job::Kind::gather, .at = *tree, .part = Job::Part::need};
+          hoard.giveTo(person.carried, Tile::sapling, saplingsToTake); // to plant where it was
           startOver(person);
           continue;
         }

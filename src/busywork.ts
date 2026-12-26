@@ -69,7 +69,7 @@ const atBottom = (at: Point, { top, way, steps }: Stairs): boolean =>
 
 /** The first row of ground in a column, past any tree */
 function ground (sim: Sim, x: number): number {
-  const above = (['air', 'trunk', 'leaves'] as const).map(tile => TILES.indexOf(tile));
+  const above = (['air', 'trunk', 'leaves', 'sapling'] as const).map(tile => TILES.indexOf(tile));
   const chunkX = Math.floor(x / CHUNK);
   for (let chunkY = -4; ; chunkY++) { // higher than any hill
     const { front } = sim.look(chunkX, chunkY);

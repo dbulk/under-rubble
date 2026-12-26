@@ -24,9 +24,11 @@ enum class Errand : std::uint8_t { nothing, work, home, back, wood };
 
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
-  // Making a pickaxe is part of what they were about, which is behind it and its way back
-  const bool crafts = person.jobs.front().kind == core::Job::Kind::craft && person.jobs.size() > 2;
-  const auto& job = person.jobs.at(crafts ? 2 : 0);
+  // Making a pickaxe or planting is part of what they were about, which is behind it and its way back
+  const auto& first = person.jobs.front();
+  const bool plants = first.kind == core::Job::Kind::place && first.part == core::Job::Part::need;
+  const bool aside = (first.kind == core::Job::Kind::craft || plants) && person.jobs.size() > 2;
+  const auto& job = person.jobs.at(aside ? 2 : 0);
   if (job.part == core::Job::Part::back) return Errand::back;
   if (job.kind == core::Job::Kind::gather) return Errand::wood;
   const bool home = job.part == core::Job::Part::need && job.kind == core::Job::Kind::unload;
@@ -56,8 +58,9 @@ public:
     std::uint64_t tools = 0;
     std::uint64_t used = 0;
     std::uint64_t benches = 0;
-    /** Saplings that came with a tree, and that there was room for */
+    /** Saplings that came with a tree or with the earth they were in, and that there was room for */
     std::uint64_t saplings = 0;
+    std::uint64_t planted = 0;
     /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
     std::uint64_t trips = 0;
     std::uint64_t arrived = 0;
@@ -100,6 +103,10 @@ public:
           saplings -= bag.add(core::Tile::sapling, saplings);
         }
       }
+      const core::Point over{person->to.x, person->to.y - 1};
+      if (person->doing == Doing::digging && core::kind(what).solid &&
+          sim.land().front(over.x, over.y) == core::Tile::sapling)
+        saplings = 1 - bag.add(core::Tile::sapling, 1);
       done.push_back({.who = number,
                       .at = person->to,
                       .was = what,
@@ -113,6 +120,7 @@ public:
   void after(core::Sim& sim) {
     std::vector<core::Point> changed;
     for (const auto& [who, at, was, digging, tiles, lost, saplings] : done) {
+      if (digging && tiles == 0) continue; // it was gone already, and someone may be planting there
       // Someone else may have got there first, or it couldn't be done any more
       if (sim.land().front(at.x, at.y) == was || std::ranges::contains(changed, at)) continue;
       changed.push_back(at);
@@ -121,6 +129,7 @@ public:
       (digging ? counts.dug : counts.placed) += digging ? tiles : 1;
       if (digging) counts.lost += lost;
       counts.saplings += saplings;
+      if (!digging && sim.land().front(at.x, at.y) == core::Tile::sapling) ++counts.planted;
       if (!home) continue;
       (digging ? counts.dugHome : counts.placedHome) += digging ? tiles : 1;
       (digging ? known.dug : known.placed) += digging ? tiles : 1;
@@ -197,6 +206,8 @@ struct Result {
   /** What each tick took, from the first */
   std::vector<double> milliseconds;
   std::uint64_t hauled = 0;
+  /** How many trees are standing at the end, near enough to the chest to go to */
+  std::uint64_t trees = 0;
   std::uint64_t hash = 0;
 };
 
@@ -220,6 +231,9 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
   result.counts = watcher.soFar();
   result.hauled = sim.chest().total();
   result.hash = sim.hash();
+  constexpr std::int32_t near = 160;
+  for (auto x = sim.chestAt().x - near; x <= sim.chestAt().x + near; ++x)
+    result.trees += sim.treeIn(x) ? 1 : 0;
   return result;
 }
 
@@ -238,6 +252,7 @@ inline void print(const Result& result) {
                counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
   std::println("tools {}\nbenches {}\nsaplings {}", counts.tools, counts.benches, counts.saplings);
+  std::println("planted {}\ntrees {}", counts.planted, result.trees);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made
   const auto each = std::span(result.milliseconds).subspan(1);

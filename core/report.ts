@@ -121,6 +121,8 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   ['pickaxes made', counts => String(counts.tools)],
   ['workbenches made', counts => String(counts.benches)],
   ['saplings brought down', counts => String(counts.saplings)],
+  ['saplings planted', counts => String(counts.planted)],
+  ['trees within 160 tiles at the end', counts => String(counts.trees)],
   ['tiles in the chest', counts => String(counts.hauled)],
   undefined,
   ['average tick, in ms', counts => counts['average-ms'].toFixed(4)],
