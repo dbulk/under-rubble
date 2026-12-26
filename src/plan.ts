@@ -10,14 +10,15 @@ export interface Summary {
   readonly doing: string
   /** Names and values */
   readonly facts: readonly (readonly [string, string])[]
-  /** Whether they're having trouble */
+  /** Whether they're having trouble, or gave up on something */
   readonly note: string | undefined
 }
 
-export function summary ({ doing, at, to, tool }: Person, { path, closest, tries, waited, sight }: Plan): Summary {
+export function summary ({ doing, at, to, tool }: Person, { path, closest, tries, waited, sight, gaveUp }: Plan): Summary {
   let note: string | undefined;
   if (waited > 0) note = `Has waited ${waited} ${waited === 1 ? 'tick' : 'ticks'} for someone in the way`;
   else if (tries > 0) note = `Looked ${tries} ${tries === 1 ? 'time' : 'times'} without getting closer`;
+  else if (gaveUp) note = `Gave up on the ${gaveUp.goal} at ${gaveUp.x}, ${gaveUp.y}, at tick ${gaveUp.tick}: ${gaveUp.lacks === undefined ? 'got no further with it' : `couldn't get any ${gaveUp.lacks}`}`;
   return {
     doing: doing === 'nothing' ? 'Doing nothing' : doing === 'crafting' ? 'Crafting' : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
     facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],

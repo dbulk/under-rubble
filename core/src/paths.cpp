@@ -29,9 +29,9 @@ bool blocked(World& world, Point at) { return kind(world.front(at.x, at.y)).soli
 
 bool climbs(World& world, Point at) { return kind(world.front(at.x, at.y)).climbs; }
 
-bool stands(World& world, Point at) {
+bool stands(World& world, Point at, bool ladders) {
   const auto& under = kind(world.front(at.x, at.y + 1));
-  return under.solid || under.climbs || climbs(world, at);
+  return under.solid || (ladders && (under.climbs || climbs(world, at)));
 }
 
 std::optional<Point> inTheWay(World& world, Point from, Step step) {
@@ -57,10 +57,10 @@ bool follows(Point from, Step step) {
   return false;
 }
 
-Moves moves(World& world, Point from) {
+Moves moves(World& world, Point from, bool ladders) {
   const auto [x, y] = from;
   Moves found;
-  if (!stands(world, from)) {
+  if (!stands(world, from, ladders)) {
     found.add({{x, y + 1}, How::fall});
     return found;
   }
@@ -71,6 +71,7 @@ Moves moves(World& world, Point from) {
       found.add(up);
     }
   }
+  if (!ladders) return found;
   const Point above{x, y - 1}, under{x, y + 1};
   if (climbs(world, from) && !blocked(world, above)) found.add({above, How::climb});
   // They only stand over nothing solid by holding a ladder, or on top of one
@@ -114,7 +115,7 @@ void Search::clear() {
 }
 
 std::optional<std::vector<Step>> Search::find(World& world, Point from, Point target,
-                                              const std::function<bool(Point)>& willDo) {
+                                              const std::function<bool(Point)>& willDo, bool ladders) {
   if (tooFar(from, target)) return std::nullopt;
   slots.resize(slotCount);
   std::optional<std::vector<Step>> path;
@@ -127,7 +128,7 @@ std::optional<std::vector<Step>> Search::find(World& world, Point from, Point ta
         addBefore(*path, {seen[step].at, seen[step].how});
       break;
     }
-    for (const auto& [to, how] : moves(world, here)) {
+    for (const auto& [to, how] : moves(world, here, ladders)) {
       if (near(to.x, from.x, target.x) && near(to.y, from.y, target.y)) visit(to, next, how);
     }
   }

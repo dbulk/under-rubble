@@ -19,3 +19,9 @@ test('a wait to place something is told apart from a search', () => {
   assert.equal(summary(person, { ...plan, jobs, waited: 5 }).note, 'Has waited 5 ticks for someone in the way');
   assert.equal(summary(person, { ...plan, jobs }).note, undefined);
 });
+
+test('a goal that was given up on says why', () => {
+  const gaveUp = { tick: 900, goal: 'home', x: 4, y: 18, lacks: 'coal' } as const;
+  assert.equal(summary(person, { ...plan, gaveUp }).note, 'Gave up on the home at 4, 18, at tick 900: couldn\'t get any coal');
+  assert.equal(summary(person, { ...plan, gaveUp: { ...gaveUp, lacks: undefined } }).note, 'Gave up on the home at 4, 18, at tick 900: got no further with it');
+});

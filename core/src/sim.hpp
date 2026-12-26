@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <map>
 #include <optional>
 #include <span>
@@ -20,7 +21,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 20;
+inline constexpr std::uint32_t saveVersion = 21;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -77,7 +78,8 @@ struct Job {
    * time. They only do so once, so that it always ends. */
   bool again = false;
   /** For a goal, the least there has been left to do, and how many steps they've taken since without getting
-   * further, as they give up after a while */
+   * further, as they give up after a while. With 0 left they're done with it, or have given up, and are only
+   * tidying up. */
   std::uint32_t left = UINT32_MAX;
   std::uint32_t tries = 0;
 
@@ -103,6 +105,8 @@ struct Job {
   [[nodiscard]] bool floored(Point tile) const;
   /** Whether a tile is in the part of it that they've been over */
   [[nodiscard]] bool cleared(Point tile) const { return clears(tile) && tile.y <= at.y; }
+  /** Leaves only tidying up to do, for a goal */
+  void finish() { left = tries = 0; }
   /** Goes back to the first tile to clear. What's still clear takes no time to go over again. */
   void restart() { at = {fromRight ? corner.x + size.wide - 1 : corner.x, corner.y}; }
   /** Goes on to the next tile to clear, if there is one */
@@ -141,7 +145,8 @@ void putOff(std::deque<Job>& jobs, Job need, Point here);
 /** Gives up on the first job, which is a need, and on what it was for, or they'd only put that off again. If
  * that was a need too, what it was for goes as well. */
 void giveUpNeed(std::deque<Job>& jobs);
-/** Gives up on the first job, which is a goal, and on any that it was a step towards */
+/** Gives up on the first job, which is a goal, and on any that it was a step towards. That leaves only
+ * tidying up after the outermost. */
 void giveUpGoal(std::deque<Job>& jobs);
 /** Whether every need has a way back and then a job behind it, as the two above count on, and every step a
  * goal */
@@ -159,6 +164,19 @@ struct Plant {
 };
 
 inline constexpr std::int32_t usualSight = 12; // a first guess
+
+/** A goal that someone gave up on */
+struct GaveUp {
+  /** When, or 0 if they never have */
+  std::uint64_t tick = 0;
+  Job::Kind goal = Job::Kind::build;
+  /** Its top left */
+  Point at{};
+  /** What they couldn't get for it, or air if they had it all, and still got no further */
+  Tile lacks = Tile::air;
+
+  void fields(this auto& self, auto& visit) { visit(self.tick, self.goal, self.at, self.lacks); }
+};
 
 struct Person {
   enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting };
@@ -191,13 +209,15 @@ struct Person {
   Inventory carried{personSlots};
   /** The tick from which they can go for wood again, as there may have been none to find */
   std::uint64_t nextWood = 0;
+  /** The last goal they gave up on, to say why */
+  GaveUp gaveUp;
 
   void fields(this auto& self, auto& visit) {
     visit(self.at, self.doing);
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
     visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried,
-          self.nextWood);
+          self.nextWood, self.gaveUp);
   }
 };
 /** Whether someone here is in the right spot to place a tile. They can do it where they stand, and end up on
@@ -338,8 +358,30 @@ private:
     enum class What : std::uint8_t { step, wait, done, stuck };
     What what;
     Job step{};
+    /** What they couldn't get, if that's why there's no more */
+    Tile lacks = Tile::air;
   };
   Next nextStep(Person& person, std::uint32_t number);
+  /** A step that can be done by going to some tile, with an open way there */
+  struct Near {
+    Job job;
+    Point from;
+  };
+  /** Which of some steps can be done from nearest by, if any can, or of all that can, the furthest away from
+   * somewhere */
+  std::optional<Near> nearest(const Person& person, std::span<const Job> jobs,
+                              std::optional<Point> awayFrom = std::nullopt);
+  /** That step, or the walk to where it can be done from */
+  Next stepTo(const Person& person, const Near& near);
+  /** The same as nextStep(), but for tidying up */
+  Next towards(Person& person, std::uint32_t number);
+  /** Once they're done with a goal or have given up, they take back the ladders they left around it */
+  Next tidyUp(Person& person, std::uint32_t number);
+  /** A ladder in a room being built that they could use again, which nobody is on, and not the one in a
+   * column
+   */
+  std::optional<Near> spareLadder(const Person& person, std::uint32_t number, const Job& goal,
+                                  std::int32_t column);
   /** What isn't as a goal wants it: the jobs that would make it so, and how much there is in all, as some of
    * it can't be seen to until something else has been */
   struct Lack {
@@ -349,13 +391,14 @@ private:
     bool needed = false;
   };
   void addLack(const Job& goal, const Want& want, Lack& lack);
+  /** The ladders around what a goal is for that someone put there, unless they're on the only way from the
+   * door to the chest */
+  std::vector<Point> strayLadders(const Job& goal, std::uint32_t by);
   /** Whether everything that a goal needs is so */
   bool achieved(const Job& goal);
   /** The next step to getting some of a material: make it, fetch it, or get what it's made from first.
-   * Nothing if they know of no way. */
-  std::optional<Job> obtain(const Person& person, Tile what);
-  /** Which of some steps can be done from nearest by, going by open ways, or null */
-  const Job* nearest(const Person& person, std::span<const Job> jobs);
+   * If they know of no way, what it is that can't be had. */
+  std::expected<Job, Tile> obtain(const Person& person, Tile what);
   /** The steps that others around a goal are on */
   [[nodiscard]] std::vector<Job> claims(const Job& goal, std::uint32_t by) const;
   /** Whether a job to place something could be done now, by someone in the right spot */
@@ -427,6 +470,14 @@ private:
   /** Takes down the rest of a tree, from what was just cut, into someone's bag. With its leaves come any
    * saplings. */
   void fell(Person& person, std::uint32_t number, Point cut);
+  /** Someone building who has just stepped off the top of a ladder of their own takes it with them. Only on
+   * the side of the room away from its door, as they'd have no way back to it from there, and it isn't
+   * anyone's way in. */
+  void pullUp(Person& person, std::uint32_t number, Point from);
+  /** Takes down a ladder, both ways from a tile where there's none of it any more, as far as there's room in
+   * someone's bag
+   */
+  void lower(Person& person, std::uint32_t number, Point dug);
   /** Starts on digging a tile, or on a trip to the chest if there's no room for it. If it's rock and they've
    * no pickaxe, they make one first, or go to unload if there's no slot for it, or go for wood. */
   void startDigging(Person& person, Point at);

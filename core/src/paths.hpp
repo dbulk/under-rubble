@@ -64,8 +64,9 @@ struct Step {
 bool blocked(World& world, Point at);
 /** Whether there's a ladder here */
 bool climbs(World& world, Point at);
-/** Whether someone here stays up, on the ground, on a ladder or on top of one */
-bool stands(World& world, Point at);
+/** Whether someone here stays up, on the ground, on a ladder or on top of one. Without ladders it's as if
+ * there were none. */
+bool stands(World& world, Point at, bool ladders = true);
 
 /** The few moves there are from a tile. Not a vector, as a search makes one for every tile it looks at. */
 class Moves {
@@ -81,7 +82,7 @@ private:
 
 /** Every single move there is from a tile: along, up a step, or up or down a ladder. With nothing to stand
  * on, the only way is down. */
-Moves moves(World& world, Point from);
+Moves moves(World& world, Point from, bool ladders = true);
 
 /** Whether someone standing here can dig a tile, which is one next to them, and not around a closed corner */
 bool reaches(World& world, Point from, Point target);
@@ -129,10 +130,10 @@ public:
    * The shortest way to the nearest tile that will do, last move first, so that taking one is a pop_back.
    * It's empty when already there, and nothing when there's no way. It looks no further than a little way
    * around the start and the target, and at a limited number of tiles, so the same search always gives up at
-   * the same point.
+   * the same point. Without ladders it goes as if there were none.
    */
   std::optional<std::vector<Step>> find(World& world, Point from, Point target,
-                                        const std::function<bool(Point)>& willDo);
+                                        const std::function<bool(Point)>& willDo, bool ladders = true);
 
   /**
    * The start of a way to a target by digging and placing, from what can be seen within so many tiles, last
