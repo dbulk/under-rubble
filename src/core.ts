@@ -156,6 +156,15 @@ export interface Plan {
   readonly waited: number
   /** How many tiles away they see when they dig, each way */
   readonly sight: number
+  /** The last goal they gave up on, if there was one */
+  readonly gaveUp?: GaveUp
+}
+
+export interface GaveUp extends Point {
+  readonly tick: number
+  readonly goal: Job['kind']
+  /** What they couldn't get for it. Undefined when they had what it took, and still got no further. */
+  readonly lacks: Material | undefined
 }
 
 /** Some of one material */
@@ -278,13 +287,14 @@ function readPerson (numbers: Int32Array, start: number): Person {
   return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool] };
 }
 
-const PLAN_START = 6; // numbers, before the steps
+const PLAN_START = 11; // numbers, before the steps
 const EACH_STEP = 2;
 const EACH_JOB = 6;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
-  const [steps, jobs, closest, tries, waited, sight] = new Int32Array(memory, start, PLAN_START);
+  const [steps, jobs, closest, tries, waited, sight, tick, goal, left, top, lacks] = new Int32Array(memory, start, PLAN_START);
+  const what = TILES[lacks];
   const after = PLAN_START + steps * EACH_STEP;
   const numbers = new Int32Array(memory, start, after + jobs * EACH_JOB);
   return {
@@ -300,7 +310,8 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
     closest: closest < 0 ? undefined : closest,
     tries,
     waited,
-    sight
+    sight,
+    ...tick === 0 ? {} : { gaveUp: { tick, goal: JOBS[goal], x: left, y: top, lacks: what === 'air' ? undefined : what } }
   };
 }
 

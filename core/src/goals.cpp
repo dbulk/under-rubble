@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
+#include <expected>
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -15,7 +17,9 @@ namespace core {
 
 namespace {
 
-constexpr std::size_t largestRoom = 400; // tiles, or it's just part of a cave
+constexpr std::int32_t surroundings = 6;  // tiles past the inside, to look for ladders to take down again
+constexpr std::uint32_t mostTidying = 30; // steps to take back ladders, once a goal is done
+constexpr std::size_t largestRoom = 400;  // tiles, or it's just part of a cave
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
 bool around(const Job& job, Point at) {
@@ -103,7 +107,7 @@ std::optional<Room> Sim::roomAt(Point at) {
   return room;
 }
 
-std::optional<Job> Sim::obtain(const Person& person, Tile what) {
+std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what) {
   const auto step = [](Job job) {
     job.part = Job::Part::step;
     return job;
@@ -120,20 +124,25 @@ std::optional<Job> Sim::obtain(const Person& person, Tile what) {
     for (const auto& part : recipe->from) {
       if (bag.count(part.what) >= part.needs) continue;
       const auto job = obtain(person, part.what);
-      if (!job) return std::nullopt; // so there's no use in getting the rest
-      if (!first) first = job;
+      if (!job) return job; // so there's no use in getting the rest
+      if (!first) first = *job;
     }
-    return first ? first : step(unload); // as all that's missing is room for it
+    return first ? *first : step(unload); // as all that's missing is room for it
   }
-  if (what != Tile::trunk) return std::nullopt;
+  if (what != Tile::trunk) return std::unexpected(what);
   if (!bag.hasRoom(what)) return step(unload);
   const auto tree = nearestTree(person.at);
-  return tree ? std::optional(step({.kind = Job::Kind::gather, .at = *tree})) : std::nullopt;
+  if (!tree) return std::unexpected(what);
+  return step({.kind = Job::Kind::gather, .at = *tree});
 }
 
-const Job* Sim::nearest(const Person& person, std::span<const Job> jobs) {
-  const Job* found = nullptr;
+std::optional<Sim::Near> Sim::nearest(const Person& person, std::span<const Job> jobs,
+                                      std::optional<Point> awayFrom) {
+  std::optional<Near> found;
   if (jobs.empty()) return found;
+  const auto away = [&](const Job& job) {
+    return std::abs(job.at.x - awayFrom->x) + std::abs(job.at.y - awayFrom->y);
+  };
   // Most of the tiles it looks at are near none of them
   const auto [left, right] =
       std::ranges::minmax(jobs | std::views::transform([](const Job& job) { return job.at.x; }));
@@ -143,12 +152,22 @@ const Job* Sim::nearest(const Person& person, std::span<const Job> jobs) {
     if (from.x < left - 1 || from.x > right + 1 || from.y < top - 1 || from.y > bottom + 1) return false;
     for (const auto& job : jobs) {
       if (!placesFrom(world, from, job.at, job.kind == Job::Kind::place ? job.material : Tile::air)) continue;
-      found = &job;
-      return true;
+      if (found && away(job) <= away(found->job)) continue;
+      found = Near{.job = job, .from = from};
+      if (!awayFrom) return true;
     }
     return false;
   });
   return found;
+}
+
+Sim::Next Sim::stepTo(const Person& person, const Near& near) {
+  auto job = near.job;
+  // To dig, they'd go straight there, through whatever is in between
+  if (job.kind == Job::Kind::dig && !reaches(world, person.at, job.at))
+    job = {.kind = Job::Kind::walk, .at = near.from};
+  job.part = Job::Part::step;
+  return {.what = Next::What::step, .step = job};
 }
 
 std::vector<Job> Sim::claims(const Job& goal, std::uint32_t by) const {
@@ -165,6 +184,32 @@ std::vector<Job> Sim::claims(const Job& goal, std::uint32_t by) const {
       }
     }
   }
+  return found;
+}
+
+std::vector<Point> Sim::strayLadders(const Job& goal, std::uint32_t by) {
+  std::vector<Point> found;
+  for (auto x = goal.corner.x - surroundings; x < goal.corner.x + goal.size.wide + surroundings; ++x) {
+    for (auto y = goal.corner.y - surroundings; y < goal.corner.y + goal.size.tall + surroundings; ++y) {
+      if (climbs(world, {x, y}) && world.changedBy(x, y) == by) found.push_back({x, y});
+    }
+  }
+  if (found.empty()) return found;
+  const auto out = [&](bool ladders) {
+    return search.find(world, goal.door(), home, [&](Point at) { return reaches(world, at, home); }, ladders);
+  };
+  if (out(false)) return found;
+  const auto way = out(true);
+  if (!way) return found; // so they're no use for that
+  const auto needed = [&](Point at) {
+    auto foot = at.y, top = at.y;
+    while (climbs(world, {at.x, foot + 1})) ++foot;
+    while (climbs(world, {at.x, top - 1})) --top;
+    return std::ranges::any_of(*way, [&](const Step& step) { // on it, or on top of it
+      return step.at.x == at.x && step.at.y >= top - 1 && step.at.y <= foot;
+    });
+  };
+  std::erase_if(found, needed);
   return found;
 }
 
@@ -217,8 +262,14 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
     });
     break;
   case What::bare:
+    // One with another over it waits, as that may be on its way up to the other
     eachInside([&](Point at) {
-      if (climbs(world, at)) add({.kind = Kind::dig, .at = at});
+      if (!climbs(world, at)) return;
+      ++lack.count;
+      auto over = at.y;
+      while (over >= top && climbs(world, {at.x, over})) --over;
+      while (over >= top && !climbs(world, {at.x, over})) --over;
+      if (over < top) lack.jobs.push_back({.kind = Kind::dig, .at = at});
     });
     break;
   case What::has: {
@@ -266,6 +317,60 @@ bool Sim::achieved(const Job& goal) {
 }
 
 Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
+  auto& goal = person.jobs.front();
+  if (goal.left != 0) {
+    const auto next = towards(person, number);
+    if (goal.part == Job::Part::step || next.what != Next::What::done) return next;
+    goal.finish();
+  }
+  return tidyUp(person, number);
+}
+
+Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {
+  auto& goal = person.jobs.front();
+  std::vector<Job> ladders;
+  for (const auto at : strayLadders(goal, number))
+    ladders.push_back({.kind = Job::Kind::dig, .at = at, .part = Job::Part::step});
+  // The furthest from the door first, as the others may be how they get there and back. It isn't worth making
+  // a way to one.
+  const auto next = nearest(person, ladders, goal.door());
+  if (!next || ++goal.tries > mostTidying) return {.what = Next::What::done};
+  return stepTo(person, *next);
+}
+
+void Sim::pullUp(Person& person, std::uint32_t number, Point from) {
+  const auto goal = std::ranges::find_if(
+      person.jobs, [](const Job& job) { return job.isGoal() && job.part != Job::Part::step; });
+  const Point top{from.x, from.y + 1};
+  if (goal == person.jobs.end() || person.at.x == from.x || climbs(world, from) || !climbs(world, top))
+    return;
+  const auto beyond = goal->fromRight ? goal->corner.x - 1 : goal->corner.x + goal->size.wide;
+  const bool behind = goal->fromRight ? from.x <= beyond : from.x >= beyond;
+  if (!behind || std::abs(from.x - beyond) > surroundings || world.changedBy(top.x, top.y) != number) return;
+  bool used = taken(from, number);
+  for (auto y = top.y; climbs(world, {top.x, y}); ++y) used |= taken({top.x, y}, number);
+  if (!used) lower(person, number, from);
+}
+
+std::optional<Sim::Near> Sim::spareLadder(const Person& person, std::uint32_t number, const Job& goal,
+                                          std::int32_t column) {
+  std::vector<Job> spare;
+  for (auto x = goal.corner.x; x < goal.corner.x + goal.size.wide; ++x) {
+    if (x == column) continue;
+    for (auto y = goal.corner.y; y < goal.corner.y + goal.size.tall; ++y) {
+      if (!climbs(world, {x, y})) continue;
+      const auto top = y;
+      bool used = false;
+      for (; climbs(world, {x, y}); ++y) used |= taken({x, y}, number) || taken({x, y - 1}, number);
+      if (used) continue;
+      for (auto each = top; each < y; ++each)
+        spare.push_back({.kind = Job::Kind::dig, .at = {x, each}, .part = Job::Part::step});
+    }
+  }
+  return nearest(person, spare);
+}
+
+Sim::Next Sim::towards(Person& person, std::uint32_t number) {
   using Kind = Job::Kind;
   using What = Next::What;
   auto& goal = person.jobs.front();
@@ -324,30 +429,37 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
   if (able.empty()) return {.what = claimed.empty() ? noMore : What::wait};
   // The nearest they can get to, or else the first there is, to find a way to. Digging comes before the rest.
   const auto digs = std::ranges::count(able, Kind::dig, &Job::kind);
-  const auto* near = nearest(person, std::span(able).first(static_cast<std::size_t>(digs)));
-  if (near == nullptr) near = nearest(person, std::span(able).subspan(static_cast<std::size_t>(digs)));
-  const auto* next = near != nullptr ? near : &able.front();
+  auto near = nearest(person, std::span(able).first(static_cast<std::size_t>(digs)));
+  if (!near) near = nearest(person, std::span(able).subspan(static_cast<std::size_t>(digs)));
+  const auto* next = near ? &near->job : &able.front();
 
   if (toDo < goal.left) {
     goal.left = toDo;
     goal.tries = 0;
-  } else if (++goal.tries > 40 + 4 * static_cast<std::uint32_t>(tall)) { // enough to climb up, or go for wood
-    return {.what = noMore};
+  } else if (++goal.tries > 60 + 4 * static_cast<std::uint32_t>(tall)) { // enough to climb up, or go for wood
+    const bool without = next->kind != Kind::dig && !person.carried.has(next->material);
+    return {.what = noMore, .lacks = without ? next->material : Tile::air};
   }
 
   const auto get = [&](Tile what) {
     const auto job = obtain(person, what);
-    return job ? step(*job) : Next{.what = noMore};
+    return job ? step(*job) : Next{.what = noMore, .lacks = job.error()};
   };
   if (next->kind != Kind::dig && !person.carried.has(next->material)) return get(next->material);
-  if (near != nullptr) return step(*next);
+  if (near) return stepTo(person, *near);
   // From inside they can get to all of it, with a ladder for what's high up
   if (!inside(person.at)) {
+    std::optional<Point> entry;
     for (auto in = 0; in < wide; ++in) {
-      Point entry{goal.fromRight ? right - in : left + in, bottom};
-      while (entry.y > top && blocked(world, entry)) --entry.y;
-      if (!blocked(world, entry)) return step({.kind = Kind::walk, .at = entry});
+      Point at{goal.fromRight ? right - in : left + in, bottom};
+      while (at.y > top && blocked(world, at)) --at.y;
+      if (blocked(world, at)) continue;
+      if (!entry) entry = at;
+      if (!stands(world, at)) continue; // or they'd fall out of it again
+      entry = at;
+      break;
     }
+    if (entry) return step({.kind = Kind::walk, .at = *entry});
     return next->kind == Kind::dig ? step(*next) : Next{.what = noMore}; // which digs its own way
   }
   // It's too high, so they put up a ladder under it, or beside that if something's in the way
@@ -358,8 +470,10 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
     while (rung.y >= top && climbs(world, rung)) --rung.y;
     if (rung.y < top || !hasSpot(Tile::ladder, rung)) continue;
     const Job climb{.kind = Kind::place, .at = rung, .material = Tile::ladder};
-    if (nearest(person, std::span(&climb, 1)) == nullptr) continue;
-    return person.carried.has(Tile::ladder) ? step(climb) : get(Tile::ladder);
+    if (!nearest(person, std::span(&climb, 1))) continue;
+    if (person.carried.has(Tile::ladder)) return step(climb);
+    const auto spare = spareLadder(person, number, goal, x);
+    return spare ? stepTo(person, *spare) : get(Tile::ladder);
   }
   return next->kind == Kind::dig ? step(*next) : Next{.what = noMore};
 }

@@ -184,5 +184,14 @@ test('a room can be built and seen from TypeScript', async () => {
   assert.equal(room?.tiles.length, 10);
   assert.deepEqual([room.doors, room.beds, room.torches], [1, 0, 0]);
   assert.ok(room.tiles.some(({ x, y }) => x === 12 && y === 21));
+  assert.equal(sim.plan(1)!.gaveUp, undefined);
+
+  const started = sim.now() + 1;
+  sim.order({ ...order, tick: started, kind: 'home' }); // with no coal for a torch
+  sim.tick();
+  while (sim.person(1)!.jobs > 0 && sim.now() < 10000) sim.tick();
+  const { tick, ...why } = sim.plan(1)!.gaveUp!;
+  assert.ok(tick >= started && tick <= sim.now());
+  assert.deepEqual(why, { goal: 'home', x: 12, y: 21, lacks: 'coal' });
   sim.free();
 });
