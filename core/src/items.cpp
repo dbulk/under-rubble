@@ -56,12 +56,19 @@ void Inventory::remove(Tile what, std::uint32_t count) {
   }
 }
 
-Tool Inventory::best() const {
-  return bestTool([this](Tile what) { return count(what); });
+Tool Inventory::best(bool bench) const {
+  return bestTool([this](Tile what) { return count(what); }, bench);
 }
 
-bool Inventory::make() {
-  const auto tool = best();
+bool Inventory::makeBench() {
+  if (count(Tile::trunk) < woodInBench) return false;
+  remove(Tile::trunk, woodInBench); // which empties a slot at least
+  add(Tile::bench, 1);
+  return true;
+}
+
+bool Inventory::make(bool bench) {
+  const auto tool = best(bench);
   if (held != Tool::hands || tool == Tool::hands) return false;
   auto after = *this;
   after.remove(Tile::trunk, woodInTool);

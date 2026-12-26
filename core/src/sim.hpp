@@ -20,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 15;
+inline constexpr std::uint32_t saveVersion = 16;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -36,8 +36,10 @@ struct Job {
    * needs one of the material on them, and something solid beside the tile for it to hold on to. Clear
    * digs a rectangle a tile at a time, but for any ladders, and at is the one they're on. Where there's
    * nothing under the last row they place a floor, from what they carry. Gather cuts trees until they have
-   * enough wood, going on to the next nearest, and is only ever a need. */
-  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather };
+   * enough wood, going on to the next nearest, and is only ever a need. Craft puts down a
+   * workbench, making one first if they have to, makes a pickaxe at it and picks it up again. That's only
+   * ever a need too, and at is where the bench goes. */
+  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft };
   Kind kind;
   Point at;
   /** What to place, or air for the other kinds */
@@ -87,6 +89,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::place: return "place";
   case Job::Kind::clear: return "clear";
   case Job::Kind::gather: return "gather";
+  case Job::Kind::craft: return "craft";
   }
   return {};
 }
@@ -266,7 +269,17 @@ private:
   template <typename Is> [[nodiscard]] bool anyoneNear(Point at, const Is& is) const;
   /** Moves everyone in a tile that someone has just placed to the top of it */
   void lift(Point at, std::uint32_t by);
-  /** Whether they could make a pickaxe if only they had the wood, and it's time to go for some */
+  /** Whether there's a workbench near enough to use */
+  bool nearBench(Point at);
+  /** Whether there's ore for a better pickaxe, on them or in the chest, and they've no bench to make it at */
+  [[nodiscard]] bool wantsBench(const Person& person) const;
+  /** Where someone could put down a workbench to make a better pickaxe than they can without, if they have
+   * all it takes */
+  std::optional<Point> spotForBench(const Person& person);
+  /** Goes on with making a pickaxe at a bench of their own. False once there's nothing left to do. */
+  bool craft(Person& person, std::uint32_t number);
+  /** Whether they could make a pickaxe if only they had the wood, and it's time to go for some. A bench they
+   * want takes more. */
   [[nodiscard]] bool wantsWood(const Person& person) const;
   /** The foot of the nearest tree, if there's one not too far off */
   std::optional<Point> nearestTree(Point from);

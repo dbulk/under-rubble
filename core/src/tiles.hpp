@@ -9,7 +9,19 @@ namespace core {
 
 /** What a tile is made of, in front or as the wall behind. Saves hold these: add to the end, and never
  * renumber. */
-enum class Tile : std::uint8_t { air, earth, stone, coal, copper, iron, granite, trunk, bedrock, ladder };
+enum class Tile : std::uint8_t {
+  air,
+  earth,
+  stone,
+  coal,
+  copper,
+  iron,
+  granite,
+  trunk,
+  bedrock,
+  ladder,
+  bench
+};
 
 struct Kind {
   std::string_view name;
@@ -24,7 +36,7 @@ struct Kind {
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 10> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 11> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -33,7 +45,8 @@ inline constexpr std::array<Kind, 10> kinds{{{"air", false, 0},
                                              {"granite", true, 60, false, true},
                                              {"trunk", false, 10},
                                              {"bedrock", true, 0},
-                                             {"ladder", false, 3, true}}};
+                                             {"ladder", false, 3, true},
+                                             {"bench", false, 10}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }
