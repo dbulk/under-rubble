@@ -256,7 +256,15 @@ void Sim::finish(Person& person, std::uint32_t number) {
                       !(solid && taken(at, number))
                 : canBuild(person, number, at, material) && !(solid && passThrough(at, number))) {
       person.carried.remove(material);
-      world.set(at.x, at.y, material, number);
+      if (isThing(material)) {
+        const Thing thing{.what = material, .x = at.x, .y = at.y, .by = number};
+        for (auto y = at.y; thing.covers(at.x, y); --y) {
+          for (auto x = at.x; thing.covers(x, y); ++x) world.set(x, y, Tile::air, number); // leaves
+        }
+        world.put(thing);
+      } else {
+        world.set(at.x, at.y, material, number);
+      }
       if (material == Tile::sapling) {
         const auto lasting = growsIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
         plants.emplace(ticks + lasting, Plant{.tick = ticks + lasting, .at = at, .planter = number});
@@ -295,6 +303,13 @@ void Sim::finish(Person& person, std::uint32_t number) {
       person.doing = Person::Doing::nothing; // someone else cut that tree, and has planted another
       return;
     }
+    if (person.jobs.front().kind == Job::Kind::dig && person.to == person.jobs.front().at &&
+        world.thingAt(person.to.x, person.to.y) != nullptr) {
+      takeDown(person, person.to);
+      next(person);
+      person.doing = Person::Doing::nothing;
+      return;
+    }
     const bool hadNone = tilesToPlace(person) == 0;
     if (kept(dug) && core::kind(dug).digging > 0)
       person.carried.add(dug, 1); // if there's room, and nobody else got it first
@@ -308,6 +323,14 @@ void Sim::finish(Person& person, std::uint32_t number) {
       person.carried.add(Tile::sapling, 1);
       world.set(over.x, over.y, Tile::air, number);
       uproot(over);
+    }
+    // And whatever it held up comes down
+    if (core::kind(dug).solid) {
+      for (const Point near :
+           {over, Point{person.to.x - 1, person.to.y}, Point{person.to.x + 1, person.to.y}}) {
+        const auto* thing = world.thingAt(near.x, near.y);
+        if (thing != nullptr && !holdsUp(thing->what, {thing->x, thing->y})) takeDown(person, near);
+      }
     }
     const auto& job = person.jobs.front();
     if (job.digs() && person.to == job.at) { // and not just something in the way
@@ -391,7 +414,7 @@ std::optional<Point> Sim::spotForBench(const Person& person) {
   // Beside them if there's room, so that it can be seen
   for (const Point at : {Point{x - 1, y}, Point{x + 1, y}, Point{x - 1, y + 1}, Point{x + 1, y + 1},
                          Point{x - 1, y - 1}, Point{x + 1, y - 1}, Point{x, y}}) {
-    if (at != home && reaches(world, person.at, at) && world.front(at.x, at.y) == Tile::air &&
+    if (reaches(world, person.at, at) && world.front(at.x, at.y) == Tile::air && vacant(at) &&
         blocked(world, {at.x, at.y + 1}))
       return at;
   }
@@ -501,7 +524,7 @@ bool Sim::canGrow(Point at) {
   // Open sky goes up from the ground there was, and a tree needs room over that
   const auto high = std::min(y, surface(world.from(), x)) - tallest - 2;
   for (auto up = y - 1; up >= high; --up) {
-    if (!empty(world.front(x, up)) || Point{x, up} == home) return false;
+    if (!vacant({x, up})) return false;
   }
   return true;
 }
@@ -521,7 +544,7 @@ void Sim::growTrees() {
     for (auto y = top; y <= foot; ++y) world.set(x, y, Tile::trunk, plant.planter);
     for (const auto& leaf : crown) {
       const Point at{x + leaf.across, top + leaf.down};
-      if (at != home && world.front(at.x, at.y) == Tile::air)
+      if (world.front(at.x, at.y) == Tile::air && vacant(at))
         world.set(at.x, at.y, Tile::leaves, plant.planter);
     }
   }
@@ -558,9 +581,45 @@ void Sim::replant(Person& person, Point cut) {
   startOver(person);
 }
 
+bool Sim::vacant(Point at) {
+  return empty(world.front(at.x, at.y)) && at != home && world.thingAt(at.x, at.y) == nullptr;
+}
+
+bool Sim::holdsUp(Tile thing, Point at) {
+  const auto [x, y] = at;
+  if (thing == Tile::torch)
+    return blocked(world, {x, y + 1}) || blocked(world, {x - 1, y}) || blocked(world, {x + 1, y}) ||
+           core::kind(world.back(x, y)).solid;
+  for (auto across = 0; across < core::kind(thing).wide; ++across) {
+    if (!blocked(world, {x + across, y + 1})) return false;
+  }
+  return true;
+}
+
+void Sim::takeDown(Person& person, Point at) {
+  person.carried.add(world.thingAt(at.x, at.y)->what, 1);
+  world.take(at.x, at.y);
+}
+
+std::uint32_t Sim::workAt(const Job& job, Point at) {
+  if (job.kind == Job::Kind::dig && at == job.at) {
+    if (const auto* thing = world.thingAt(at.x, at.y)) return core::kind(thing->what).digging;
+  }
+  return core::kind(world.front(at.x, at.y)).digging;
+}
+
 bool Sim::canPlace(const Person& person, const Job& job) {
   const auto [x, y] = job.at;
-  if (!person.carried.has(job.material) || !empty(world.front(x, y)) || job.at == home) return false;
+  if (!person.carried.has(job.material) || !vacant(job.at)) return false;
+  if (isThing(job.material)) {
+    const auto& size = core::kind(job.material);
+    for (auto up = 0; up < size.tall; ++up) {
+      for (auto across = 0; across < size.wide; ++across) {
+        if (!vacant({x + across, y - up})) return false;
+      }
+    }
+    return holdsUp(job.material, job.at);
+  }
   if (job.material == Tile::bench) return blocked(world, {x, y + 1});
   if (job.material == Tile::sapling) return canGrow(job.at);
   // A ladder can carry on from another
@@ -607,7 +666,7 @@ std::optional<Point> Sim::holeUnder(const Job& job) {
   if (job.kind != Job::Kind::clear) return std::nullopt;
   const auto [x, y] = job.at;
   const Point under{x, y + 1};
-  if (job.clears(under) || under == home) return std::nullopt;
+  if (job.clears(under) || under == home || world.thingAt(under.x, under.y) != nullptr) return std::nullopt;
   if (world.front(x, y) != Tile::air || stands(world, job.at)) return std::nullopt;
   return under;
 }
@@ -633,7 +692,7 @@ Sim::Aim Sim::aim(const Person& person) {
 
 bool Sim::fills(Point at) {
   const auto there = world.front(at.x, at.y);
-  return (empty(there) || core::kind(there).solid) && at != home;
+  return vacant(at) || (core::kind(there).solid && at != home);
 }
 
 bool Sim::canBuild(const Person& person, std::uint32_t number, Point at, Tile what) {
@@ -780,8 +839,10 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
 }
 
 void Sim::startDigging(Person& person, Point at) {
-  const auto what = world.front(at.x, at.y);
-  if (!kept(what) || person.carried.hasRoom(what) || person.jobs.front().kind == Job::Kind::unload) {
+  const auto& job = person.jobs.front();
+  const auto* thing = job.kind == Job::Kind::dig && at == job.at ? world.thingAt(at.x, at.y) : nullptr;
+  const auto what = thing != nullptr ? thing->what : world.front(at.x, at.y);
+  if (!kept(what) || person.carried.hasRoom(what) || job.kind == Job::Kind::unload) {
     if (kind(what).rock && person.carried.tool() == Tool::hands) {
       const bool near = nearBench(person.at);
       if (const auto spot = near ? std::nullopt : spotForBench(person)) {
@@ -794,7 +855,6 @@ void Sim::startDigging(Person& person, Point at) {
         return;
       }
       // Only when digging is what they're there to do. On the way somewhere they manage by hand.
-      const auto& job = person.jobs.front();
       const bool working = job.part == Job::Part::work && job.digs();
       if (working && person.carried.best(near || person.carried.has(Tile::bench)) !=
                          Tool::hands) { // there's no slot for it
@@ -868,7 +928,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
     const bool digs = job.digs() && !hole;
     const auto digging = [this](Point at) { return core::kind(world.front(at.x, at.y)).digging; };
     bool pointless = person.at == target;
-    if (digs) pointless = digging(target) == 0;
+    if (digs) pointless = workAt(job, target) == 0;
     // Clearing leaves the ladders, which may be the way out. An order to dig one takes it down.
     if (kind == Job::Kind::clear) pointless |= climbs(world, target);
     if (hole) pointless = false;

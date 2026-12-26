@@ -92,20 +92,27 @@ TEST_CASE("copper needs a workbench, which is made of wood") {
 TEST_CASE("a recipe uses what it needs, and changes nothing without enough or with no room") {
   for (const auto& recipe : core::recipes) {
     CAPTURE(core::kind(recipe.makes).name);
-    Inventory bag(core::personSlots);
-    bag.add(recipe.from, recipe.needs - 1);
-    CHECK_FALSE(bag.make(recipe));
-    CHECK(bag.total() == recipe.needs - 1);
-    bag.add(recipe.from, 2);
-    CHECK(bag.make(recipe));
-    CHECK(bag.count(recipe.from) == 1);
-    CHECK(bag.count(recipe.makes) == recipe.count);
+    for (const auto& lacking : recipe.from) { // one too few of each part in turn
+      if (lacking.needs == 0) continue;
+      Inventory bag(core::personSlots);
+      for (const auto& [what, needs] : recipe.from) bag.add(what, needs);
+      bag.remove(lacking.what);
+      const auto had = bag.total();
+      CHECK_FALSE(bag.make(recipe));
+      CHECK(bag.total() == had);
+      bag.add(lacking.what, 2);
+      CHECK(bag.make(recipe));
+      CHECK(bag.count(lacking.what) == 1);
+      CHECK(bag.count(recipe.makes) == recipe.count);
+      CHECK(bag.total() == recipe.count + 1);
+    }
   }
   const auto& ladder = *core::recipeFor(Tile::ladder);
+  const auto wood = ladder.from[0].needs;
   Inventory full(1);
-  full.add(Tile::trunk, ladder.needs + 1);
+  full.add(Tile::trunk, wood + 1);
   CHECK_FALSE(full.make(ladder));
-  CHECK(full.count(Tile::trunk) == ladder.needs + 1);
+  CHECK(full.count(Tile::trunk) == wood + 1);
   full.remove(Tile::trunk); // so that making them empties the slot
   CHECK(full.make(ladder));
 }

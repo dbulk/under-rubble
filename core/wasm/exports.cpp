@@ -16,7 +16,7 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd or sim_changed
+  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things or sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -105,8 +105,9 @@ EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uin
                                     core::Tile material, std::int32_t wide, std::int32_t tall) {
   return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
 }
-/** The kinds of order and what each takes, one to a line, then the names of the tiles, of the kinds of job
- * and of what someone can be doing, for a test that src/core.ts has the same */
+/** The kinds of order and what each takes, one to a line, then the names of the tiles, the things and their
+ * sizes, then the names of the kinds of job and of what someone can be doing, for a test that src/core.ts has
+ * the same */
 EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
   static const std::string text = [] {
     std::string lines;
@@ -120,6 +121,12 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
     }
     lines += "tiles";
     for (const auto& tile : core::kinds) (lines += ' ') += tile.name;
+    lines += "\nthings";
+    for (const auto& tile : core::kinds) {
+      if (tile.wide == 0) continue;
+      (lines += ' ') += tile.name;
+      lines += ':' + std::to_string(tile.wide) + 'x' + std::to_string(tile.tall);
+    }
     lines += "\njobs";
     addNames<core::Job::Kind>(lines);
     lines += "\ndoing";
@@ -141,6 +148,16 @@ EMSCRIPTEN_KEEPALIVE std::uint64_t sim_land_hash(Handle* handle, std::int32_t x,
 EMSCRIPTEN_KEEPALIVE const core::Tile* sim_look(Handle* handle, std::int32_t x, std::int32_t y) {
   std::as_const(handle->sim).land().look({x, y}, handle->seen);
   return handle->seen.data();
+}
+/** The things with their bottom left in a chunk: how many, then for each what it is and where that is */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_things(Handle* handle, std::int32_t x, std::int32_t y) {
+  const auto found = std::as_const(handle->sim).land().things({x, y});
+  auto& things = handle->crowd;
+  things = {static_cast<std::int32_t>(found.size())};
+  for (const auto& thing : found) {
+    things.insert(things.end(), {static_cast<std::int32_t>(thing.what), thing.x, thing.y});
+  }
+  return things.data();
 }
 /** How many times a chunk has been changed, to tell whether to look again */
 EMSCRIPTEN_KEEPALIVE std::uint32_t sim_changes(const Handle* handle, std::int32_t x, std::int32_t y) {

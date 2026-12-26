@@ -15,6 +15,10 @@ namespace {
 
 static_assert(chunkSize == 1 << 5);
 
+// Tiles, of any thing there is
+constexpr std::int32_t widest = std::ranges::max(kinds, {}, &Kind::wide).wide;
+constexpr std::int32_t tallestThing = std::ranges::max(kinds, {}, &Kind::tall).tall;
+
 Chunk make(std::uint64_t seed, Place place) {
   if (!World::holds(place)) {
     std::array<Tile, chunkTiles> bedrock{};
@@ -50,6 +54,39 @@ void World::set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
   chunk.front.set(at(x, y), tile);
   chunk.changedBy.set(at(x, y), who);
   ++chunk.changes;
+}
+
+const Thing* World::thingAt(std::int32_t x, std::int32_t y) {
+  // Its bottom left can be in the chunk before or the one below
+  const auto from = placeOf(x - widest + 1, y);
+  const auto to = placeOf(x, y + tallestThing - 1);
+  for (auto down = from.y; down <= to.y; ++down) {
+    for (auto across = from.x; across <= to.x; ++across) {
+      for (const auto& thing : find({across, down}).things) {
+        if (thing.covers(x, y)) return &thing;
+      }
+    }
+  }
+  return nullptr;
+}
+
+void World::put(const Thing& thing) {
+  auto& chunk = find(placeOf(thing.x, thing.y));
+  chunk.things.push_back(thing);
+  ++chunk.changes;
+}
+
+void World::take(std::int32_t x, std::int32_t y) {
+  const auto* thing = thingAt(x, y);
+  if (thing == nullptr) return;
+  auto& chunk = find(placeOf(thing->x, thing->y));
+  std::erase_if(chunk.things, [x, y](const Thing& each) { return each.covers(x, y); });
+  ++chunk.changes;
+}
+
+std::span<const Thing> World::things(Place place) const {
+  const auto found = chunks.find(place);
+  return found != chunks.end() ? std::span<const Thing>(found->second.things) : std::span<const Thing>{};
 }
 
 void World::look(Place place, std::span<Tile, 2 * chunkTiles> seen) const {

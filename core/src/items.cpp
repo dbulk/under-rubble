@@ -61,9 +61,11 @@ Tool Inventory::best(bool bench) const {
 }
 
 bool Inventory::make(const Recipe& recipe) {
-  if (count(recipe.from) < recipe.needs) return false;
   auto after = *this;
-  after.remove(recipe.from, recipe.needs);
+  for (const auto& [what, needs] : recipe.from) {
+    if (count(what) < needs) return false;
+    after.remove(what, needs);
+  }
   if (after.add(recipe.makes, recipe.count) > 0) return false;
   *this = std::move(after);
   return true;

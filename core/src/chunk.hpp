@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace core {
 
@@ -73,6 +74,23 @@ private:
 
 inline constexpr std::uint8_t fullOfWater = 240;
 
+/** Something put in the world that isn't a tile, such as a door. The tiles it takes up stay empty, so anyone
+ * can walk through it. */
+struct Thing {
+  /** One that isThing() */
+  Tile what;
+  /** The bottom left of the tiles it takes up */
+  std::int32_t x;
+  std::int32_t y;
+  /** The number of whoever put it there */
+  std::uint32_t by;
+
+  void fields(this auto& self, auto& visit) { visit(self.what, self.x, self.y, self.by); }
+  [[nodiscard]] bool covers(std::int32_t column, std::int32_t row) const {
+    return column >= x && column < x + kind(what).wide && row <= y && row > y - kind(what).tall;
+  }
+};
+
 struct Chunk {
   Layer<Tile> front;
   /** The wall behind, or air for open sky */
@@ -81,14 +99,16 @@ struct Chunk {
   Layer<std::uint8_t> water;
   /** The number of whoever last dug or built each tile, or 0 for one as it was generated */
   Layer<std::uint32_t> changedBy;
-  /** How many times a tile has been changed. At 0 the chunk can be thrown away, and made again. */
+  /** Those with their bottom left here, in the order they came */
+  std::vector<Thing> things{};
+  /** How many times a tile or a thing has been changed. At 0 the chunk can be thrown away, and made again. */
   std::uint32_t changes = 0;
   /** Whether it has been asked for since World::forget() last went through them. Not saved or hashed, as it
    * makes no difference to the land. */
   bool used = false;
 
   void fields(this auto& self, auto& visit) {
-    visit(self.changes);
+    visit(self.changes, self.things);
     self.layers(visit);
   }
   /** What its land is, however it came to be */

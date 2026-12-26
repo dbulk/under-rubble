@@ -18,6 +18,7 @@ interface Exports {
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
+  sim_things (sim: number, x: number, y: number): number
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
   sim_plan (sim: number, number: number): number
@@ -46,8 +47,8 @@ export const ORDERS = {
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
-/** In the order of their numbers in core/src/tiles.hpp */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks'] as const;
+/** In the order of their numbers in core/src/tiles.hpp. The last few are things, which are never in a tile. */
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
@@ -57,7 +58,7 @@ export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 
 /** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
-export const RECIPES = ['ladder', 'planks', 'bench'] as const satisfies readonly Material[];
+export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch'] as const satisfies readonly Material[];
 
 export interface Point {
   readonly x: number
@@ -66,6 +67,18 @@ export interface Point {
 
 /** Tiles along each side of a size, at most, as in core/src/orders.hpp */
 export const LONGEST_SIDE = 64;
+
+/** How many tiles each thing takes up, as in core/src/tiles.hpp */
+export const THINGS = {
+  door: { wide: 1, tall: 2 },
+  bed: { wide: 2, tall: 1 },
+  torch: { wide: 1, tall: 1 }
+} as const satisfies Partial<Record<Material, Size>>;
+
+/** Something put in the world that isn't a tile, with x and y at the bottom left of what it takes up */
+export interface Thing extends Point {
+  readonly what: keyof typeof THINGS
+}
 
 /** In tiles, each from 1 to LONGEST_SIDE */
 export interface Size {
@@ -187,7 +200,9 @@ export interface Sim {
   landHash (x: number, y: number, wide: number, tall: number): string
   /** One chunk's tiles, row by row, straight from the simulation's memory: read them, but don't keep them */
   look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
-  /** How many times a chunk has been changed, to tell whether to look again */
+  /** The things with their bottom left in a chunk */
+  things (x: number, y: number): Thing[]
+  /** How many times a chunk or what's in it has been changed, to tell whether to look again */
   changes (x: number, y: number): number
   person (number: number): Person | undefined
   plan (number: number): Plan | undefined
@@ -235,6 +250,7 @@ const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padS
 const EACH_PERSON = 11; // numbers
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
+const EACH_THING = 3;
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
@@ -319,6 +335,15 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
         const start = core.sim_look(sim, x, y);
         const tiles = CHUNK * CHUNK;
         return { front: new Uint8Array(core.memory.buffer, start, tiles), back: new Uint8Array(core.memory.buffer, start + tiles, tiles) };
+      },
+      things: (x, y) => {
+        const start = core.sim_things(sim, x, y);
+        const [count] = new Int32Array(core.memory.buffer, start, 1);
+        const numbers = new Int32Array(core.memory.buffer, start, 1 + count * EACH_THING);
+        return Array.from({ length: count }, (_, i) => {
+          const [what, x, y] = numbers.subarray(1 + i * EACH_THING);
+          return { what: TILES[what] as Thing['what'], x, y };
+        });
       },
       changes: (x, y) => core.sim_changes(sim, x, y) >>> 0,
       person: number => {

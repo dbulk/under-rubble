@@ -8,6 +8,7 @@ import { icon } from './icons.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { drawPlan } from './plan.ts';
 import { ChestPanel } from './slots.ts';
+import { drawThing, isOpen } from './things.ts';
 import { TILE_COLORS, colorOf } from './tile-colors.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
@@ -214,6 +215,10 @@ function frame (time: number): void {
   context.imageSmoothingEnabled = false;
   for (const { x, y, picture } of chunks.values()) context.drawImage(picture, ...box(x * CHUNK, y * CHUNK, CHUNK));
 
+  // After all of the land, as one can reach into the next chunk
+  for (const { things } of chunks.values()) {
+    for (const thing of things) drawThing(context, across, down, thing, thing.what === 'door' && isOpen(thing, crowd.people));
+  }
   if (crowd.chest) {
     const { at, holding } = crowd.chest;
     context.fillStyle = holding > 0 ? '#e0803a' : '#8a5a34';

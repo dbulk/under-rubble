@@ -20,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 18;
+inline constexpr std::uint32_t saveVersion = 19;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -33,13 +33,14 @@ template <typename Named> constexpr Named lastNamed() {
 struct Job {
   /** To walk or unload where there's no open way, they dig and build one, but nobody walks into solid
    * ground. Unload puts everything they carry in the main chest, which is where it's at. Place
-   * needs one of the material on them, and something solid beside the tile for it to hold on to. Clear
-   * digs a rectangle a tile at a time, but for any ladders, and at is the one they're on. Where there's
-   * nothing under the last row they place a floor, from what they carry. Gather cuts trees until they have
-   * enough wood, going on to the next nearest, and is only ever a need. Craft puts down a
-   * workbench, making one first if they have to, makes a pickaxe at it and picks it up again. That's only
-   * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at
-   * is only where they were to be by then. */
+   * needs one of the material on them, and something solid beside the tile for it to hold on to. Digging
+   * where there's a thing takes that down. Clear
+   * digs a rectangle a tile at a time, but for any ladders and things, and at is the one they're on. Where
+   * there's nothing under the last row they place a floor, from what they carry. Gather cuts trees until they
+   * have enough wood, going on to the next nearest, and is only ever a need. Craft puts down a workbench,
+   * making one first if they have to, makes a pickaxe at it and picks it up again. That's only ever a need
+   * too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is only where
+   * they were to be by then. */
   enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft, make };
   Kind kind;
   Point at;
@@ -258,6 +259,16 @@ private:
   /** Puts what someone carries in the chest. If they're only there to make room they keep their ladders, and
    * in the middle of clearing something, a few tiles for its floor. */
   void unload(Person& person);
+  /** Whether something can be put in a tile, with nothing dug or taken down first */
+  bool vacant(Point at);
+  /** Whether there's what a thing needs around it to stay up: a floor under all of it, or for a torch, any
+   * floor or wall beside it, or a wall behind */
+  bool holdsUp(Tile thing, Point at);
+  /** Takes down a thing, into someone's bag if there's room */
+  void takeDown(Person& person, Point at);
+  /** How long the tile that a job is for takes to dig, or the thing there takes to come down, or 0 if there's
+   * nothing to do */
+  std::uint32_t workAt(const Job& job, Point at);
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
   /** Where the floor is missing under the tile they've just cleared, if it's in the last row */
@@ -271,7 +282,7 @@ private:
     bool hopeless = false;
   };
   Aim aim(const Person& person);
-  /** Whether a tile could be placed somewhere empty, without the chest, a trunk or a ladder in it */
+  /** Whether a tile could be placed somewhere empty, without the chest, a trunk, a ladder or a thing in it */
   bool fills(Point at);
   /** Whether someone making a way could place a tile here, either where they stand, to end up on top of it,
    * or as the floor of their next step. If someone is only passing through, they can wait for them. A ladder
