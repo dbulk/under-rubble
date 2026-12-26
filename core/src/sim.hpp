@@ -20,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 17;
+inline constexpr std::uint32_t saveVersion = 18;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -38,11 +38,12 @@ struct Job {
    * nothing under the last row they place a floor, from what they carry. Gather cuts trees until they have
    * enough wood, going on to the next nearest, and is only ever a need. Craft puts down a
    * workbench, making one first if they have to, makes a pickaxe at it and picks it up again. That's only
-   * ever a need too, and at is where the bench goes. */
-  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft };
+   * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at
+   * is only where they were to be by then. */
+  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft, make };
   Kind kind;
   Point at;
-  /** What to place, or air for the other kinds */
+  /** What to place or make, or air for the other kinds */
   Tile material = Tile::air;
   /** What it's for. Work is what they were told to do. A need is something they thought of themselves, which
    * has to be done before the job behind it can be, such as unloading when their bag is full. Back is the
@@ -90,6 +91,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::clear: return "clear";
   case Job::Kind::gather: return "gather";
   case Job::Kind::craft: return "craft";
+  case Job::Kind::make: return "make";
   }
   return {};
 }
@@ -184,7 +186,7 @@ public:
 
   /**
    * Takes an order for a tick still to come, or refuses one for a tick that has been, of no known kind, or
-   * without the material or the size it needs.
+   * without the material or the size it needs, or to make what there's no recipe for.
    * Those for the same tick happen as they came. One that can't be done when its tick comes does nothing.
    */
   bool order(const Order& order);

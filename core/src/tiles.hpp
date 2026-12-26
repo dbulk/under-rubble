@@ -22,7 +22,8 @@ enum class Tile : std::uint8_t {
   ladder,
   bench,
   leaves,
-  sapling
+  sapling,
+  planks
 };
 
 struct Kind {
@@ -38,7 +39,7 @@ struct Kind {
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 13> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 14> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -50,7 +51,8 @@ inline constexpr std::array<Kind, 13> kinds{{{"air", false, 0},
                                              {"ladder", false, 3, true},
                                              {"bench", false, 10},
                                              {"leaves", false, 2},
-                                             {"sapling", false, 2}}};
+                                             {"sapling", false, 2},
+                                             {"planks", true, 10}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }

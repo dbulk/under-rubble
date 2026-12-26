@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <tuple>
 #include <utility>
 
 namespace core {
@@ -38,12 +39,15 @@ std::uint32_t tilesToPlace(const Person& person) {
   return sum;
 }
 
-/** What they'd miss least of that, which is whatever is quickest to dig, or air if they have none */
+/** What they'd miss least of that, which is whatever is quickest to dig, and what someone made only when
+ * there's nothing else. Air if they have none. */
 Tile leastMissed(const Person& person) {
   auto least = Tile::air;
   for (const auto& stack : person.carried.stacks()) {
     if (!kind(stack.what).solid) continue;
-    const auto rank = [](Tile tile) { return std::pair(kind(tile).digging, tile); };
+    const auto rank = [](Tile tile) {
+      return std::tuple(recipeFor(tile) != nullptr, kind(tile).digging, tile);
+    };
     if (least == Tile::air || rank(stack.what) < rank(least)) least = stack.what;
   }
   return least;
@@ -140,6 +144,7 @@ bool Sim::takes(const Order& order) const {
   if (order.tick <= ticks || which >= orderKinds.size()) return false;
   if (static_cast<std::size_t>(order.material) >= kinds.size()) return false;
   if (orderKinds.at(which).material && order.material == Tile::air) return false;
+  if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return false;
   if (orderKinds.at(which).size) {
     const auto [wide, tall] = order.size;
     if (wide < 1 || wide > longestSide || tall < 1 || tall > longestSide) return false;
@@ -209,6 +214,10 @@ void Sim::obey(const Order& order) {
     break;
   }
   case Order::Kind::give: person.carried.add(order.material, mostInSlot); break;
+  case Order::Kind::make:
+    person.jobs.push_back(
+        {Job::Kind::make, person.jobs.empty() ? person.at : person.jobs.back().at, order.material});
+    break;
   case Order::Kind::stop:
     person.jobs.clear();
     startOver(person);
@@ -272,8 +281,11 @@ void Sim::finish(Person& person, std::uint32_t number) {
     // On the way to a tree it may be a pickaxe too
     const bool gathered =
         kind == Job::Kind::gather && wantsBench(person) && person.carried.count(Tile::trunk) >= woodForBench;
-    if (gathered || (kind == Job::Kind::craft && !near)) {
-      person.carried.makeBench();
+    if (kind == Job::Kind::make) {
+      person.carried.make(*recipeFor(person.jobs.front().material));
+      drop(person);
+    } else if (gathered || (kind == Job::Kind::craft && !near)) {
+      person.carried.make(*recipeFor(Tile::bench));
     } else {
       person.carried.make(near);
     }
@@ -372,7 +384,7 @@ bool Sim::wantsBench(const Person& person) const {
 
 std::optional<Point> Sim::spotForBench(const Person& person) {
   auto bag = person.carried;
-  if (!bag.has(Tile::bench) && !bag.makeBench()) return std::nullopt;
+  if (!bag.has(Tile::bench) && !bag.make(*recipeFor(Tile::bench))) return std::nullopt;
   // With the bench still in there, so that there's a slot to pick it up again
   if (bag.best(true) == bag.best(false) || !bag.canMake(true)) return std::nullopt;
   const auto [x, y] = person.at;
@@ -829,6 +841,14 @@ void Sim::choose(Person& person, std::uint32_t number) {
   while (!person.jobs.empty()) {
     if (person.jobs.front().kind == Job::Kind::craft) {
       if (craft(person, number)) return;
+      drop(person);
+      continue;
+    }
+    if (person.jobs.front().kind == Job::Kind::make) {
+      if (person.carried.canMake(*recipeFor(person.jobs.front().material))) {
+        begin(person, Doing::crafting, person.at, crafting);
+        return;
+      }
       drop(person);
       continue;
     }

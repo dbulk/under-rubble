@@ -40,20 +40,24 @@ export const ORDERS = {
   unload: ['person'],
   place: ['person', 'tile', 'material'],
   clear: ['person', 'tile', 'size'],
-  give: ['person', 'material']
+  give: ['person', 'material'],
+  make: ['person', 'material']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
 /** In the order of their numbers in core/src/tiles.hpp */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling'] as const;
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
 export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
+
+/** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
+export const RECIPES = ['ladder', 'planks', 'bench'] as const satisfies readonly Material[];
 
 export interface Point {
   readonly x: number

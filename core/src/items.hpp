@@ -1,5 +1,6 @@
 #pragma once
 
+#include "recipes.hpp"
 #include "tiles.hpp"
 #include "tools.hpp"
 
@@ -56,8 +57,11 @@ public:
   bool make(bool bench);
   /** Whether make() would */
   [[nodiscard]] bool canMake(bool bench) const { return Inventory(*this).make(bench); }
-  /** Makes a workbench to carry, out of the wood here. False if there's not enough. */
-  bool makeBench();
+  /** Makes something to carry, out of what's here. Without enough, or with no room for all of it, nothing
+   * changes and it's false. */
+  bool make(const Recipe& recipe);
+  /** Whether that would */
+  [[nodiscard]] bool canMake(const Recipe& recipe) const { return Inventory(*this).make(recipe); }
   /** Digs a tile of rock with it. After the last one it breaks, and its slot is empty again. */
   void wear();
 

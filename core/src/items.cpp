@@ -60,10 +60,12 @@ Tool Inventory::best(bool bench) const {
   return bestTool([this](Tile what) { return count(what); }, bench);
 }
 
-bool Inventory::makeBench() {
-  if (count(Tile::trunk) < woodInBench) return false;
-  remove(Tile::trunk, woodInBench); // which empties a slot at least
-  add(Tile::bench, 1);
+bool Inventory::make(const Recipe& recipe) {
+  if (count(recipe.from) < recipe.needs) return false;
+  auto after = *this;
+  after.remove(recipe.from, recipe.needs);
+  if (after.add(recipe.makes, recipe.count) > 0) return false;
+  *this = std::move(after);
   return true;
 }
 

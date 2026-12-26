@@ -75,10 +75,11 @@ TEST_CASE("a pickaxe takes up a slot until it breaks, and can't be made without 
 TEST_CASE("copper needs a workbench, which is made of wood") {
   Inventory bag(core::personSlots);
   bag.add(Tile::trunk, core::woodInBench - 1);
-  CHECK_FALSE(bag.makeBench());
+  const auto& bench = *core::recipeFor(Tile::bench);
+  CHECK_FALSE(bag.make(bench));
   CHECK(bag.count(Tile::trunk) == core::woodInBench - 1);
   bag.add(Tile::trunk, 1 + core::woodInTool);
-  CHECK(bag.makeBench());
+  CHECK(bag.make(bench));
   CHECK(bag.count(Tile::bench) == 1);
   CHECK(bag.count(Tile::trunk) == core::woodInTool);
   bag.add(Tile::copper, core::headInTool);
@@ -86,6 +87,27 @@ TEST_CASE("copper needs a workbench, which is made of wood") {
   CHECK_FALSE(bag.canMake(false));
   CHECK(bag.make(true));
   CHECK(bag.tool() == core::Tool::copper);
+}
+
+TEST_CASE("a recipe uses what it needs, and changes nothing without enough or with no room") {
+  for (const auto& recipe : core::recipes) {
+    CAPTURE(core::kind(recipe.makes).name);
+    Inventory bag(core::personSlots);
+    bag.add(recipe.from, recipe.needs - 1);
+    CHECK_FALSE(bag.make(recipe));
+    CHECK(bag.total() == recipe.needs - 1);
+    bag.add(recipe.from, 2);
+    CHECK(bag.make(recipe));
+    CHECK(bag.count(recipe.from) == 1);
+    CHECK(bag.count(recipe.makes) == recipe.count);
+  }
+  const auto& ladder = *core::recipeFor(Tile::ladder);
+  Inventory full(1);
+  full.add(Tile::trunk, ladder.needs + 1);
+  CHECK_FALSE(full.make(ladder));
+  CHECK(full.count(Tile::trunk) == ladder.needs + 1);
+  full.remove(Tile::trunk); // so that making them empties the slot
+  CHECK(full.make(ladder));
 }
 
 TEST_CASE("what's dug is carried, and unloaded at a chest") {
