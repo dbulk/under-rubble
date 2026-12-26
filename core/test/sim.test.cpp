@@ -1677,3 +1677,112 @@ TEST_CASE("with ore in the chest they gather wood for a bench, and come to dig w
   CHECK(crafting);
   CHECK(copper);
 }
+
+namespace {
+
+/** Has them cut trees until they've enough wood, or run out of trees near */
+void cutFor(Sim& sim, std::uint32_t wood) {
+  for (std::int32_t x = 1; x < 128 && miner(sim).carried.count(Tile::trunk) < wood; ++x) {
+    const auto tree = sim.treeIn(x);
+    if (!tree) continue;
+    sim.order({sim.now() + 1, 1, Kind::dig, *tree});
+    settle(sim);
+  }
+  REQUIRE(miner(sim).carried.count(Tile::trunk) >= wood);
+}
+
+}
+
+TEST_CASE("told to cut a tree and make ladders, they climb out of a pit with them") {
+  constexpr std::int32_t deep = 9;
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    const auto& recipe = *core::recipeFor(Tile::ladder);
+    cutFor(sim, recipe.needs);
+    const auto wood = miner(sim).carried.count(Tile::trunk);
+    sim.order({sim.now() + 1, 1, Kind::make, {}, Tile::ladder});
+    settle(sim);
+    CHECK(ladders(sim) == recipe.count);
+    CHECK(miner(sim).carried.count(Tile::trunk) == wood - recipe.needs);
+    const auto top = ground(seed, pitLeft).y;
+    pit(sim, pitLeft, 1, top, deep);
+    line(sim, 1, deep, Tile::bedrock); // so that ladders are the only way
+    sim.order({sim.now() + 1, 1, Kind::walk, {pitLeft, top + deep - 1}});
+    settle(sim);
+    REQUIRE(miner(sim).at == Point{pitLeft, top + deep - 1});
+    sim.order({sim.now() + 1, 1, Kind::walk, sim.chestAt()});
+    settle(sim);
+    CHECK(miner(sim).at == sim.chestAt());
+    CHECK(laddersIn(sim, {pitLeft, top}, {1, deep}) > 0);
+  }
+}
+
+TEST_CASE("without the wood for it they go on to the next job, and what has no recipe is refused") {
+  Sim sim(1);
+  const auto to = above(ground(1, 5));
+  CHECK_FALSE(sim.order({1, 1, Kind::make, {}, Tile::coal}));
+  CHECK_FALSE(sim.order({1, 1, Kind::make, {}}));
+  CHECK(sim.order({1, 1, Kind::make, {}, Tile::planks}));
+  CHECK(sim.order({1, 1, Kind::walk, to}));
+  settle(sim);
+  CHECK(miner(sim).at == to);
+  CHECK(carries(sim) == 0);
+}
+
+TEST_CASE("each order to make something does it once, takes a while, and can be stopped with nothing lost") {
+  Sim sim(1);
+  giveOf(sim, Tile::trunk);
+  sim.order({sim.now() + 1, 1, Kind::make, {}, Tile::planks});
+  sim.order({sim.now() + 1, 1, Kind::make, {}, Tile::ladder});
+  run(sim, core::crafting);
+  CHECK(miner(sim).doing == core::Person::Doing::crafting);
+  CHECK(miner(sim).carried.count(Tile::planks) == 0);
+  run(sim, 1);
+  CHECK(miner(sim).carried.count(Tile::planks) == 10);
+  CHECK(miner(sim).carried.count(Tile::trunk) == 7);
+  sim.order({sim.now() + 5, 1, Kind::stop, {}});
+  run(sim, 100);
+  CHECK(idle(sim));
+  CHECK(ladders(sim) == 0);
+  CHECK(miner(sim).carried.count(Tile::trunk) == 7);
+}
+
+TEST_CASE("planks can be built with, and aren't used to get out of a hole while there's earth") {
+  Sim sim(1);
+  const Point beside{miner(sim).at.x + 1, miner(sim).at.y};
+  giveOf(sim, Tile::planks);
+  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::planks});
+  settle(sim);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::planks);
+  sim.order({sim.now() + 1, 1, Kind::dig, beside});
+  settle(sim);
+  CHECK(miner(sim).carried.count(Tile::planks) == 10);
+
+  const auto chest = intoPit(sim, 1, 6);
+  line(sim, 1, 6, Tile::bedrock);
+  giveOf(sim, Tile::earth);
+  sim.order({sim.now() + 1, 1, Kind::walk, chest});
+  settle(sim);
+  CHECK(miner(sim).at == chest);
+  CHECK(miner(sim).carried.count(Tile::earth) < 10);
+  CHECK(miner(sim).carried.count(Tile::planks) == 10);
+}
+
+TEST_CASE("making things carries on from a save at any tick") {
+  Sim sim(1);
+  giveOf(sim, Tile::trunk);
+  sim.order({sim.now() + 1, 1, Kind::make, {}, Tile::ladder});
+  sim.order({sim.now() + 1, 1, Kind::make, {}, Tile::planks});
+  sim.tick();
+  while (!idle(sim) && sim.now() < 500) {
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (again) {
+      again->tick();
+      sim.tick();
+      REQUIRE(again->hash() == sim.hash());
+    }
+  }
+  CHECK(ladders(sim) == 10);
+}

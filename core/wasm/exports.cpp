@@ -126,6 +126,8 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
     addNames<core::Person::Doing>(lines);
     lines += "\ntools";
     addNames<core::Tool>(lines);
+    lines += "\nrecipes";
+    for (const auto& recipe : core::recipes) (lines += ' ') += core::kind(recipe.makes).name;
     return lines;
   }();
   return text.c_str();

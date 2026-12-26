@@ -26,8 +26,9 @@ struct Order {
    * number. Unload has them take what they carry to the main chest, full or not. Place builds with something
    * they carry. Clear digs everything in a rectangle, which can be a shaft, a tunnel or a room. Give puts a
    * slotful of something in their bag, or as much as there's room for, from nowhere, to try things with.
+   * Make has them follow the recipe for something once, from what they carry by the time they get to it.
    * Saves hold these: add to the end, and to orderKinds below, which is all that the lab and saves need. */
-  enum class Kind : std::uint8_t { walk, dig, stop, join, unload, place, clear, give };
+  enum class Kind : std::uint8_t { walk, dig, stop, join, unload, place, clear, give, make };
   /** The tick it happens on */
   std::uint64_t tick;
   std::uint32_t person;
@@ -95,6 +96,12 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
      .size = true},
     {.kind = Order::Kind::give,
      .name = "give",
+     .person = true,
+     .tile = false,
+     .material = true,
+     .size = false},
+    {.kind = Order::Kind::make,
+     .name = "make",
      .person = true,
      .tile = false,
      .material = true,

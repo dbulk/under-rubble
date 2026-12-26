@@ -1,14 +1,14 @@
 import './browser.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ORDERS } from '../src/core.ts';
+import { ORDERS, type Material } from '../src/core.ts';
 import { OrderForm, type Part, type Wanted } from '../src/order-form.ts';
 
-function open<Kind extends string> (kinds: Record<Kind, readonly Part[]>) {
+function open<Kind extends string> (kinds: Record<Kind, readonly Part[]>, choices?: Partial<Record<Kind, readonly Material[]>>) {
   const root = document.createElement('div');
   document.body.replaceChildren(root);
   const given: Wanted<Kind>[] = [];
-  const form = new OrderForm(root, kinds, wanted => { given.push(wanted); });
+  const form = new OrderForm(root, kinds, wanted => { given.push(wanted); }, choices);
   const press = (name: string) => { [...root.querySelectorAll('button')].find(({ textContent }) => textContent === name)!.click(); };
   return { root, form, given, press };
 }
@@ -69,6 +69,21 @@ test('a kind that takes a material asks for one, with or without a tile', () => 
   assert.equal(form.click({ x: 1, y: 2 }), false);
   press('Give');
   assert.deepEqual(given, [{ kind: 'place', x: 1, y: 2, material: 'coal' }, { kind: 'want', x: 0, y: 0, material: 'coal' }]);
+});
+
+test('a kind that takes only some materials offers those, and keeps the one chosen if it can', () => {
+  const { root, given, press } = open({ want: ['person', 'material'], make: ['person', 'material'] }, { make: ['ladder', 'planks'] });
+  const select = root.querySelector('select')!;
+  press('want');
+  select.value = 'planks';
+  press('make');
+  assert.deepEqual([...select.options].map(({ value }) => value), ['ladder', 'planks']);
+  press('Give');
+  press('want');
+  select.value = 'coal';
+  press('make');
+  press('Give');
+  assert.deepEqual(given.map(({ material }) => material), ['planks', 'ladder']);
 });
 
 test('a kind that takes a size asks for one, and is only given with a good one', () => {

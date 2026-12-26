@@ -10,15 +10,18 @@ export interface Wanted<Kind extends string> extends Point {
   readonly size?: Size
 }
 
+const MATERIALS = TILES.filter(tile => tile !== 'air');
 const FURTHEST = 1e9; // tiles, well inside what the simulation's 32 bits hold
 
 /**
  * A button for each kind of order, made from their definition, and one for holding none. A kind that needs nothing
  * more is given at once, and those come last.
+ * `choices` has the materials for a kind that doesn't take them all.
  * Any other is held until it's put down. It's aimed by pointing in the world, or typing a tile, and given to each tile clicked.
  */
 export class OrderForm<Kind extends string> {
   private readonly kinds: Readonly<Record<Kind, readonly Part[]>>;
+  private readonly choices: Readonly<Partial<Record<Kind, readonly Material[]>>> | undefined;
   private readonly give: (wanted: Wanted<Kind>) => void;
   private readonly buttons = new Map<Kind, HTMLButtonElement>();
   private readonly pointer = tool('pointer');
@@ -35,8 +38,9 @@ export class OrderForm<Kind extends string> {
   private held: Kind | undefined;
   private pointed: Point | undefined;
 
-  constructor (root: HTMLElement, kinds: Readonly<Record<Kind, readonly Part[]>>, give: (wanted: Wanted<Kind>) => void) {
+  constructor (root: HTMLElement, kinds: Readonly<Record<Kind, readonly Part[]>>, give: (wanted: Wanted<Kind>) => void, choices?: Readonly<Partial<Record<Kind, readonly Material[]>>>) {
     this.kinds = kinds;
+    this.choices = choices;
     this.give = give;
 
     const row = document.createElement('div');
@@ -54,12 +58,6 @@ export class OrderForm<Kind extends string> {
     }
     if (atOnce.length > 0) row.append(document.createElement('hr'), ...atOnce);
 
-    for (const tile of TILES) {
-      if (tile === 'air') continue;
-      const option = document.createElement('option');
-      option.textContent = tile; // and its value
-      this.material.append(option);
-    }
     this.tile.className = 'row';
     this.tile.append(labelled('x', this.x), labelled('y', this.y));
     this.size.className = 'row';
@@ -142,9 +140,21 @@ export class OrderForm<Kind extends string> {
     this.tile.hidden = !takesTile;
     this.x.disabled = this.y.disabled = !takesTile; // or being empty would stop the form
     this.materialLabel.hidden = !parts.includes('material');
+    if (!this.materialLabel.hidden) this.offer(this.choices?.[kind] ?? MATERIALS);
     this.size.hidden = !parts.includes('size');
     this.wide.disabled = this.tall.disabled = this.size.hidden;
     this.aim(this.pointed);
+  }
+
+  /** Keeps the one that was chosen, if it's there too */
+  private offer (materials: readonly Material[]): void {
+    const before = this.material.value as Material;
+    this.material.replaceChildren(...materials.map(material => {
+      const option = document.createElement('option');
+      option.textContent = material; // and its value
+      return option;
+    }));
+    if (materials.includes(before)) this.material.value = before;
   }
 
   private send (at: Point): void {

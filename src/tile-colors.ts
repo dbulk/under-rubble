@@ -14,7 +14,8 @@ export const TILE_COLORS: Readonly<Record<typeof TILES[number], readonly [red: n
   ladder: [217, 165, 95],
   bench: [226, 74, 58], // unlike anything around it, to stand out
   leaves: [74, 124, 58],
-  sapling: [150, 204, 84]
+  sapling: [150, 204, 84],
+  planks: [185, 138, 84]
 };
 
 const BY_NUMBER = TILES.map(tile => TILE_COLORS[tile]);
