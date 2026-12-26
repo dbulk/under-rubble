@@ -19,6 +19,7 @@ interface Exports {
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
   sim_things (sim: number, x: number, y: number): number
+  sim_enclosed (sim: number, x: number, y: number): number
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
   sim_plan (sim: number, number: number): number
@@ -42,7 +43,10 @@ export const ORDERS = {
   place: ['person', 'tile', 'material'],
   clear: ['person', 'tile', 'size'],
   give: ['person', 'material'],
-  make: ['person', 'material']
+  make: ['person', 'material'],
+  wall: ['person', 'tile', 'material'],
+  fetch: ['person', 'material'],
+  build: ['person', 'tile', 'material', 'size']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
@@ -53,9 +57,12 @@ export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
 export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
+
+/** What can be stood on, and so can be a wall */
+export const SOLIDS = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'planks'] as const satisfies readonly Material[];
 
 /** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
 export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch'] as const satisfies readonly Material[];
@@ -78,6 +85,14 @@ export const THINGS = {
 /** Something put in the world that isn't a tile, with x and y at the bottom left of what it takes up */
 export interface Thing extends Point {
   readonly what: keyof typeof THINGS
+}
+
+/** Somewhere with walls all around and behind, and a door */
+export interface Room {
+  readonly doors: number
+  readonly beds: number
+  readonly torches: number
+  readonly tiles: readonly Point[]
 }
 
 /** In tiles, each from 1 to LONGEST_SIDE */
@@ -119,9 +134,9 @@ export interface Person {
 /** Something in a person's queue to do */
 export interface Job extends Point {
   readonly kind: typeof JOBS[number]
-  /** What to place */
+  /** What to place, make, fetch or build with */
   readonly material?: Material
-  /** How much to clear, with x and y at its top left */
+  /** How much to clear or build, with x and y at its top left */
   readonly size?: Size
 }
 
@@ -202,6 +217,8 @@ export interface Sim {
   look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
   /** The things with their bottom left in a chunk */
   things (x: number, y: number): Thing[]
+  /** The room that a tile is in, if it's in one */
+  roomAt (x: number, y: number): Room | undefined
   /** How many times a chunk or what's in it has been changed, to tell whether to look again */
   changes (x: number, y: number): number
   person (number: number): Person | undefined
@@ -251,6 +268,7 @@ const EACH_PERSON = 11; // numbers
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
 const EACH_THING = 3;
+const ROOM_START = 4; // numbers, before the tiles
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
@@ -344,6 +362,13 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
           const [what, x, y] = numbers.subarray(1 + i * EACH_THING);
           return { what: TILES[what] as Thing['what'], x, y };
         });
+      },
+      roomAt: (x, y) => {
+        const start = core.sim_enclosed(sim, x, y);
+        if (start === 0) return undefined;
+        const [doors, beds, torches, count] = new Int32Array(core.memory.buffer, start, ROOM_START);
+        const numbers = new Int32Array(core.memory.buffer, start, ROOM_START + count * 2);
+        return { doors, beds, torches, tiles: Array.from({ length: count }, (_, i) => ({ x: numbers[ROOM_START + i * 2], y: numbers[ROOM_START + i * 2 + 1] })) };
       },
       changes: (x, y) => core.sim_changes(sim, x, y) >>> 0,
       person: number => {

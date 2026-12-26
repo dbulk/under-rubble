@@ -20,7 +20,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 19;
+inline constexpr std::uint32_t saveVersion = 20;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -40,34 +40,51 @@ struct Job {
    * have enough wood, going on to the next nearest, and is only ever a need. Craft puts down a workbench,
    * making one first if they have to, makes a pickaxe at it and picks it up again. That's only ever a need
    * too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is only where
-   * they were to be by then. */
-  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft, make };
+   * they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out
+   * of the main chest, which is where it's at. Build is a goal, as in goals.cpp: it's never done as it is,
+   * but by the steps it puts in front of it. */
+  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft, make, wall, fetch, build };
   Kind kind;
   Point at;
   /** What to place or make, or air for the other kinds */
   Tile material = Tile::air;
   /** What it's for. Work is what they were told to do. A need is something they thought of themselves, which
    * has to be done before the job behind it can be, such as unloading when their bag is full. Back is the
-   * walk from there to where they put that job off. See putOff(). */
-  enum class Part : std::uint8_t { work, need, back };
+   * walk from there to where they put that job off. See putOff(). A step is towards the goal right behind it,
+   * and which one comes next is worked out only once it's done, or can't be. */
+  enum class Part : std::uint8_t { work, need, back, step };
   Part part = Part::work;
-  /** What to clear, from its top left, and which side they started from. They take it a row at a time from
-   * the top, there and back, so that they always have a floor and never have to climb. */
+  /** What to clear, or the inside of what to build, from its top left. For a build fromRight is whether the
+   * door is on that side, and for a clear it's which side they started from. They take it a row at a time
+   * from the top, there and back, so that they always have a floor and never have to climb. */
   Point corner{};
   Size size{};
   bool fromRight = false;
   /** Whether they're going over it again, for holes in the floor that they had nothing to fill with the first
    * time. They only do so once, so that it always ends. */
   bool again = false;
+  /** For a goal, the least there has been left to do, and how many steps they've taken since without getting
+   * further, as they give up after a while */
+  std::uint32_t left = UINT32_MAX;
+  std::uint32_t tries = 0;
 
   void fields(this auto& self, auto& visit) {
     visit(self.kind, self.at, self.material, self.part);
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
+    if (self.kind == Kind::build) visit(self.corner, self.size, self.fromRight, self.left, self.tries);
   }
 
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
+  /** Whether it needs something on them to put somewhere */
+  [[nodiscard]] bool places() const { return kind == Kind::place || kind == Kind::wall; }
+  /** Where the door goes in what they're to build, by its bottom left, and whether a tile is in the way in */
+  [[nodiscard]] Point door() const;
+  [[nodiscard]] bool doorway(Point tile) const;
+  /** Whether a tile is in what they're to build, walls and all, or only in its floor, walls or roof */
+  [[nodiscard]] bool covers(Point tile) const;
+  [[nodiscard]] bool keeps(Point tile) const;
   /** Whether a tile is in the floor of what they're to clear, in the part they're done with */
   [[nodiscard]] bool floored(Point tile) const;
   /** Whether a tile is in the part of it that they've been over */
@@ -93,11 +110,14 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::gather: return "gather";
   case Job::Kind::craft: return "craft";
   case Job::Kind::make: return "make";
+  case Job::Kind::wall: return "wall";
+  case Job::Kind::fetch: return "fetch";
+  case Job::Kind::build: return "build";
   }
   return {};
 }
 constexpr Job::Kind lastOf(Job::Kind) { return lastNamed<Job::Kind>(); }
-constexpr Job::Part lastOf(Job::Part) { return Job::Part::back; }
+constexpr Job::Part lastOf(Job::Part) { return Job::Part::step; }
 
 /** Puts off the first job, for someone here to see to a need before it, and then come back. A need can be put
  * off for another in the same way, to any depth. If they were only on their way back, they come back to here
@@ -106,7 +126,8 @@ void putOff(std::deque<Job>& jobs, Job need, Point here);
 /** Gives up on the first job, which is a need, and on what it was for, or they'd only put that off again. If
  * that was a need too, what it was for goes as well. */
 void giveUpNeed(std::deque<Job>& jobs);
-/** Whether every need has a way back and then a job behind it, as the two above count on */
+/** Whether every need has a way back and then a job behind it, as the two above count on, and every step a
+ * goal */
 [[nodiscard]] bool inOrder(const std::deque<Job>& jobs);
 
 /** A sapling in the ground. Nothing happens to it until the tick it grows. */
@@ -162,7 +183,13 @@ struct Person {
           self.nextWood);
   }
 };
-/** The same for what someone is doing, and DOING in src/core.ts */
+/** Whether someone here is in the right spot to place a tile. They can do it where they stand, and end up on
+ * top of it, which is the way to fill a deep hole, or to get out of one. */
+bool placesFrom(World& world, Point from, Point target, Tile what);
+/** What they carry that can be stood on and that they'd miss least, which is whatever is quickest to dig, and
+ * what someone made only when there's nothing else. Air if they have none. */
+Tile leastMissed(const Person& person);
+/** The same as for jobs, for what someone is doing, and DOING in src/core.ts */
 constexpr std::string_view nameOf(Person::Doing doing) {
   switch (doing) {
   case Person::Doing::nothing: return "nothing";
@@ -174,6 +201,15 @@ constexpr std::string_view nameOf(Person::Doing doing) {
   return {};
 }
 constexpr Person::Doing lastOf(Person::Doing) { return lastNamed<Person::Doing>(); }
+
+/** Somewhere closed in: solid tiles or doors all around, a wall behind all of it, and a door to get in by.
+ * Nothing keeps these. They're worked out from the land when asked for. */
+struct Room {
+  std::vector<Point> tiles;
+  std::uint32_t doors = 0;
+  std::uint32_t beds = 0;
+  std::uint32_t torches = 0;
+};
 
 /** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
 class Sim {
@@ -205,6 +241,9 @@ public:
 
   /** The foot of the tree in a column, if there's one on the ground */
   std::optional<Point> treeIn(std::int32_t x);
+
+  /** The room that a tile is in, if it's in one. A tile of a door is in none. */
+  std::optional<Room> roomAt(Point at);
 
   /** Who is in a chunk */
   [[nodiscard]] const Presence::Here& in(Place place) const { return presence.in(place); }
@@ -269,6 +308,26 @@ private:
   /** How long the tile that a job is for takes to dig, or the thing there takes to come down, or 0 if there's
    * nothing to do */
   std::uint32_t workAt(const Job& job, Point at);
+  /** Whether something could be placed somewhere, if anyone had it, and the same for a wall behind */
+  bool hasSpot(Tile what, Point at);
+  bool hasWallSpot(Point at);
+  /** Whether the door is in, of what a job is to build */
+  bool hasDoor(const Job& job);
+  /** What to do next towards someone's first job, which is a goal */
+  struct Next {
+    /** Wait is for others who are on the rest of it, and stuck is when there's no more they can do */
+    enum class What : std::uint8_t { step, wait, done, stuck };
+    What what;
+    Job step{};
+  };
+  Next nextStep(Person& person, std::uint32_t number);
+  /** The next step to getting some of a material: make it, fetch it, or get what it's made from first.
+   * Nothing if they know of no way. */
+  std::optional<Job> obtain(const Person& person, Tile what);
+  /** Which of some steps can be done from nearest by, going by open ways, or null */
+  const Job* nearest(const Person& person, std::span<const Job> jobs);
+  /** The tiles that others around a goal are seeing to */
+  [[nodiscard]] std::vector<Point> claims(const Job& goal, std::uint32_t by) const;
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
   /** Where the floor is missing under the tile they've just cleared, if it's in the last row */

@@ -3,7 +3,7 @@ import type { Person, Plan, Point } from './core.ts';
 
 const LEGIBLE = 12; // pixels a tile, before the jobs are numbered
 const PATH = '#ff5fa2';
-export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a', clear: '#ffd94f', gather: '#5fc46b', craft: '#e24a3a', make: '#d9a55f' } as const;
+export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a', clear: '#ffd94f', gather: '#5fc46b', craft: '#e24a3a', make: '#d9a55f', wall: '#9be37a', fetch: '#e0803a', build: '#c79bff' } as const;
 
 /** What they're at, and how it goes */
 export interface Summary {

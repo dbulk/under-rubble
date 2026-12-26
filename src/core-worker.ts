@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Carried, type Order, type Person, type Plan, type Point, type Sim, type Stack } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Carried, type Order, type Person, type Plan, type Point, type Room, type Sim, type Stack } from './core.ts';
 import { Busywork } from './busywork.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
@@ -18,6 +18,8 @@ export type Request =
   | { readonly type: 'order' } & Omit<Order, 'tick'>
   /** Whose news to send, wherever they are */
   | { readonly type: 'choose', readonly person: number }
+  /** Which tile the mouse is over, to say what room it's in */
+  | { readonly type: 'point', readonly at: Point | undefined }
   | { readonly type: 'find', readonly person: number }
   | { readonly type: 'play', readonly on: boolean }
   /** One tick, and no more until it's told to play */
@@ -36,6 +38,8 @@ export interface News {
   readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined, readonly carried: Carried | undefined }
   /** What's in the main chest, on screen or not */
   readonly chest: readonly Stack[]
+  /** The one the mouse is in */
+  readonly room: Room | undefined
   /** Those given since the last news */
   readonly orders: readonly Order[]
   /** Chunks being watched that are new or have changed */
@@ -79,7 +83,8 @@ let changed = false; // that it was given other orders too
 let speed = 1;
 let orders: Order[] = []; // that the page hasn't been told of
 let chosen = 1;
-let untold = false; // that someone else was chosen
+let pointed: Point | undefined;
+let untold = false; // that someone else was chosen, or somewhere else pointed at
 let playing = true;
 let due = 0; // when the next tick is
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -162,7 +167,7 @@ function turn (step = false): void {
   }
   if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold) {
     const crowd = watch.crowd();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), room: pointed && sim.roomAt(pointed.x, pointed.y), orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
@@ -240,6 +245,10 @@ async function handle (request: Request): Promise<void> {
       break;
     case 'choose':
       chosen = request.person;
+      untold = true;
+      break;
+    case 'point':
+      pointed = request.at;
       untold = true;
       break;
     case 'find': find(request.person); break;

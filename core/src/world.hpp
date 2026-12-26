@@ -47,6 +47,9 @@ public:
   /** Digs or builds a tile. Who did it is their number, from 1. */
   void set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who);
 
+  /** Builds the wall behind a tile */
+  void setBack(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who);
+
   /** The thing that takes up a tile, or null. It's only good until something changes. */
   [[nodiscard]] const Thing* thingAt(std::int32_t x, std::int32_t y);
   /** Puts one where there's room for it */
