@@ -1,7 +1,8 @@
-// Goals: jobs that say how the world should be, and not what to do. Whenever someone comes to one, it looks
-// at the world and puts the next step towards it in front, which is a job like any other, and can be another
-// goal. So nothing keeps a plan. Several can work on the same one, and it copes with whatever changes.
-#include "sim.hpp"
+// Goals: jobs that say how the world should be, and not what to do. What each one wants is a list in
+// goals.hpp. Whenever someone comes to one, it looks at the world and puts the next step towards it in front,
+// which is a job like any other, and can be another goal. So nothing keeps a plan. Several can work on the
+// same one, and it copes with whatever changes.
+#include "goals.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -52,17 +53,16 @@ Point Job::door() const {
 
 bool Job::doorway(Point tile) const {
   const auto foot = door();
-  return kind == Kind::build && tile.x == foot.x && tile.y <= foot.y &&
-         tile.y > foot.y - core::kind(Tile::door).tall;
+  return isGoal() && tile.x == foot.x && tile.y <= foot.y && tile.y > foot.y - core::kind(Tile::door).tall;
 }
 
 bool Job::covers(Point tile) const {
   const bool inside = tile.x >= corner.x && tile.x < corner.x + size.wide && tile.y >= corner.y &&
                       tile.y < corner.y + size.tall;
-  return kind == Kind::build && (inside || around(*this, tile));
+  return isGoal() && (inside || around(*this, tile));
 }
 
-bool Job::keeps(Point tile) const { return kind == Kind::build && around(*this, tile) && !doorway(tile); }
+bool Job::keeps(Point tile) const { return isGoal() && around(*this, tile) && !doorway(tile); }
 
 bool Sim::hasDoor(const Job& job) {
   const auto at = job.door();
@@ -116,10 +116,14 @@ std::optional<Job> Sim::obtain(const Person& person, Tile what) {
   if (hoard.count(what) > 0)
     return step(bag.hasRoom(what) ? Job{.kind = Job::Kind::fetch, .at = home, .material = what} : unload);
   if (recipe != nullptr) {
+    std::optional<Job> first;
     for (const auto& part : recipe->from) {
-      if (bag.count(part.what) < part.needs) return obtain(person, part.what);
+      if (bag.count(part.what) >= part.needs) continue;
+      const auto job = obtain(person, part.what);
+      if (!job) return std::nullopt; // so there's no use in getting the rest
+      if (!first) first = job;
     }
-    return step(unload); // as all that's missing is room for it
+    return first ? first : step(unload); // as all that's missing is room for it
   }
   if (what != Tile::trunk) return std::nullopt;
   if (!bag.hasRoom(what)) return step(unload);
@@ -147,8 +151,8 @@ const Job* Sim::nearest(const Person& person, std::span<const Job> jobs) {
   return found;
 }
 
-std::vector<Point> Sim::claims(const Job& goal, std::uint32_t by) const {
-  std::vector<Point> found;
+std::vector<Job> Sim::claims(const Job& goal, std::uint32_t by) const {
+  std::vector<Job> found;
   const auto first = World::placeOf(goal.corner.x - 1, goal.corner.y - 1);
   const auto last = World::placeOf(goal.corner.x + goal.size.wide, goal.corner.y + goal.size.tall);
   for (auto y = first.y; y <= last.y; ++y) {
@@ -156,11 +160,109 @@ std::vector<Point> Sim::claims(const Job& goal, std::uint32_t by) const {
       for (const auto number : presence.in({x, y}).people) {
         const auto& jobs = people[number - 1].jobs;
         if (number == by || jobs.empty() || jobs.front().part != Job::Part::step) continue;
-        if (goal.covers(jobs.front().at)) found.push_back(jobs.front().at);
+        // One that's a goal is only waiting
+        if (!jobs.front().isGoal() && goal.covers(jobs.front().at)) found.push_back(jobs.front());
       }
     }
   }
   return found;
+}
+
+void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
+  using Kind = Job::Kind;
+  using What = Want::What;
+  const auto [left, top] = goal.corner;
+  const auto right = left + goal.size.wide - 1, bottom = top + goal.size.tall - 1;
+  const auto add = [&](const Job& job) {
+    lack.jobs.push_back(job);
+    ++lack.count;
+  };
+  const auto eachInside = [&](const auto& see) {
+    for (auto y = top; y <= bottom; ++y) {
+      for (auto x = left; x <= right; ++x) see(Point{x, y});
+    }
+  };
+  // Digs whatever is where something has to go, or else puts it there
+  const auto put = [&](Point at, Tile what) {
+    const bool full = !empty(world.front(at.x, at.y)) || world.thingAt(at.x, at.y) != nullptr;
+    return full ? Job{.kind = Kind::dig, .at = at} : Job{.kind = Kind::place, .at = at, .material = what};
+  };
+  const auto inTheWay = [&](Point at) { return !empty(world.front(at.x, at.y)) && !climbs(world, at); };
+
+  switch (want.what) {
+  case What::closed: {
+    // A corner that's closed off already can't be reached, and nothing gets in by it
+    const auto closedOff = [&](Point at) {
+      const Point beside{std::clamp(at.x, left, right), at.y}, over{at.x, std::clamp(at.y, top, bottom)};
+      return beside.x != at.x && over.y != at.y && blocked(world, beside) && blocked(world, over);
+    };
+    for (const auto at : shellOf(goal)) {
+      if (!blocked(world, at) && !closedOff(at)) add(put(at, goal.material));
+    }
+    break;
+  }
+  case What::open:
+    eachInside([&](Point at) {
+      if (inTheWay(at) && core::kind(world.front(at.x, at.y)).digging > 0) add({.kind = Kind::dig, .at = at});
+    });
+    break;
+  case What::backed:
+    eachInside([&](Point at) {
+      if (world.back(at.x, at.y) != Tile::air) return;
+      if (inTheWay(at)) {
+        ++lack.count; // for when that's gone
+      } else {
+        add({.kind = Kind::wall, .at = at, .material = goal.material});
+      }
+    });
+    break;
+  case What::bare:
+    eachInside([&](Point at) {
+      if (climbs(world, at)) add({.kind = Kind::dig, .at = at});
+    });
+    break;
+  case What::has: {
+    if (want.thing == Tile::door) {
+      if (hasDoor(goal)) break;
+      const auto foot = goal.door();
+      const auto lower = put(foot, Tile::door), upper = put({foot.x, foot.y - 1}, Tile::door);
+      add(lower.kind == Kind::place && upper.kind == Kind::dig ? upper : lower);
+      break;
+    }
+    // Any spot will do, from the top, so that a torch goes up on the wall
+    bool there = false;
+    std::vector<Job> spots;
+    eachInside([&](Point at) {
+      const auto* thing = world.thingAt(at.x, at.y);
+      there |= thing != nullptr && thing->what == want.thing;
+      if (at.x + core::kind(want.thing).wide - 1 <= right && hasSpot(want.thing, at))
+        spots.push_back({.kind = Kind::place, .at = at, .material = want.thing});
+    });
+    if (there) break;
+    lack.jobs.insert(lack.jobs.end(), spots.begin(), spots.end());
+    ++lack.count;
+    break;
+  }
+  case What::goal: {
+    const Job inner{.kind = want.goal,
+                    .at = goal.corner,
+                    .material = goal.material,
+                    .corner = goal.corner,
+                    .size = goal.size,
+                    .fromRight = goal.fromRight};
+    if (!achieved(inner)) add(inner);
+    break;
+  }
+  }
+}
+
+bool Sim::achieved(const Job& goal) {
+  return std::ranges::all_of(wantsOf(goal.kind), [&](const Want& want) {
+    if (!want.needed) return true;
+    Lack lack;
+    addLack(goal, want, lack);
+    return lack.count == 0;
+  });
 }
 
 Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
@@ -177,80 +279,65 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
     job.part = Job::Part::step;
     return Next{.what = What::step, .step = job};
   };
-  // Digs whatever is where something has to go, or else puts it there
-  const auto want = [&](Point at, Tile what) {
-    const bool full = !empty(world.front(at.x, at.y)) || world.thingAt(at.x, at.y) != nullptr;
-    return full ? Job{.kind = Kind::dig, .at = at} : Job{.kind = Kind::place, .at = at, .material = what};
-  };
 
-  std::vector<Job> wanted, extra;
-  std::uint32_t missing = 0;
-  // A corner that's closed off already can't be reached, and nothing gets in by it
-  const auto closedOff = [&](Point at) {
-    const Point beside{std::clamp(at.x, left, right), at.y}, over{at.x, std::clamp(at.y, top, bottom)};
-    return beside.x != at.x && over.y != at.y && blocked(world, beside) && blocked(world, over);
-  };
-  for (const auto at : shellOf(goal)) {
-    if (!blocked(world, at) && !closedOff(at)) wanted.push_back(want(at, goal.material));
+  // What's left to do, a stage at a time. Anything in an earlier one counts for more than all of the next.
+  std::vector<Lack> stages(1);
+  for (const auto& want : wantsOf(goal.kind)) {
+    if (want.then) stages.emplace_back();
+    addLack(goal, want, stages.back());
+    stages.back().needed |= want.needed;
   }
-  const auto foot = goal.door();
-  if (!hasDoor(goal)) {
-    auto what = want(foot, Tile::door);
-    if (what.kind == Kind::place) {
-      const auto upper = want({foot.x, foot.y - 1}, Tile::door);
-      if (upper.kind == Kind::dig) what = upper;
-    }
-    wanted.push_back(what);
-  }
-  for (auto y = top; y <= bottom; ++y) {
-    for (auto x = left; x <= right; ++x) {
-      const auto front = world.front(x, y);
-      const Point at{x, y};
-      if (climbs(world, at)) extra.push_back({.kind = Kind::dig, .at = at});
-      if (!empty(front) && !climbs(world, at)) {
-        if (core::kind(front).digging > 0) wanted.push_back({.kind = Kind::dig, .at = at});
-        if (world.back(x, y) == Tile::air) ++missing; // for when that's gone
-      } else if (world.back(x, y) == Tile::air) {
-        wanted.push_back({.kind = Kind::wall, .at = at, .material = goal.material});
-      }
-    }
-  }
-  missing += static_cast<std::uint32_t>(wanted.size());
+  std::uint32_t toDo = 0;
+  for (const auto& stage : stages) toDo = toDo * (static_cast<std::uint32_t>(wide * tall) + 1) + stage.count;
+  if (toDo == 0) return {.what = What::done};
+  const auto now = std::ranges::find_if(stages, [](const Lack& stage) { return !stage.jobs.empty(); });
+  if (now == stages.end()) return {.what = What::stuck};
+  auto& todo = now->jobs;
+  // When there's no more they can do, it's as good as done if all it needs is so
+  const bool lacking =
+      std::ranges::any_of(stages, [](const Lack& stage) { return stage.needed && stage.count > 0; });
+  const auto noMore = lacking ? What::stuck : What::done;
+  if (const auto inner = std::ranges::find_if(todo, &Job::isGoal); inner != todo.end()) return step(*inner);
   // Out with what's in the way first
-  std::ranges::stable_partition(wanted, [](const Job& job) { return job.kind == Kind::dig; });
-  if (missing == 0 && extra.empty()) return {.what = What::done};
+  std::ranges::stable_partition(todo, [](const Job& job) { return job.kind == Kind::dig; });
 
-  // The ladders come down only once they're of no more use
-  const auto& todo = wanted.empty() ? extra : wanted;
   const auto ready = [&](const Job& job) {
     return job.kind == Kind::dig ||
            (job.kind == Kind::wall ? hasWallSpot(job.at) : hasSpot(job.material, job.at));
   };
   const auto claimed = claims(goal, number);
-  if (wanted.empty() && std::ranges::any_of(claimed, [&](Point at) { return !climbs(world, at); }))
+  // Others may still need what the next stage would change, such as the ladders
+  if (now != stages.begin() && std::ranges::any_of(claimed, [&](const Job& claim) {
+        return !std::ranges::contains(todo, claim.at, &Job::at);
+      }))
     return {.what = What::wait};
+  const auto isClaimed = [&](const Job& job) {
+    return std::ranges::any_of(claimed, [&](const Job& claim) {
+      // One of a thing is enough, wherever it goes
+      return claim.at == job.at ||
+             (claim.kind == Kind::place && isThing(claim.material) && claim.material == job.material);
+    });
+  };
   std::vector<Job> able;
   std::ranges::copy_if(todo, std::back_inserter(able),
-                       [&](const Job& job) { return ready(job) && !std::ranges::contains(claimed, job.at); });
-  if (able.empty()) return {.what = claimed.empty() ? What::stuck : What::wait};
+                       [&](const Job& job) { return ready(job) && !isClaimed(job); });
+  if (able.empty()) return {.what = claimed.empty() ? noMore : What::wait};
   // The nearest they can get to, or else the first there is, to find a way to. Digging comes before the rest.
   const auto digs = std::ranges::count(able, Kind::dig, &Job::kind);
   const auto* near = nearest(person, std::span(able).first(static_cast<std::size_t>(digs)));
   if (near == nullptr) near = nearest(person, std::span(able).subspan(static_cast<std::size_t>(digs)));
   const auto* next = near != nullptr ? near : &able.front();
 
-  const auto toDo =
-      missing * (static_cast<std::uint32_t>(wide * tall) + 1) + static_cast<std::uint32_t>(extra.size());
   if (toDo < goal.left) {
     goal.left = toDo;
     goal.tries = 0;
   } else if (++goal.tries > 40 + 4 * static_cast<std::uint32_t>(tall)) { // enough to climb up, or go for wood
-    return {.what = What::stuck};
+    return {.what = noMore};
   }
 
   const auto get = [&](Tile what) {
     const auto job = obtain(person, what);
-    return job ? step(*job) : Next{.what = What::stuck};
+    return job ? step(*job) : Next{.what = noMore};
   };
   if (next->kind != Kind::dig && !person.carried.has(next->material)) return get(next->material);
   if (near != nullptr) return step(*next);
@@ -261,7 +348,7 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
       while (entry.y > top && blocked(world, entry)) --entry.y;
       if (!blocked(world, entry)) return step({.kind = Kind::walk, .at = entry});
     }
-    return next->kind == Kind::dig ? step(*next) : Next{.what = What::stuck}; // which digs its own way
+    return next->kind == Kind::dig ? step(*next) : Next{.what = noMore}; // which digs its own way
   }
   // It's too high, so they put up a ladder under it, or beside that if something's in the way
   const auto under = std::clamp(next->at.x, left, right);
@@ -274,7 +361,7 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
     if (nearest(person, std::span(&climb, 1)) == nullptr) continue;
     return person.carried.has(Tile::ladder) ? step(climb) : get(Tile::ladder);
   }
-  return next->kind == Kind::dig ? step(*next) : Next{.what = What::stuck};
+  return next->kind == Kind::dig ? step(*next) : Next{.what = noMore};
 }
 
 }

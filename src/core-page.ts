@@ -332,7 +332,7 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
 
 const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
   ask({ type: 'order', person: chosen, ...wanted });
-}, { make: RECIPES, wall: SOLIDS, build: SOLIDS });
+}, { make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS });
 
 function choose (number: number): void {
   chosen = number;

@@ -14,6 +14,7 @@ const LINES = {
   wall: 'M4 5h16v14H4zM4 12h16M10 5v7M15 12v7',
   fetch: 'M12 13V3M8 7l4-4 4 4M4 14v6h16v-6',
   build: 'M3 12l9-8 9 8M6 10v10h12V10M10 20v-6h4v6',
+  home: 'M3 12l9-8 9 8M6 10v10h12V10M8 17v-4M8 16h8v1M12 16v-2h4v2',
   make: 'M4 20l9-9M9 5l10 10 2-4-8-8z'
 };
 

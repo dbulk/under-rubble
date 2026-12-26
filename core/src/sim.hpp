@@ -41,9 +41,22 @@ struct Job {
    * making one first if they have to, makes a pickaxe at it and picks it up again. That's only ever a need
    * too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is only where
    * they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out
-   * of the main chest, which is where it's at. Build is a goal, as in goals.cpp: it's never done as it is,
-   * but by the steps it puts in front of it. */
-  enum class Kind : std::uint8_t { walk, dig, unload, place, clear, gather, craft, make, wall, fetch, build };
+   * of the main chest, which is where it's at. Build and home are goals, as in goals.hpp: they're never done
+   * as they are, but by the steps they put in front of them. */
+  enum class Kind : std::uint8_t {
+    walk,
+    dig,
+    unload,
+    place,
+    clear,
+    gather,
+    craft,
+    make,
+    wall,
+    fetch,
+    build,
+    home
+  };
   Kind kind;
   Point at;
   /** What to place or make, or air for the other kinds */
@@ -51,10 +64,10 @@ struct Job {
   /** What it's for. Work is what they were told to do. A need is something they thought of themselves, which
    * has to be done before the job behind it can be, such as unloading when their bag is full. Back is the
    * walk from there to where they put that job off. See putOff(). A step is towards the goal right behind it,
-   * and which one comes next is worked out only once it's done, or can't be. */
+   * and which one comes next is worked out only once it's done, or can't be. It can be a goal too. */
   enum class Part : std::uint8_t { work, need, back, step };
   Part part = Part::work;
-  /** What to clear, or the inside of what to build, from its top left. For a build fromRight is whether the
+  /** What to clear, or the inside of what to build, from its top left. For a goal fromRight is whether the
    * door is on that side, and for a clear it's which side they started from. They take it a row at a time
    * from the top, there and back, so that they always have a floor and never have to climb. */
   Point corner{};
@@ -71,9 +84,10 @@ struct Job {
   void fields(this auto& self, auto& visit) {
     visit(self.kind, self.at, self.material, self.part);
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
-    if (self.kind == Kind::build) visit(self.corner, self.size, self.fromRight, self.left, self.tries);
+    if (self.isGoal()) visit(self.corner, self.size, self.fromRight, self.left, self.tries);
   }
 
+  [[nodiscard]] bool isGoal() const { return kind == Kind::build || kind == Kind::home; }
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
@@ -113,6 +127,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::wall: return "wall";
   case Job::Kind::fetch: return "fetch";
   case Job::Kind::build: return "build";
+  case Job::Kind::home: return "home";
   }
   return {};
 }
@@ -126,6 +141,8 @@ void putOff(std::deque<Job>& jobs, Job need, Point here);
 /** Gives up on the first job, which is a need, and on what it was for, or they'd only put that off again. If
  * that was a need too, what it was for goes as well. */
 void giveUpNeed(std::deque<Job>& jobs);
+/** Gives up on the first job, which is a goal, and on any that it was a step towards */
+void giveUpGoal(std::deque<Job>& jobs);
 /** Whether every need has a way back and then a job behind it, as the two above count on, and every step a
  * goal */
 [[nodiscard]] bool inOrder(const std::deque<Job>& jobs);
@@ -210,6 +227,8 @@ struct Room {
   std::uint32_t beds = 0;
   std::uint32_t torches = 0;
 };
+
+struct Want; // in goals.hpp
 
 /** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
 class Sim {
@@ -321,13 +340,24 @@ private:
     Job step{};
   };
   Next nextStep(Person& person, std::uint32_t number);
+  /** What isn't as a goal wants it: the jobs that would make it so, and how much there is in all, as some of
+   * it can't be seen to until something else has been */
+  struct Lack {
+    std::vector<Job> jobs;
+    std::uint32_t count = 0;
+    /** Whether any of it is needed */
+    bool needed = false;
+  };
+  void addLack(const Job& goal, const Want& want, Lack& lack);
+  /** Whether everything that a goal needs is so */
+  bool achieved(const Job& goal);
   /** The next step to getting some of a material: make it, fetch it, or get what it's made from first.
    * Nothing if they know of no way. */
   std::optional<Job> obtain(const Person& person, Tile what);
   /** Which of some steps can be done from nearest by, going by open ways, or null */
   const Job* nearest(const Person& person, std::span<const Job> jobs);
-  /** The tiles that others around a goal are seeing to */
-  [[nodiscard]] std::vector<Point> claims(const Job& goal, std::uint32_t by) const;
+  /** The steps that others around a goal are on */
+  [[nodiscard]] std::vector<Job> claims(const Job& goal, std::uint32_t by) const;
   /** Whether a job to place something could be done now, by someone in the right spot */
   bool canPlace(const Person& person, const Job& job);
   /** Where the floor is missing under the tile they've just cleared, if it's in the last row */
