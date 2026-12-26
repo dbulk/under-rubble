@@ -93,6 +93,25 @@ bool possible(const Chunk& chunk) {
   if (chunk.changes == 0) return false;
   for (std::size_t at = 0; at < chunkTiles; ++at) {
     if (chunk.water.get(at) > fullOfWater) return false;
+    if (isThing(chunk.front.get(at)) || isThing(chunk.back.get(at))) return false;
+  }
+  return true;
+}
+
+/** Whether each thing is where it says, over empty tiles and no other thing */
+bool possible(World& world, Place place) {
+  for (const auto& thing : world.chunk(place).things) {
+    if (!isThing(thing.what) || World::placeOf(thing.x, thing.y) != place) return false;
+  }
+  for (const auto& thing : world.chunk(place).things) {
+    const auto [what, left, bottom, by] = thing;
+    for (auto y = bottom; y > bottom - kind(what).tall; --y) {
+      for (auto x = left; x < left + kind(what).wide; ++x) {
+        const auto* there = world.thingAt(x, y);
+        if (world.front(x, y) != Tile::air || there == nullptr || there->x != left || there->y != bottom)
+          return false;
+      }
+    }
   }
   return true;
 }
@@ -178,6 +197,9 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
   if (!std::ranges::all_of(sim.orders, [&sim](const auto& each) { return sim.takes(each.second); }))
     return std::nullopt;
   if (!std::ranges::all_of(sim.plants, [&sim](const auto& each) { return sim.possible(each.second); }))
+    return std::nullopt;
+  if (!std::ranges::all_of(sim.world.changed(),
+                           [&sim](Place place) { return core::possible(sim.world, place); }))
     return std::nullopt;
   sim.presence = {};
   std::uint32_t number = 0;

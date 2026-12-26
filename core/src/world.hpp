@@ -47,6 +47,15 @@ public:
   /** Digs or builds a tile. Who did it is their number, from 1. */
   void set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who);
 
+  /** The thing that takes up a tile, or null. It's only good until something changes. */
+  [[nodiscard]] const Thing* thingAt(std::int32_t x, std::int32_t y);
+  /** Puts one where there's room for it */
+  void put(const Thing& thing);
+  /** Takes away the one that takes up a tile */
+  void take(std::int32_t x, std::int32_t y);
+  /** Those with their bottom left in a chunk, without making it */
+  [[nodiscard]] std::span<const Thing> things(Place place) const;
+
   /** The chunk at a place, made now if it isn't there. It's only good until the next forget(). */
   const Chunk& chunk(Place place) { return find(place); }
 
@@ -54,7 +63,7 @@ public:
    * looking around takes no room. */
   void look(Place place, std::span<Tile, 2 * chunkTiles> seen) const;
 
-  /** How many times a chunk has been changed, without making it */
+  /** How many times a chunk or what's in it has been changed, without making it */
   [[nodiscard]] std::uint32_t changes(Place place) const;
 
   /** Where the chunks that changed are, always in the same order */

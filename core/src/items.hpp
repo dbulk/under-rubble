@@ -17,15 +17,15 @@ namespace core {
 inline constexpr std::uint32_t personSlots = 8;
 inline constexpr std::uint32_t mostInSlot = 10;
 
-/** What's in one slot. All there is to carry so far is what tiles are made of. */
+/** What's in one slot. It's what a tile is made of, or a thing. */
 struct Stack {
   Tile what;
   std::uint32_t count;
   void fields(this auto& self, auto& visit) { visit(self.what, self.count); }
 };
 
-/** What a person carries: stacks of tiles, and the pickaxe they dig with, which takes up a slot of its own.
- * Only slots in use take any room. */
+/** What a person carries: stacks of tiles and things, and the pickaxe they dig with, which takes up a slot of
+ * its own. Only slots in use take any room. */
 class Inventory {
 public:
   explicit Inventory(std::uint32_t most) : slots(most) {}
@@ -74,7 +74,8 @@ private:
   std::uint32_t left = 0;
 };
 
-/** What the main chest holds, which has room for as much as anyone brings: how many of each kind of tile */
+/** What the main chest holds, which has room for as much as anyone brings: how many of each kind of tile and
+ * thing */
 class Hoard {
 public:
   [[nodiscard]] std::uint64_t count(Tile what) const { return counts.at(static_cast<std::size_t>(what)); }

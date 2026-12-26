@@ -23,7 +23,11 @@ enum class Tile : std::uint8_t {
   bench,
   leaves,
   sapling,
-  planks
+  planks,
+  // Things, which are never in a tile. See Thing in chunk.hpp.
+  door,
+  bed,
+  torch
 };
 
 struct Kind {
@@ -36,10 +40,13 @@ struct Kind {
   bool climbs = false;
   /** Slow to dig by hand, and wears out a pickaxe */
   bool rock = false;
+  /** How many tiles it takes up, for a thing that's put in the world over empty tiles, or 0 for a tile */
+  std::int32_t wide = 0;
+  std::int32_t tall = 0;
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 14> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 17> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -52,12 +59,18 @@ inline constexpr std::array<Kind, 14> kinds{{{"air", false, 0},
                                              {"bench", false, 10},
                                              {"leaves", false, 2},
                                              {"sapling", false, 2},
-                                             {"planks", true, 10}}};
+                                             {"planks", true, 10},
+                                             {"door", false, 10, false, false, 1, 2},
+                                             {"bed", false, 10, false, false, 2, 1},
+                                             {"torch", false, 2, false, false, 1, 1}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }
 
 constexpr const Kind& kind(Tile tile) { return kinds.at(static_cast<std::size_t>(tile)); }
+
+/** Whether it's a thing, and not what a tile is made of */
+constexpr bool isThing(Tile what) { return kind(what).wide > 0; }
 
 /** Whether something can be put where this is, with nothing dug first. Leaves just make way. */
 constexpr bool empty(Tile tile) { return tile == Tile::air || tile == Tile::leaves; }

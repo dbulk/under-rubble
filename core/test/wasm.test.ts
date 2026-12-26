@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { DOING, JOBS, ORDERS, RECIPES, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
+import { DOING, JOBS, ORDERS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -153,8 +153,8 @@ test('the kinds of order, what each takes, the tiles, the jobs and what someone 
   const start = core.sim_definitions();
   const bytes = new Uint8Array(core.memory.buffer);
   const theirs = new TextDecoder().decode(bytes.subarray(start, bytes.indexOf(0, start))).split('\n');
-  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['tools', ...TOOLS].join(' '), ['recipes', ...RECIPES].join(' ')];
-  assert.deepEqual(ours, theirs, 'ORDERS, TILES, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp, and TOOLS and RECIPES tools.hpp and recipes.hpp');
+  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['things', ...Object.entries(THINGS).map(([what, { wide, tall }]) => `${what}:${wide}x${tall}`)].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['tools', ...TOOLS].join(' '), ['recipes', ...RECIPES].join(' ')];
+  assert.deepEqual(ours, theirs, 'ORDERS, TILES, THINGS, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp, and TOOLS and RECIPES tools.hpp and recipes.hpp');
 });
 
 test('a damaged save is refused, and the next one still loads', async () => {

@@ -1699,12 +1699,12 @@ TEST_CASE("told to cut a tree and make ladders, they climb out of a pit with the
     CAPTURE(seed);
     Sim sim(seed);
     const auto& recipe = *core::recipeFor(Tile::ladder);
-    cutFor(sim, recipe.needs);
+    cutFor(sim, recipe.from[0].needs);
     const auto wood = miner(sim).carried.count(Tile::trunk);
     sim.order({sim.now() + 1, 1, Kind::make, {}, Tile::ladder});
     settle(sim);
     CHECK(ladders(sim) == recipe.count);
-    CHECK(miner(sim).carried.count(Tile::trunk) == wood - recipe.needs);
+    CHECK(miner(sim).carried.count(Tile::trunk) == wood - recipe.from[0].needs);
     const auto top = ground(seed, pitLeft).y;
     pit(sim, pitLeft, 1, top, deep);
     line(sim, 1, deep, Tile::bedrock); // so that ladders are the only way
@@ -1785,4 +1785,154 @@ TEST_CASE("making things carries on from a save at any tick") {
     }
   }
   CHECK(ladders(sim) == 10);
+}
+
+namespace {
+
+/** What's in a tile, thing or not */
+Tile whatIn(Sim& sim, Point at) {
+  const auto* thing = sim.land().thingAt(at.x, at.y);
+  return thing != nullptr ? thing->what : sim.land().front(at.x, at.y);
+}
+
+void place(Sim& sim, Point at, Tile what) { sim.order({sim.now() + 1, 1, Kind::place, at, what}); }
+
+/** A flat place with a floor of stone, open sky over it, and them standing at the left of it */
+Point flat(Sim& sim, std::int32_t wide) {
+  const auto at = miner(sim).at;
+  for (auto x = at.x; x < at.x + wide; ++x) {
+    for (auto y = at.y - 8; y <= at.y; ++y) sim.land().set(x, y, Tile::air, 1);
+    sim.land().set(x, at.y + 1, Tile::stone, 1);
+  }
+  return at;
+}
+
+}
+
+TEST_CASE("told what to make and where to put it, they build a house with a door, a bed and a torch") {
+  Sim sim(1);
+  const auto start = flat(sim, 14);
+  const auto left = start.x + 4, floor = start.y;
+  const auto right = left + 6, roof = floor - 2;
+  const auto make = [&](Tile what) { sim.order({sim.now() + 1, 1, Kind::make, {}, what}); };
+  for (int i = 0; i < 2; ++i) giveOf(sim, Tile::trunk);
+  giveOf(sim, Tile::coal);
+  giveOf(sim, Tile::earth);
+  // In an order that leaves a slot for each
+  for (const auto what : {Tile::planks, Tile::planks, Tile::door, Tile::bed, Tile::torch, Tile::planks})
+    make(what);
+  place(sim, {left + 1, floor}, Tile::bed);
+  place(sim, {left + 4, floor}, Tile::torch);
+  place(sim, {right, floor}, Tile::door);
+  place(sim, {left, floor}, Tile::planks);
+  place(sim, {left - 1, floor}, Tile::earth); // a step up, to take away after
+  place(sim, {left, floor - 1}, Tile::planks);
+  // From on top of the wall, or they couldn't get up to the rest of the roof
+  sim.order({sim.now() + 1, 1, Kind::walk, {left, roof}});
+  for (auto x = left; x <= right; ++x) place(sim, {x, roof}, Tile::planks);
+  // Back over the roof, as to dig they'd go straight through the house
+  sim.order({sim.now() + 1, 1, Kind::walk, {left - 2, floor}});
+  sim.order({sim.now() + 1, 1, Kind::dig, {left - 1, floor}});
+  settle(sim);
+  sim.order({sim.now() + 1, 0, Kind::join, {right + 2, floor}});
+  sim.order({sim.now() + 2, 2, Kind::walk, {left + 2, floor}});
+  run(sim, 60);
+  CHECK(sim.person(2)->at == Point{left + 2, floor}); // in by the door
+
+  for (auto x = left; x <= right; ++x) CHECK(whatIn(sim, {x, roof}) == Tile::planks);
+  for (const auto y : {floor, floor - 1}) {
+    CHECK(whatIn(sim, {left, y}) == Tile::planks);
+    CHECK(whatIn(sim, {right, y}) == Tile::door);
+  }
+  for (const auto x : {left + 1, left + 2}) CHECK(whatIn(sim, {x, floor}) == Tile::bed);
+  CHECK(whatIn(sim, {left + 4, floor}) == Tile::torch);
+  CHECK(whatIn(sim, {left - 1, floor}) == Tile::air);
+  CHECK(Sim::load(sim.save()).has_value());
+}
+
+TEST_CASE("a thing needs room for all of it and a floor, and a torch only something beside it") {
+  Sim sim(1);
+  const auto at = flat(sim, 12);
+  const auto floor = at.y;
+  for (const auto what : {Tile::door, Tile::bed, Tile::torch, Tile::planks}) giveOf(sim, what);
+  sim.land().set(at.x + 3, floor - 1, Tile::planks, 1);
+  sim.land().set(at.x + 6, floor + 1, Tile::air, 1);
+  place(sim, {at.x + 3, floor}, Tile::door); // too low
+  place(sim, {at.x + 5, floor}, Tile::bed);  // half over a hole
+  place(sim, at, Tile::torch);               // where the chest is
+  settle(sim);
+  CHECK(carries(sim) == 40);
+  place(sim, {at.x + 2, floor - 1}, Tile::torch); // on the side of the planks
+  place(sim, {at.x + 1, floor - 1}, Tile::torch); // with nothing there
+  settle(sim);
+  CHECK(whatIn(sim, {at.x + 2, floor - 1}) == Tile::torch);
+  CHECK(whatIn(sim, {at.x + 1, floor - 1}) == Tile::air);
+  place(sim, {at.x + 4, floor}, Tile::door);
+  place(sim, {at.x + 4, floor - 1}, Tile::planks); // where the top of the door is
+  place(sim, {at.x + 4, floor}, Tile::bed);
+  settle(sim);
+  CHECK(whatIn(sim, {at.x + 4, floor - 1}) == Tile::door);
+  CHECK(miner(sim).carried.count(Tile::planks) == 10);
+  CHECK(miner(sim).carried.count(Tile::bed) == 10);
+}
+
+TEST_CASE("a thing comes down whole when it's dug, or when what it stands on is") {
+  Sim sim(1);
+  const auto at = flat(sim, 12);
+  giveOf(sim, Tile::bed);
+  giveOf(sim, Tile::door);
+  const auto dig = [&](Point where) {
+    sim.order({sim.now() + 1, 1, Kind::dig, where});
+    settle(sim);
+  };
+  place(sim, {at.x + 3, at.y}, Tile::bed);
+  place(sim, {at.x + 6, at.y}, Tile::door);
+  settle(sim);
+  CHECK(carries(sim) == 18);
+  dig({at.x + 4, at.y}); // the other end of it
+  CHECK(whatIn(sim, {at.x + 3, at.y}) == Tile::air);
+  CHECK(miner(sim).carried.count(Tile::bed) == 10);
+  CHECK(sim.land().front(at.x + 4, at.y + 1) == Tile::stone);
+  dig({at.x + 6, at.y + 1}); // the floor, which leaves nothing for it to stand on
+  CHECK(whatIn(sim, {at.x + 6, at.y}) == Tile::air);
+  CHECK(whatIn(sim, {at.x + 6, at.y - 1}) == Tile::air);
+  CHECK(miner(sim).carried.count(Tile::door) == 10);
+}
+
+TEST_CASE("clearing a room leaves the things in it") {
+  Sim sim(1);
+  const auto at = flat(sim, 12);
+  giveOf(sim, Tile::bed);
+  place(sim, {at.x + 3, at.y}, Tile::bed);
+  sim.order({sim.now() + 1, 1, Kind::clear, {at.x + 1, at.y - 1}, Tile::air, {8, 2}});
+  settle(sim);
+  CHECK(whatIn(sim, {at.x + 3, at.y}) == Tile::bed);
+}
+
+TEST_CASE("a thing across the edge of a chunk is found from both sides, and is still there after a save") {
+  core::World land(1);
+  land.put({.what = Tile::bed, .x = 31, .y = -200, .by = 1});
+  land.put({.what = Tile::door, .x = 40, .y = -192, .by = 1}); // its top is in the chunk above
+  CHECK(land.thingAt(30, -200) == nullptr);
+  CHECK(land.thingAt(31, -200) != nullptr);
+  CHECK(land.thingAt(32, -200) != nullptr);
+  CHECK(land.thingAt(33, -200) == nullptr);
+  CHECK(land.thingAt(40, -193) != nullptr);
+  CHECK(land.thingAt(40, -194) == nullptr);
+  CHECK(land.thingAt(40, -191) == nullptr);
+  land.take(32, -200);
+  CHECK(land.thingAt(31, -200) == nullptr);
+  CHECK(land.things(core::World::placeOf(40, -192)).size() == 1);
+
+  Sim sim(1);
+  const auto y = miner(sim).at.y - 40;
+  sim.land().put({.what = Tile::bed, .x = 31, .y = y, .by = 1});
+  auto again = Sim::load(sim.save());
+  REQUIRE(again.has_value());
+  if (again) {
+    CHECK(whatIn(*again, {32, y}) == Tile::bed);
+    CHECK(again->hash() == sim.hash());
+  }
+  sim.land().put({.what = Tile::torch, .x = 32, .y = y, .by = 1}); // in the same place
+  CHECK_FALSE(Sim::load(sim.save()).has_value());
 }
