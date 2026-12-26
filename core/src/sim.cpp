@@ -2,6 +2,7 @@
 
 #include "fields.hpp"
 #include "generate.hpp"
+#include "goals.hpp"
 #include "hash.hpp"
 #include "trees.hpp"
 
@@ -122,6 +123,11 @@ void giveUpNeed(std::deque<Job>& jobs) {
   jobs.pop_front();
 }
 
+void giveUpGoal(std::deque<Job>& jobs) {
+  while (jobs.front().part == Job::Part::step) jobs.pop_front();
+  jobs.pop_front();
+}
+
 bool inOrder(const std::deque<Job>& jobs) {
   auto before = Job::Part::work;
   for (const auto& job : jobs) {
@@ -150,9 +156,9 @@ bool Sim::takes(const Order& order) const {
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return false;
   const auto& made = core::kind(order.material);
   if (order.kind == Order::Kind::wall && !made.solid) return false;
-  if (order.kind == Order::Kind::build &&
-      (!made.solid || made.digging == 0 || order.size.wide > longestRoom || order.size.tall > longestRoom ||
-       order.size.tall < core::kind(Tile::door).tall))
+  if (const auto goal = goalFor(order.kind);
+      goal && (!made.solid || made.digging == 0 || order.size.wide > longestRoom ||
+               order.size.tall > longestRoom || !fits(*goal, order.size)))
     return false;
   if (orderKinds.at(which).size) {
     const auto [wide, tall] = order.size;
@@ -234,8 +240,9 @@ void Sim::obey(const Order& order) {
     break;
   case Order::Kind::wall: person.jobs.push_back({Job::Kind::wall, order.at, order.material}); break;
   case Order::Kind::fetch: person.jobs.push_back({Job::Kind::fetch, home, order.material}); break;
-  case Order::Kind::build: {
-    Job job{.kind = Job::Kind::build,
+  case Order::Kind::build:
+  case Order::Kind::home: {
+    Job job{.kind = goalFor(order.kind).value_or(Job::Kind::build),
             .at = order.at,
             .material = order.material,
             .corner = order.at,
@@ -854,7 +861,7 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   }
   // These are asked about every tile in sight, so they only go through the jobs if there's a room in them
   const bool clearing = std::ranges::contains(person.jobs, Job::Kind::clear, &Job::kind);
-  const bool building = std::ranges::contains(person.jobs, Job::Kind::build, &Job::kind);
+  const bool building = std::ranges::any_of(person.jobs, &Job::isGoal);
   const auto digging = [&](Point at) {
     // Nor do they go through what they're building. Until it has a door they can through what was there
     // before.
@@ -963,13 +970,16 @@ void Sim::choose(Person& person, std::uint32_t number) {
     return;
   }
   while (!person.jobs.empty()) {
-    if (person.jobs.front().kind == Job::Kind::build) {
+    if (person.jobs.front().isGoal()) {
       const auto next = nextStep(person, number);
       if (next.what == Next::What::wait) return;
       if (next.what == Next::What::step) {
         person.jobs.push_front(next.step);
-      } else {
+      } else if (next.what == Next::What::done) {
         drop(person);
+      } else {
+        giveUpGoal(person.jobs);
+        startOver(person);
       }
       continue;
     }

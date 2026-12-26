@@ -1942,14 +1942,12 @@ TEST_CASE("a thing across the edge of a chunk is found from both sides, and is s
 
 namespace {
 
-/** A build order, and then until there's nothing left to do. Returns how many ticks it took. */
-std::uint64_t build(Sim& sim, Point corner, core::Size size, Tile what, std::uint32_t miners = 1) {
-  for (std::uint32_t each = 1; each <= miners; ++each)
-    CHECK(sim.order({sim.now() + 1, each, Kind::build, corner, what, size}));
+/** Goes on until nobody has anything left to do. Returns how many ticks it took. */
+std::uint64_t settleAll(Sim& sim) {
   const auto before = sim.now();
   sim.tick();
   const auto busy = [&] {
-    for (std::uint32_t each = 1; each <= miners; ++each) {
+    for (std::uint32_t each = 1; sim.person(each) != nullptr; ++each) {
       if (!sim.person(each)->jobs.empty()) return true;
     }
     return false;
@@ -1957,6 +1955,14 @@ std::uint64_t build(Sim& sim, Point corner, core::Size size, Tile what, std::uin
   while (busy() && sim.now() < before + 20000) sim.tick();
   CHECK_FALSE(busy());
   return sim.now() - before;
+}
+
+/** A build order, and then until there's nothing left to do. Returns how many ticks it took. */
+std::uint64_t build(Sim& sim, Point corner, core::Size size, Tile what, std::uint32_t miners = 1,
+                    Kind goal = Kind::build) {
+  for (std::uint32_t each = 1; each <= miners; ++each)
+    CHECK(sim.order({sim.now() + 1, each, goal, corner, what, size}));
+  return settleAll(sim);
 }
 
 /** Whether what was asked for is a room, all of it and no more */
@@ -2091,6 +2097,84 @@ TEST_CASE("a room that can't be built is given up on, and one of no use is refus
   CHECK_FALSE(sim.roomAt(at));
 }
 
+namespace {
+
+/** Whether it's a room with one bed and one torch in it */
+bool furnished(Sim& sim, Point corner, core::Size size) {
+  const auto room = sim.roomAt(corner);
+  return built(sim, corner, size) && room && room->beds == 1 && room->torches == 1;
+}
+
+/** Puts coal in the chest, as they don't know how to look for it, and has others join the first */
+void prepare(Sim& sim, std::uint32_t miners) {
+  giveOf(sim, Tile::coal);
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  for (auto each = 1U; each < miners; ++each) sim.order({sim.now() + 1, 0, Kind::join, sim.chestAt()});
+  settle(sim);
+}
+
+}
+
+TEST_CASE("told only to make a home, they build the room and then put a bed and a torch in it") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    for (const auto miners : {1U, 4U}) {
+      for (const core::Size size : {core::Size{2, 2}, core::Size{6, 3}}) {
+        CAPTURE(seed);
+        CAPTURE(miners);
+        CAPTURE(size.wide);
+        Sim sim(seed);
+        prepare(sim, miners);
+        const Point corner{12, core::surface(seed, 12) - size.tall};
+        build(sim, corner, size, Tile::planks, miners, Kind::home);
+        CHECK(furnished(sim, corner, size));
+      }
+    }
+  }
+}
+
+TEST_CASE("a crew told of three homes makes all three, with nobody told who does what") {
+  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    prepare(sim, 6);
+    const core::Size size{5, 2};
+    std::vector<Point> corners;
+    for (const auto x : {-20, 12, 26}) corners.push_back({x, core::surface(seed, x) - size.tall});
+    for (const auto corner : corners) {
+      for (auto each = 1U; each <= 6; ++each)
+        sim.order({sim.now() + 1, each, Kind::home, corner, Tile::planks, size});
+    }
+    settleAll(sim);
+    for (const auto corner : corners) CHECK(furnished(sim, corner, size));
+  }
+}
+
+TEST_CASE("a home with a bed already in it only gets what's missing, and one that's done takes no time") {
+  Sim sim(1);
+  prepare(sim, 1);
+  const Point corner{12, core::surface(1, 12) - 2};
+  build(sim, corner, {5, 2}, Tile::planks);
+  sim.land().put({.what = Tile::bed, .x = corner.x + 1, .y = corner.y + 1, .by = 1});
+  build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home);
+  CHECK(furnished(sim, corner, {5, 2}));
+  CHECK(build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home) == 1);
+}
+
+TEST_CASE("a home is given up on where a part of it can't be had, and refused where a bed wouldn't fit") {
+  Sim sim(1);
+  const Point corner{12, core::surface(1, 12) - 2};
+  build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home); // with no coal for a torch
+  const auto room = sim.roomAt(corner);
+  REQUIRE(room);
+  if (room) {
+    CHECK(room->beds == 1);
+    CHECK(room->torches == 0);
+  }
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::home, corner, Tile::planks, {1, 2}}));
+  build(sim, {30, core::surface(1, 30) - 2}, {5, 2}, Tile::iron, 1, Kind::home); // nor any iron
+  CHECK(idle(sim));
+}
+
 TEST_CASE("someone fetches from the chest what's there, as much as fits in a slot") {
   Sim sim(1);
   giveOf(sim, Tile::coal);
@@ -2106,9 +2190,10 @@ TEST_CASE("someone fetches from the chest what's there, as much as fits in a slo
 
 TEST_CASE("building carries on from a save at any tick") {
   Sim sim(2);
+  prepare(sim, 1);
   const Point corner{12, core::surface(2, 12) - 3};
-  sim.order({1, 0, Kind::join, sim.chestAt()});
-  for (const auto each : {1U, 2U}) sim.order({2, each, Kind::build, corner, Tile::planks, {4, 3}});
+  sim.order({sim.now() + 1, 0, Kind::join, sim.chestAt()});
+  for (const auto each : {1U, 2U}) sim.order({sim.now() + 2, each, Kind::home, corner, Tile::planks, {4, 3}});
   run(sim, 2);
   while (!idle(sim) && sim.now() < 5000) {
     auto again = Sim::load(sim.save());
@@ -2119,5 +2204,6 @@ TEST_CASE("building carries on from a save at any tick") {
       REQUIRE(again->hash() == sim.hash());
     }
   }
-  CHECK(built(sim, corner, {4, 3}));
+  settleAll(sim);
+  CHECK(furnished(sim, corner, {4, 3}));
 }

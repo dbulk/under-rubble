@@ -31,3 +31,5 @@ run 1 900 1:1:give:0:0:trunk 1:1:give:0:0:coal 1:1:make:0:0:planks 1:1:make:0:0:
 save 1 500 1:1:give:0:0:trunk 1:1:give:0:0:coal 1:1:make:0:0:planks 1:1:make:0:0:planks 1:1:make:0:0:door 1:1:make:0:0:bed 1:1:make:0:0:torch 1:1:place:-2:22:bed 1:1:place:1:23:torch 1:1:place:2:22:door 600:1:dig:-1:23 600:1:walk:5:22 7af6dc42d5e7a3e6
 run 1 3300 1:0:join:0:23 2:1:build:12:20:6:3:planks 2:2:build:12:20:6:3:planks 2:1:unload:0:0 3000:1:fetch:0:0:planks 3000:1:wall:4:22:planks fda84f96a49aa4bf
 save 1 700 1:0:join:0:23 2:1:build:12:20:6:3:planks 2:2:build:12:20:6:3:planks 2:1:unload:0:0 3000:1:fetch:0:0:planks 3000:1:wall:4:22:planks 89533fbe8b7ebd90
+run 1 1500 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:home:12:20:6:3:planks 2:2:home:12:20:6:3:planks eaeb15c0e3511c40
+save 1 820 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:home:12:20:6:3:planks 2:2:home:12:20:6:3:planks 3ec6fc55c3753ccb
