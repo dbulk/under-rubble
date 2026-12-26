@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, ORDERS, RECIPES, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point } from './core.ts';
+import { CHUNK, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point, type Room } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
@@ -250,15 +250,27 @@ function frame (time: number): void {
   // Every frame, as the world can move under a mouse that doesn't
   const over = pointer && tileAt(pointer.x, pointer.y);
   const aiming = orderForm.point(over);
+  if (over?.x !== pointedAt.x || over?.y !== pointedAt.y) {
+    pointedAt = { x: over?.x, y: over?.y };
+    ask({ type: 'point', at: over });
+  }
+  const room = over && news?.room?.tiles.some(({ x, y }) => x === over.x && y === over.y) ? news.room : undefined;
+  context.fillStyle = 'rgb(255 255 255 / 0.2)';
+  for (const { x, y } of room?.tiles ?? []) context.fillRect(...box(x, y, 1));
   if (over) markTile(box(over.x, over.y, 1), aiming ? '#ffc933' : '#ffffff');
 
   const tick = news?.tick ?? 0;
   say(tickText, `Tick ${tick}${scenario && tick < scenario.ticks ? ` of ${scenario.ticks}` : ''}`);
   say(nearText, `Miners around here: ${crowd.people.length}`);
-  say(pointerText, `Pointer: ${over ? `${over.x}, ${over.y}` : '-'}`);
+  say(pointerText, `Pointer: ${over ? `${over.x}, ${over.y}` : '-'}${room ? `, in ${describeRoom(room)}` : ''}`);
   say(hashText, hash ? `${hash.value} at tick ${hash.tick}` : '');
   if (about) minerPanel.show(about);
   if (news) chestPanel.show(news.chest);
+}
+
+const some = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+function describeRoom ({ tiles, doors, beds, torches }: Room): string {
+  return `a room of ${some(tiles.length, 'tile')} with ${[some(doors, 'door'), ...beds ? [some(beds, 'bed')] : [], ...torches ? [some(torches, 'torch', 'torches')] : []].join(', ')}`;
 }
 
 /** Around the outside, so that even a small tile can still be seen, with a dark edge to show up on any color */
@@ -285,6 +297,7 @@ canvas.addEventListener('pointerdown', event => {
   canvas.setPointerCapture(event.pointerId);
 });
 let last: Point = { x: 0, y: 0 };
+let pointedAt: Partial<Point> = {}; // which the worker was told of
 let pointer: Point | undefined; // where it is on the canvas
 canvas.addEventListener('pointermove', event => {
   const here = { x: event.offsetX, y: event.offsetY };
@@ -319,7 +332,7 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
 
 const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
   ask({ type: 'order', person: chosen, ...wanted });
-}, { make: RECIPES });
+}, { make: RECIPES, wall: SOLIDS, build: SOLIDS });
 
 function choose (number: number): void {
   chosen = number;
@@ -505,6 +518,7 @@ function begin (opening = false): void {
   area = { left: 0, top: 0, wide: 0, tall: 0 };
   news = undefined;
   hash = undefined;
+  pointedAt = {};
   crowd = readCrowd(new Int32Array(2));
   orders = [];
   drawing = false;

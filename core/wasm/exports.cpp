@@ -16,7 +16,7 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things or sim_changed
+  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_enclosed or sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -159,6 +159,17 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_things(Handle* handle, std::int32_t
   }
   return things.data();
 }
+/** The room a tile is in, or null if it's in none: how many doors, beds and torches it has and how many
+ * tiles, then where each of those is */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_enclosed(Handle* handle, std::int32_t x, std::int32_t y) {
+  const auto found = handle->sim.roomAt({x, y});
+  if (!found) return nullptr;
+  auto& room = handle->crowd;
+  room = {static_cast<std::int32_t>(found->doors), static_cast<std::int32_t>(found->beds),
+          static_cast<std::int32_t>(found->torches), static_cast<std::int32_t>(found->tiles.size())};
+  for (const auto& tile : found->tiles) room.insert(room.end(), {tile.x, tile.y});
+  return room.data();
+}
 /** How many times a chunk has been changed, to tell whether to look again */
 EMSCRIPTEN_KEEPALIVE std::uint32_t sim_changes(const Handle* handle, std::int32_t x, std::int32_t y) {
   return handle->sim.land().changes({x, y});
@@ -187,7 +198,7 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
     plan.insert(plan.end(), {step->at.x, step->at.y});
   }
   for (const auto& job : person->jobs) {
-    const auto at = job.kind == core::Job::Kind::clear ? job.corner : job.at;
+    const auto at = job.size.wide > 0 ? job.corner : job.at;
     plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), at.x, at.y,
                              static_cast<std::int32_t>(job.material), job.size.wide, job.size.tall});
   }

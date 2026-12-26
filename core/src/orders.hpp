@@ -19,6 +19,7 @@ struct Size {
   void fields(this auto& self, auto& visit) { visit(self.wide, self.tall); }
 };
 inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can have cleared
+inline constexpr std::int32_t longestRoom = 24; // and of what one can have built
 
 /** What someone outside asks for, which is all that a replay needs besides the seed */
 struct Order {
@@ -27,8 +28,25 @@ struct Order {
    * they carry. Clear digs everything in a rectangle, which can be a shaft, a tunnel or a room. Give puts a
    * slotful of something in their bag, or as much as there's room for, from nowhere, to try things with.
    * Make has them follow the recipe for something once, from what they carry by the time they get to it.
-   * Saves hold these: add to the end, and to orderKinds below, which is all that the lab and saves need. */
-  enum class Kind : std::uint8_t { walk, dig, stop, join, unload, place, clear, give, make };
+   * Wall puts a tile they carry behind another, where there's open sky. Fetch takes a slotful of something
+   * out of the main chest. Build is a goal: a room of this size inside, with a floor, walls, a roof, a wall
+   * behind and a door, made of whatever is there and the material for the rest, which they get for
+   * themselves. Saves hold these: add to the end, and to orderKinds below, which is all that the lab and
+   * saves need. */
+  enum class Kind : std::uint8_t {
+    walk,
+    dig,
+    stop,
+    join,
+    unload,
+    place,
+    clear,
+    give,
+    make,
+    wall,
+    fetch,
+    build
+  };
   /** The tick it happens on */
   std::uint64_t tick;
   std::uint32_t person;
@@ -106,6 +124,24 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
      .tile = false,
      .material = true,
      .size = false},
+    {.kind = Order::Kind::wall,
+     .name = "wall",
+     .person = true,
+     .tile = true,
+     .material = true,
+     .size = false},
+    {.kind = Order::Kind::fetch,
+     .name = "fetch",
+     .person = true,
+     .tile = false,
+     .material = true,
+     .size = false},
+    {.kind = Order::Kind::build,
+     .name = "build",
+     .person = true,
+     .tile = true,
+     .material = true,
+     .size = true},
 });
 static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);

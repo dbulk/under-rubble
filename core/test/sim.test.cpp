@@ -1801,7 +1801,10 @@ void place(Sim& sim, Point at, Tile what) { sim.order({sim.now() + 1, 1, Kind::p
 Point flat(Sim& sim, std::int32_t wide) {
   const auto at = miner(sim).at;
   for (auto x = at.x; x < at.x + wide; ++x) {
-    for (auto y = at.y - 8; y <= at.y; ++y) sim.land().set(x, y, Tile::air, 1);
+    for (auto y = at.y - 8; y <= at.y; ++y) {
+      sim.land().set(x, y, Tile::air, 1);
+      sim.land().setBack(x, y, Tile::air, 1);
+    }
     sim.land().set(x, at.y + 1, Tile::stone, 1);
   }
   return at;
@@ -1935,4 +1938,186 @@ TEST_CASE("a thing across the edge of a chunk is found from both sides, and is s
   }
   sim.land().put({.what = Tile::torch, .x = 32, .y = y, .by = 1}); // in the same place
   CHECK_FALSE(Sim::load(sim.save()).has_value());
+}
+
+namespace {
+
+/** A build order, and then until there's nothing left to do. Returns how many ticks it took. */
+std::uint64_t build(Sim& sim, Point corner, core::Size size, Tile what, std::uint32_t miners = 1) {
+  for (std::uint32_t each = 1; each <= miners; ++each)
+    CHECK(sim.order({sim.now() + 1, each, Kind::build, corner, what, size}));
+  const auto before = sim.now();
+  sim.tick();
+  const auto busy = [&] {
+    for (std::uint32_t each = 1; each <= miners; ++each) {
+      if (!sim.person(each)->jobs.empty()) return true;
+    }
+    return false;
+  };
+  while (busy() && sim.now() < before + 20000) sim.tick();
+  CHECK_FALSE(busy());
+  return sim.now() - before;
+}
+
+/** Whether what was asked for is a room, all of it and no more */
+bool built(Sim& sim, Point corner, core::Size size) {
+  const auto room = sim.roomAt(corner);
+  return room && room->doors == 1 &&
+         room->tiles.size() == static_cast<std::size_t>(size.wide) * static_cast<std::size_t>(size.tall);
+}
+
+}
+
+TEST_CASE("a wall goes behind a tile, next to another or something solid, and only where there's none") {
+  Sim sim(1);
+  const auto [x, floor] = flat(sim, 10);
+  giveOf(sim, Tile::planks);
+  const auto wall = [&](Point at) { sim.order({sim.now() + 1, 1, Kind::wall, at, Tile::planks}); };
+  wall({x + 2, floor - 1}); // with nothing to hold it
+  settle(sim);
+  CHECK(sim.land().back(x + 2, floor - 1) == Tile::air);
+  wall({x + 2, floor});
+  wall({x + 2, floor - 1});
+  wall({x + 2, floor});
+  settle(sim);
+  CHECK(sim.land().back(x + 2, floor) == Tile::planks);
+  CHECK(sim.land().back(x + 2, floor - 1) == Tile::planks);
+  CHECK(sim.land().front(x + 2, floor) == Tile::air); // so it can still be walked through
+  CHECK(miner(sim).carried.count(Tile::planks) == 8);
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::wall, {x, floor}, Tile::ladder}));
+}
+
+TEST_CASE("it's a room only with walls all around and behind, and a door") {
+  Sim sim(1);
+  const auto [x, floor] = flat(sim, 12);
+  auto& land = sim.land();
+  for (auto across = x + 2; across <= x + 6; ++across) land.set(across, floor - 2, Tile::planks, 1);
+  for (auto up = 0; up < 2; ++up) {
+    land.set(x + 2, floor - up, Tile::planks, 1);
+    for (auto across = x + 3; across <= x + 5; ++across) land.setBack(across, floor - up, Tile::planks, 1);
+  }
+  const Point in{x + 4, floor};
+  CHECK_FALSE(sim.roomAt(in)); // open at one end
+  land.put({.what = Tile::door, .x = x + 6, .y = floor, .by = 1});
+  land.put({.what = Tile::bed, .x = x + 3, .y = floor, .by = 1});
+  const auto room = sim.roomAt(in);
+  REQUIRE(room);
+  if (room) {
+    CHECK(room->tiles.size() == 6);
+    CHECK(room->doors == 1);
+    CHECK(room->beds == 1);
+  }
+  CHECK_FALSE(sim.roomAt({x + 6, floor}));  // the door
+  CHECK_FALSE(sim.roomAt({x + 8, floor}));  // outside
+  CHECK_FALSE(sim.roomAt({x + 2, floor}));  // a wall
+  land.set(x + 4, floor - 2, Tile::air, 1); // a hole in the roof
+  CHECK_FALSE(sim.roomAt(in));
+  land.set(x + 4, floor - 2, Tile::planks, 1);
+  CHECK(sim.roomAt(in));
+  land.take(x + 6, floor);
+  land.set(x + 6, floor, Tile::planks, 1);
+  land.set(x + 6, floor - 1, Tile::planks, 1);
+  CHECK_FALSE(sim.roomAt(in)); // no way in
+}
+
+TEST_CASE(
+    "told only to build a room, with nothing on them, they get the wood and build it, whatever the land") {
+  for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+    for (const core::Size size : {core::Size{5, 2}, core::Size{4, 3}, core::Size{7, 4}}) {
+      CAPTURE(seed);
+      CAPTURE(size.wide);
+      Sim sim(seed);
+      const Point corner{12, core::surface(seed, 12) - size.tall};
+      build(sim, corner, size, Tile::planks);
+      CHECK(built(sim, corner, size));
+    }
+  }
+}
+
+TEST_CASE("a room is built deep in the ground, and in a cave") {
+  for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    const Point corner{8, core::surface(seed, 8) + 15};
+    build(sim, corner, {6, 3}, Tile::planks);
+    CHECK(built(sim, corner, {6, 3}));
+  }
+}
+
+TEST_CASE("several build the same room, and sooner than one alone") {
+  std::uint64_t alone = 0, together = 0;
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    const Point corner{12, core::surface(seed, 12) - 3};
+    for (const auto miners : {1U, 4U}) {
+      CAPTURE(miners);
+      Sim sim(seed);
+      for (auto each = 1U; each < miners; ++each) sim.order({1, 0, Kind::join, sim.chestAt()});
+      sim.tick();
+      (miners == 1 ? alone : together) += build(sim, corner, {10, 3}, Tile::planks, miners);
+      CHECK(built(sim, corner, {10, 3}));
+    }
+  }
+  MESSAGE("ticks alone ", alone / 6, ", with four ", together / 6);
+  CHECK(together < alone);
+}
+
+TEST_CASE("a hole made in a room while it's being built is mended") {
+  Sim sim(1);
+  const auto at = flat(sim, 14);
+  const Point corner{at.x + 4, at.y - 1};
+  const Point wall{corner.x + 5, corner.y}; // on the side away from the door
+  sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {5, 2}});
+  while (sim.land().front(wall.x, wall.y) != Tile::planks && sim.now() < 20000) sim.tick();
+  REQUIRE_FALSE(idle(sim));
+  sim.land().set(wall.x, wall.y, Tile::air, 1);
+  settle(sim);
+  CHECK(sim.land().front(wall.x, wall.y) == Tile::planks);
+  CHECK(built(sim, corner, {5, 2}));
+}
+
+TEST_CASE("a room that can't be built is given up on, and one of no use is refused") {
+  Sim sim(1);
+  const auto at = flat(sim, 14);
+  const Point corner{at.x + 4, at.y - 1};
+  sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::iron, {5, 2}}); // there's none
+  settle(sim);
+  CHECK_FALSE(built(sim, corner, {5, 2}));
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::ladder, {5, 2}}));
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {5, 1}})); // too low for a door
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {25, 2}}));
+  sim.order({sim.now() + 1, 1, Kind::build, at, Tile::planks, {5, 2}}); // over the chest
+  settle(sim);
+  CHECK_FALSE(sim.roomAt(at));
+}
+
+TEST_CASE("someone fetches from the chest what's there, as much as fits in a slot") {
+  Sim sim(1);
+  giveOf(sim, Tile::coal);
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  settle(sim);
+  sim.order({sim.now() + 1, 1, Kind::walk, above(ground(1, 5))});
+  sim.order({sim.now() + 1, 1, Kind::fetch, {}, Tile::iron}); // there's none
+  sim.order({sim.now() + 1, 1, Kind::fetch, {}, Tile::coal});
+  settle(sim);
+  CHECK(miner(sim).carried.count(Tile::coal) == 10);
+  CHECK(sim.chest().total() == 0);
+}
+
+TEST_CASE("building carries on from a save at any tick") {
+  Sim sim(2);
+  const Point corner{12, core::surface(2, 12) - 3};
+  sim.order({1, 0, Kind::join, sim.chestAt()});
+  for (const auto each : {1U, 2U}) sim.order({2, each, Kind::build, corner, Tile::planks, {4, 3}});
+  run(sim, 2);
+  while (!idle(sim) && sim.now() < 5000) {
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (again) {
+      again->tick();
+      sim.tick();
+      REQUIRE(again->hash() == sim.hash());
+    }
+  }
+  CHECK(built(sim, corner, {4, 3}));
 }

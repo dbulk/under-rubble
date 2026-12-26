@@ -56,6 +56,14 @@ void World::set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
   ++chunk.changes;
 }
 
+void World::setBack(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
+  auto& chunk = find(placeOf(x, y));
+  if (chunk.back.get(at(x, y)) == tile) return;
+  chunk.back.set(at(x, y), tile);
+  chunk.changedBy.set(at(x, y), who);
+  ++chunk.changes;
+}
+
 const Thing* World::thingAt(std::int32_t x, std::int32_t y) {
   // Its bottom left can be in the chunk before or the one below
   const auto from = placeOf(x - widest + 1, y);

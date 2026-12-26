@@ -31,15 +31,18 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 
 bool possible(const Job& job) {
   using Kind = Job::Kind;
-  if ((job.kind == Kind::place || job.kind == Kind::make) != (job.material != Tile::air)) return false;
+  const bool takes =
+      job.places() || job.kind == Kind::make || job.kind == Kind::fetch || job.kind == Kind::build;
+  if (takes != (job.material != Tile::air)) return false;
   if (job.kind == Kind::make && recipeFor(job.material) == nullptr) return false;
   if (job.part == Job::Part::back && job.kind != Kind::walk) return false;
-  if ((job.kind == Kind::gather || job.kind == Kind::craft) && job.part != Job::Part::need) return false;
-  if (job.kind != Kind::clear) return true;
+  if (job.kind == Kind::craft && job.part != Job::Part::need) return false;
+  if (job.kind == Kind::gather && job.part != Job::Part::need && job.part != Job::Part::step) return false;
+  if (job.kind != Kind::clear && job.kind != Kind::build) return true;
   // The order of these matters, as sums with a corner out of reach could overflow
   const auto [wide, tall] = job.size;
   return World::holds(World::placeOf(job.corner.x, job.corner.y)) && wide >= 1 && wide <= longestSide &&
-         tall >= 1 && tall <= longestSide && job.clears(job.at);
+         tall >= 1 && tall <= longestSide && (job.kind == Kind::build || job.clears(job.at));
 }
 
 bool possible(const Inventory& inventory) {
@@ -58,8 +61,8 @@ bool busyWithJob(const Person& person) {
   if (person.doing != Doing::digging && person.doing != Doing::placing) return true;
   if (person.jobs.empty()) return false;
   const auto& job = person.jobs.front();
-  if (job.kind == Job::Kind::make) return false; // it takes neither
-  const bool places = job.kind == Job::Kind::place;
+  if (job.kind == Job::Kind::make || job.kind == Job::Kind::build) return false; // they take neither
+  const bool places = job.places();
   if (person.doing == Doing::digging) return !places;
   if (places || job.kind == Job::Kind::craft) return job.at == person.to;
   const bool builds = person.making && !person.path.empty();

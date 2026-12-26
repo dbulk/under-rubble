@@ -171,3 +171,18 @@ test('a damaged save is refused, and the next one still loads', async () => {
   assert.equal(load(save.subarray(0, -1)), undefined);
   assert.equal(load(save)!.hash(), sim.hash());
 });
+
+test('a room can be built and seen from TypeScript', async () => {
+  const sim = (await core()).start(1n);
+  const order = { tick: 1, person: 1, kind: 'build', x: 12, y: 21, material: 'planks', size: { wide: 5, tall: 2 } } as const;
+  assert.equal(sim.roomAt(12, 21), undefined);
+  assert.ok(sim.order(order));
+  sim.tick(1);
+  assert.deepEqual(sim.plan(1)!.jobs.slice(-1), [{ kind: 'build', x: 12, y: 21, material: 'planks', size: order.size }]);
+  while (sim.person(1)!.jobs > 0 && sim.now() < 5000) sim.tick();
+  const room = sim.roomAt(14, 22);
+  assert.equal(room?.tiles.length, 10);
+  assert.deepEqual([room.doors, room.beds, room.torches], [1, 0, 0]);
+  assert.ok(room.tiles.some(({ x, y }) => x === 12 && y === 21));
+  sim.free();
+});
