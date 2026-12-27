@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Carried, type Order, type Person, type Plan, type Point, type Room, type Sim, type Stack } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Carried, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Stack } from './core.ts';
 import { Busywork } from './busywork.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
@@ -20,6 +20,8 @@ export type Request =
   | { readonly type: 'choose', readonly person: number }
   /** Which tile the mouse is over, to say what room it's in */
   | { readonly type: 'point', readonly at: Point | undefined }
+  /** The order that's held over the world, to say what would come of it */
+  | { readonly type: 'aim', readonly order: Omit<Order, 'tick'> | undefined }
   | { readonly type: 'find', readonly person: number }
   | { readonly type: 'play', readonly on: boolean }
   /** One tick, and no more until it's told to play */
@@ -40,6 +42,8 @@ export interface News {
   readonly chest: readonly Stack[]
   /** The one the mouse is in */
   readonly room: Room | undefined
+  /** What would come of the order being aimed, which is in it too */
+  readonly aimed: Preview & { readonly order: Omit<Order, 'tick'> } | undefined
   /** Those given since the last news */
   readonly orders: readonly Order[]
   /** Chunks being watched that are new or have changed */
@@ -57,6 +61,8 @@ export type Reply =
   /** The world isn't being kept in the browser, or since the last time, it is again */
   | { readonly type: 'keeping', readonly why?: string }
   | { readonly type: 'found', readonly at: Point }
+  /** An order from the page can't be done, so it wasn't given */
+  | { readonly type: 'refused', readonly order: Omit<Order, 'tick'>, readonly why: Refusal }
   /** Every order given by then has been in the news */
   | { readonly type: 'kept', readonly tick: number, readonly hash: string }
   /** A scenario has been played, and it's paused. Changed is whether it was given any other orders on the way. */
@@ -84,7 +90,8 @@ let speed = 1;
 let orders: Order[] = []; // that the page hasn't been told of
 let chosen = 1;
 let pointed: Point | undefined;
-let untold = false; // that someone else was chosen, or somewhere else pointed at
+let aimed: Omit<Order, 'tick'> | undefined;
+let untold = false; // that someone else was chosen, or somewhere else pointed or aimed at
 let playing = true;
 let due = 0; // when the next tick is
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -167,7 +174,7 @@ function turn (step = false): void {
   }
   if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold) {
     const crowd = watch.crowd();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), room: pointed && sim.roomAt(pointed.x, pointed.y), orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
@@ -239,16 +246,29 @@ async function handle (request: Request): Promise<void> {
   await started; // the rest wait for it, and stay in order
   switch (request.type) {
     case 'watch': watch.move(request.area); break;
-    case 'order':
+    case 'order': {
+      const { person, kind, x, y, material, size } = request;
+      const order = { person, kind, x, y, material, size };
+      const tick = sim.now() + 1;
+      const { refused } = sim.preview({ ...order, tick });
+      if (refused !== undefined) {
+        reply({ type: 'refused', order, why: refused });
+        break;
+      }
       changed ||= playback !== undefined;
-      give({ tick: sim.now() + 1, person: request.person, kind: request.kind, x: request.x, y: request.y, material: request.material, size: request.size });
+      give({ ...order, tick });
       break;
+    }
     case 'choose':
       chosen = request.person;
       untold = true;
       break;
     case 'point':
       pointed = request.at;
+      untold = true;
+      break;
+    case 'aim':
+      aimed = request.order;
       untold = true;
       break;
     case 'find': find(request.person); break;

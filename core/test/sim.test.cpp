@@ -2068,6 +2068,63 @@ TEST_CASE("several build the same room, and sooner than one alone") {
   CHECK(together < alone);
 }
 
+TEST_CASE("a room far larger than most is built too") {
+  Sim sim(1);
+  for (auto each = 1; each < 4; ++each) sim.order({1, 0, Kind::join, sim.chestAt()});
+  sim.tick();
+  const core::Size size{64, 8};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  build(sim, corner, size, Tile::planks, 4);
+  CHECK(built(sim, corner, size));
+}
+
+TEST_CASE("a preview says why an order would come to nothing, and changes nothing") {
+  using core::Refusal;
+  Sim sim(1);
+  sim.tick();
+  const auto chest = sim.chestAt();
+  const Point corner{12, core::surface(1, 12) - 2};
+  const auto before = sim.hash();
+  const auto why = [&](std::uint32_t who, Kind kind, Point at, Tile what = Tile::planks,
+                       core::Size size = {5, 2}) {
+    return sim.preview({sim.now() + 1, who, kind, at, what, size}).why;
+  };
+  CHECK(why(1, Kind::home, corner) == Refusal::none);
+  CHECK(why(1, Kind::home, corner, Tile::planks, {64, 64}) == Refusal::none);
+  CHECK(why(1, Kind::home, corner, Tile::planks, {65, 2}) == Refusal::large);
+  CHECK(why(1, Kind::home, corner, Tile::planks, {1, 2}) == Refusal::small);
+  CHECK(why(1, Kind::build, corner, Tile::ladder) == Refusal::material);
+  CHECK(why(1, Kind::build, {chest.x - 5, chest.y}) == Refusal::chest); // in the wall
+  CHECK(why(1, Kind::build, {chest.x + 2, chest.y}) == Refusal::none);  // right beside it
+  CHECK(why(1, Kind::clear, chest) == Refusal::none);
+  CHECK(why(1, Kind::clear, {0, INT32_MIN}) == Refusal::far);
+  CHECK(why(0, Kind::join, {12, core::surface(1, 12) + 1}) == Refusal::solid);
+  CHECK(why(2, Kind::stop, {}) == Refusal::person);
+  CHECK(sim.preview({sim.now(), 1, Kind::stop, {}}).why == Refusal::late);
+  CHECK(sim.hash() == before);
+  sim.order({sim.now() + 1, 0, Kind::join, chest});
+  CHECK(why(2, Kind::stop, {}) == Refusal::none); // as they'll be there by then
+  CHECK(why(3, Kind::stop, {}) == Refusal::person);
+}
+
+TEST_CASE("a preview has the door where it goes") {
+  bool left = false, right = false;
+  for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    sim.tick();
+    const Point corner{12, core::surface(seed, 12) - 2};
+    const auto door = sim.preview({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {5, 2}}).door;
+    REQUIRE(door);
+    if (!door) continue;
+    (door->x < corner.x ? left : right) = true;
+    build(sim, corner, {5, 2}, Tile::planks);
+    const auto* there = sim.land().thingAt(door->x, door->y);
+    CHECK((there != nullptr && there->what == Tile::door));
+  }
+  MESSAGE("doors to the left ", left, ", to the right ", right);
+}
+
 TEST_CASE("a hole made in a room while it's being built is mended") {
   Sim sim(1);
   const auto at = flat(sim, 14);
@@ -2091,7 +2148,7 @@ TEST_CASE("a room that can't be built is given up on, and one of no use is refus
   CHECK_FALSE(built(sim, corner, {5, 2}));
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::ladder, {5, 2}}));
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {5, 1}})); // too low for a door
-  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {25, 2}}));
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {65, 2}}));
   sim.order({sim.now() + 1, 1, Kind::build, at, Tile::planks, {5, 2}}); // over the chest
   settle(sim);
   CHECK_FALSE(sim.roomAt(at));

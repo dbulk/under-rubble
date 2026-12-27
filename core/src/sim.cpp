@@ -149,31 +149,78 @@ Sim::Sim(std::uint64_t seed) : world(seed), home{0, surface(seed, 0) - 1} {
   people.push_back(std::move(first));
 }
 
-bool Sim::takes(const Order& order) const {
+Refusal Sim::refusal(const Order& order) const {
   const auto which = static_cast<std::size_t>(order.kind);
-  if (order.tick <= ticks || which >= orderKinds.size()) return false;
-  if (static_cast<std::size_t>(order.material) >= kinds.size()) return false;
-  if (orderKinds.at(which).material && order.material == Tile::air) return false;
-  if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return false;
+  if (order.tick <= ticks) return Refusal::late;
+  if (which >= orderKinds.size()) return Refusal::unknown;
+  if (static_cast<std::size_t>(order.material) >= kinds.size()) return Refusal::material;
+  if (orderKinds.at(which).material && order.material == Tile::air) return Refusal::material;
+  if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
   const auto& made = core::kind(order.material);
-  if (order.kind == Order::Kind::wall && !made.solid) return false;
-  if (const auto goal = goalFor(order.kind);
-      goal && (!made.solid || made.digging == 0 || order.size.wide > longestRoom ||
-               order.size.tall > longestRoom || !fits(*goal, order.size)))
-    return false;
+  if (order.kind == Order::Kind::wall && !made.solid) return Refusal::material;
+  const auto goal = goalFor(order.kind);
+  if (goal && (!made.solid || made.digging == 0)) return Refusal::material;
   if (orderKinds.at(which).size) {
     const auto [wide, tall] = order.size;
-    if (wide < 1 || wide > longestSide || tall < 1 || tall > longestSide) return false;
+    if (wide > longestSide || tall > longestSide) return Refusal::large;
+    if (wide < 1 || tall < 1 || (goal && !fits(*goal, order.size))) return Refusal::small;
     // So that sums with it can't overflow
-    if (!World::holds(World::placeOf(order.at.x, order.at.y))) return false;
+    if (!World::holds(World::placeOf(order.at.x, order.at.y))) return Refusal::far;
   }
-  return true;
+  return Refusal::none;
+}
+
+Refusal Sim::refusalHere(const Order& order) {
+  const auto [x, y] = order.at;
+  if (order.kind == Order::Kind::join) {
+    if (!World::holds(World::placeOf(x, y))) return Refusal::far;
+    return kind(world.front(x, y)).solid ? Refusal::solid : Refusal::none;
+  }
+  if (person(order.person) == nullptr) return Refusal::person;
+  if (!goalFor(order.kind)) return Refusal::none;
+  const bool overChest =
+      home.x >= x - 1 && home.x <= x + order.size.wide && home.y >= y - 1 && home.y <= y + order.size.tall;
+  return overChest ? Refusal::chest : Refusal::none;
+}
+
+Job Sim::goalOf(const Order& order) {
+  Job job{.kind = goalFor(order.kind).value_or(Job::Kind::build),
+          .at = order.at,
+          .material = order.material,
+          .corner = order.at,
+          .size = order.size};
+  const auto open = [&](bool fromRight) {
+    job.fromRight = fromRight;
+    const auto [x, y] = job.door();
+    const auto out = fromRight ? x + 1 : x - 1;
+    const auto* there = world.thingAt(x, y);
+    if (there != nullptr && there->what == Tile::door) return 3;
+    return (blocked(world, {out, y}) ? 0 : 1) + (blocked(world, {out, y - 1}) ? 0 : 1);
+  };
+  const auto toLeft = open(false);
+  job.fromRight = open(true) > toLeft;
+  return job;
 }
 
 bool Sim::order(const Order& order) {
-  if (!takes(order)) return false;
+  if (refusal(order) != Refusal::none) return false;
   orders.emplace(order.tick, order);
   return true;
+}
+
+Sim::Preview Sim::preview(const Order& order) {
+  Preview found{.why = refusal(order), .door = std::nullopt};
+  if (found.why != Refusal::none) return found;
+  found.why = refusalHere(order);
+  if (found.why == Refusal::person) { // unless they'll have joined by then
+    const auto joining = std::ranges::count_if(orders, [&](const auto& waiting) {
+      return waiting.first <= order.tick && waiting.second.kind == Order::Kind::join;
+    });
+    if (order.person > 0 && order.person <= people.size() + static_cast<std::size_t>(joining))
+      found.why = Refusal::none;
+  }
+  if (goalFor(order.kind)) found.door = goalOf(order).door();
+  return found;
 }
 
 const Person* Sim::person(std::uint32_t number) const {
@@ -200,16 +247,14 @@ void Sim::tick() {
 }
 
 void Sim::obey(const Order& order) {
+  if (refusalHere(order) != Refusal::none) return;
   if (order.kind == Order::Kind::join) {
-    const auto [x, y] = order.at;
-    if (!World::holds(World::placeOf(x, y)) || kind(world.front(x, y)).solid) return;
     Person joining;
     joining.at = joining.to = order.at;
     people.push_back(std::move(joining));
     presence.enter(static_cast<std::uint32_t>(people.size()), order.at);
     return;
   }
-  if (person(order.person) == nullptr) return;
   auto& person = people[order.person - 1];
   switch (order.kind) {
   case Order::Kind::walk: person.jobs.push_back({Job::Kind::walk, order.at}); break;
@@ -242,28 +287,7 @@ void Sim::obey(const Order& order) {
   case Order::Kind::wall: person.jobs.push_back({Job::Kind::wall, order.at, order.material}); break;
   case Order::Kind::fetch: person.jobs.push_back({Job::Kind::fetch, home, order.material}); break;
   case Order::Kind::build:
-  case Order::Kind::home: {
-    Job job{.kind = goalFor(order.kind).value_or(Job::Kind::build),
-            .at = order.at,
-            .material = order.material,
-            .corner = order.at,
-            .size = order.size};
-    // On the side that's open, going by the land alone, so that everyone who's told to build it agrees
-    const auto open = [&](bool fromRight) {
-      job.fromRight = fromRight;
-      const auto [x, y] = job.door();
-      const auto out = fromRight ? x + 1 : x - 1;
-      const auto* there = world.thingAt(x, y);
-      if (there != nullptr && there->what == Tile::door) return 3;
-      return (blocked(world, {out, y}) ? 0 : 1) + (blocked(world, {out, y - 1}) ? 0 : 1);
-    };
-    const auto toLeft = open(false);
-    job.fromRight = open(true) > toLeft;
-    const bool overChest = home.x >= order.at.x - 1 && home.x <= order.at.x + order.size.wide &&
-                           home.y >= order.at.y - 1 && home.y <= order.at.y + order.size.tall;
-    if (!overChest) person.jobs.push_back(job);
-    break;
-  }
+  case Order::Kind::home: person.jobs.push_back(goalOf(order)); break;
   case Order::Kind::join: break; // seen to above
   }
 }

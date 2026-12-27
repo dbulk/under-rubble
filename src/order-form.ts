@@ -27,6 +27,7 @@ export class OrderForm<Kind extends string> {
   private readonly pointer = tool('pointer');
   private readonly form = document.createElement('form');
   private readonly hint = document.createElement('p');
+  private readonly why = document.createElement('p');
   private readonly x = tileInput();
   private readonly y = tileInput();
   private readonly tile = document.createElement('div');
@@ -64,10 +65,11 @@ export class OrderForm<Kind extends string> {
     this.size.append(labelled('wide', this.wide), labelled('tall', this.tall));
     const submit = document.createElement('button');
     submit.textContent = 'Give';
-    this.form.append(this.hint, this.tile, this.size, this.materialLabel, submit);
+    this.why.className = 'why';
+    this.form.append(this.hint, this.why, this.tile, this.size, this.materialLabel, submit);
     this.form.addEventListener('submit', event => {
       event.preventDefault();
-      this.send({ x: Number(this.x.value), y: Number(this.y.value) });
+      this.send(this.typed());
     });
     root.append(this.form, row);
     this.hold(undefined);
@@ -89,6 +91,18 @@ export class OrderForm<Kind extends string> {
     this.aim(tile);
     if (this.form.reportValidity()) this.send(tile); // or a size is wrong, and it says so
     return true;
+  }
+
+  /** The order being held, as it would be given now. Undefined if there's none, it takes no tile, or something in the
+   * form is missing or wrong. */
+  aimed (): Wanted<Kind> | undefined {
+    return this.takesTile() && this.form.checkValidity() ? this.wanted(this.typed()) : undefined;
+  }
+
+  /** Says why the order can't be given, or nothing if it can */
+  warn (why = ''): void {
+    if (this.why.textContent !== why) this.why.textContent = why;
+    this.why.hidden = why === '';
   }
 
   /** False if nothing was being held */
@@ -125,6 +139,7 @@ export class OrderForm<Kind extends string> {
 
   private hold (kind: Kind | undefined): void {
     this.held = kind;
+    this.warn();
     this.pointer.setAttribute('aria-pressed', String(kind === undefined));
     for (const [each, button] of this.buttons) button.setAttribute('aria-pressed', String(each === kind));
     this.form.hidden = kind === undefined;
@@ -157,13 +172,22 @@ export class OrderForm<Kind extends string> {
     if (materials.includes(before)) this.material.value = before;
   }
 
+  private typed (): Point {
+    return { x: Number(this.x.value), y: Number(this.y.value) };
+  }
+
   private send (at: Point): void {
-    if (this.held === undefined) return;
+    const wanted = this.wanted(at);
+    if (wanted) this.give(wanted);
+  }
+
+  private wanted (at: Point): Wanted<Kind> | undefined {
+    if (this.held === undefined) return undefined;
     const parts = this.kinds[this.held];
     const { x, y } = parts.includes('tile') ? at : { x: 0, y: 0 };
     const material = parts.includes('material') ? { material: this.material.value as Material } : {};
     const size = parts.includes('size') ? { size: { wide: Number(this.wide.value), tall: Number(this.tall.value) } } : {};
-    this.give({ kind: this.held, x, y, ...material, ...size });
+    return { kind: this.held, x, y, ...material, ...size };
   }
 }
 

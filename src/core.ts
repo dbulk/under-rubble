@@ -15,6 +15,7 @@ interface Exports {
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
   sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number): number
+  sim_preview (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number): number
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
@@ -61,6 +62,10 @@ export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as 
 export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
+
+/** Why an order can't be done, in the order of their numbers in core/src/orders.hpp, which says what each means */
+export const REFUSALS = ['none', 'late', 'unknown', 'person', 'material', 'small', 'large', 'far', 'solid', 'chest'] as const;
+export type Refusal = Exclude<typeof REFUSALS[number], 'none'>;
 
 /** What can be stood on, and so can be a wall */
 export const SOLIDS = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'planks'] as const satisfies readonly Material[];
@@ -112,6 +117,14 @@ export interface Order extends Point {
   readonly material?: Material
   /** Only for a kind that takes one, which has x and y at its top left */
   readonly size?: Size
+}
+
+/** What would come of an order, as things are now */
+export interface Preview {
+  /** Undefined if it can be done, as far as can be told */
+  readonly refused: Refusal | undefined
+  /** The bottom left of where the door would go, for one that builds a room */
+  readonly door: Point | undefined
 }
 
 export interface Person {
@@ -219,6 +232,8 @@ export interface Sim {
   now (): number
   /** Returns whether it was taken. One for a tick that has been is refused. */
   order (order: Order): boolean
+  /** What would come of it, without giving it. Some that order() takes can be told here to do nothing when their tick comes. */
+  preview (order: Order): Preview
   /** Everything the next tick depends on, as one number */
   hash (): string
   /** What the land is in a rectangle of chunks, as one number */
@@ -343,6 +358,10 @@ export function readCrowd (numbers: Int32Array): Crowd {
   };
 }
 
+/** An order as sim_order() and sim_preview() take one */
+const numbersOf = ({ tick, person, kind, x, y, material, size }: Order) =>
+  [BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0] as const;
+
 /** Loads core.wasm, from its bytes or from a fetch of it */
 export async function loadCore (source: BufferSource | Promise<Response>): Promise<Core> {
   const imports = { env: { emscripten_notify_memory_growth () {} } };
@@ -357,8 +376,12 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
     return {
       tick: (times = 1) => core.sim_tick(sim, times),
       now: () => Number(core.sim_now(sim)),
-      order: ({ tick, person, kind, x, y, material, size }) =>
-        core.sim_order(sim, BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0) !== 0,
+      order: order => core.sim_order(sim, ...numbersOf(order)) !== 0,
+      preview: order => {
+        const [why, hasDoor, x, y] = new Int32Array(core.memory.buffer, core.sim_preview(sim, ...numbersOf(order)), 4);
+        const refused = REFUSALS[why];
+        return { refused: refused === 'none' ? undefined : refused, door: hasDoor === 0 ? undefined : { x, y } };
+      },
       hash: () => hex(core.sim_hash(sim)),
       landHash: (x, y, wide, tall) => hex(core.sim_land_hash(sim, x, y, wide, tall)),
       look: (x, y) => {

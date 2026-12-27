@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { DOING, JOBS, ORDERS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
+import { CHUNK, DOING, JOBS, ORDERS, REFUSALS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -153,8 +153,8 @@ test('the kinds of order, what each takes, the tiles, the jobs and what someone 
   const start = core.sim_definitions();
   const bytes = new Uint8Array(core.memory.buffer);
   const theirs = new TextDecoder().decode(bytes.subarray(start, bytes.indexOf(0, start))).split('\n');
-  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['things', ...Object.entries(THINGS).map(([what, { wide, tall }]) => `${what}:${wide}x${tall}`)].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['tools', ...TOOLS].join(' '), ['recipes', ...RECIPES].join(' ')];
-  assert.deepEqual(ours, theirs, 'ORDERS, TILES, THINGS, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp, and TOOLS and RECIPES tools.hpp and recipes.hpp');
+  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['things', ...Object.entries(THINGS).map(([what, { wide, tall }]) => `${what}:${wide}x${tall}`)].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['refusals', ...REFUSALS].join(' '), ['tools', ...TOOLS].join(' '), ['recipes', ...RECIPES].join(' ')];
+  assert.deepEqual(ours, theirs, 'ORDERS, REFUSALS, TILES, THINGS, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp, and TOOLS and RECIPES tools.hpp and recipes.hpp');
 });
 
 test('a damaged save is refused, and the next one still loads', async () => {
@@ -176,6 +176,11 @@ test('a room can be built and seen from TypeScript', async () => {
   const sim = (await core()).start(1n);
   const order = { tick: 1, person: 1, kind: 'build', x: 12, y: 21, material: 'planks', size: { wide: 5, tall: 2 } } as const;
   assert.equal(sim.roomAt(12, 21), undefined);
+  const { refused, door } = sim.preview(order);
+  assert.equal(refused, undefined);
+  assert.equal(sim.preview({ ...order, size: { wide: 65, tall: 2 } }).refused, 'large');
+  assert.equal(sim.preview({ ...order, x: -2 }).refused, 'chest');
+  assert.equal(sim.preview({ tick: 1, person: 1, kind: 'dig', x: 12, y: 21 }).door, undefined);
   assert.ok(sim.order(order));
   sim.tick(1);
   assert.deepEqual(sim.plan(1)!.jobs.slice(-1), [{ kind: 'build', x: 12, y: 21, material: 'planks', size: order.size }]);
@@ -183,6 +188,7 @@ test('a room can be built and seen from TypeScript', async () => {
   const room = sim.roomAt(14, 22);
   assert.equal(room?.tiles.length, 10);
   assert.deepEqual([room.doors, room.beds, room.torches], [1, 0, 0]);
+  assert.ok(sim.things(Math.floor(door!.x / CHUNK), Math.floor(door!.y / CHUNK)).some(({ what, x, y }) => what === 'door' && x === door!.x && y === door!.y));
   assert.ok(room.tiles.some(({ x, y }) => x === 12 && y === 21));
   assert.equal(sim.plan(1)!.gaveUp, undefined);
 
