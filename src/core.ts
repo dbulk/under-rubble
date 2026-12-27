@@ -48,7 +48,8 @@ export const ORDERS = {
   wall: ['person', 'tile', 'material'],
   fetch: ['person', 'material'],
   build: ['person', 'tile', 'material', 'size'],
-  home: ['person', 'tile', 'material', 'size']
+  home: ['person', 'tile', 'material', 'size'],
+  gather: ['person', 'material']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
@@ -69,6 +70,9 @@ export type Refusal = Exclude<typeof REFUSALS[number], 'none'>;
 
 /** What can be stood on, and so can be a wall */
 export const SOLIDS = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'planks'] as const satisfies readonly Material[];
+
+/** What can be gathered */
+export const GATHERED = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk'] as const satisfies readonly Material[];
 
 /** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
 export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch'] as const satisfies readonly Material[];
@@ -148,7 +152,7 @@ export interface Person {
 /** Something in a person's queue to do */
 export interface Job extends Point {
   readonly kind: typeof JOBS[number]
-  /** What to place, make, fetch or build with */
+  /** What to place, make, fetch, gather or build with */
   readonly material?: Material
   /** How much to clear or build, with x and y at its top left */
   readonly size?: Size

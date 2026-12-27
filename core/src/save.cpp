@@ -31,11 +31,13 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 
 bool possible(const Job& job) {
   using Kind = Job::Kind;
-  const bool takes = job.places() || job.kind == Kind::make || job.kind == Kind::fetch || job.isGoal();
+  const bool takes =
+      job.places() || job.kind == Kind::make || job.kind == Kind::fetch || job.isGoal() || job.finds();
   if (takes != (job.material != Tile::air)) return false;
   if (job.kind == Kind::make && recipeFor(job.material) == nullptr) return false;
   if (job.part == Job::Part::back && job.kind != Kind::walk) return false;
   if (job.kind == Kind::craft && job.part != Job::Part::need) return false;
+  if (job.finds()) return job.material == Tile::trunk || inGround(job.material);
   if (job.kind == Kind::gather && job.part != Job::Part::need && job.part != Job::Part::step) return false;
   if (job.kind != Kind::clear && !job.isGoal()) return true;
   // The order of these matters, as sums with a corner out of reach could overflow

@@ -74,6 +74,8 @@ constexpr bool isThing(Tile what) { return kind(what).wide > 0; }
 
 /** Whether something can be put where this is, with nothing dug first. Leaves just make way. */
 constexpr bool empty(Tile tile) { return tile == Tile::air || tile == Tile::leaves; }
+/** Whether it's in the ground from the start, and can be dug out of it */
+constexpr bool inGround(Tile what) { return what == Tile::earth || kind(what).rock; }
 /** Whether digging one gives anything to carry */
 constexpr bool kept(Tile tile) { return !empty(tile); }
 

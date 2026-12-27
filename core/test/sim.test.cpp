@@ -2296,3 +2296,88 @@ TEST_CASE("building carries on from a save at any tick") {
   settleAll(sim);
   CHECK(furnished(sim, corner, {4, 3}));
 }
+
+namespace {
+
+/** Until they're done, however far they have to go */
+void settleLong(Sim& sim) {
+  sim.tick();
+  for (int i = 0; i < 40000 && !idle(sim); ++i) sim.tick();
+  REQUIRE(idle(sim));
+}
+
+}
+
+TEST_CASE("told only what to gather, they find some, dig it and bring a slotful to the chest") {
+  for (const auto what : {Tile::earth, Tile::stone, Tile::coal, Tile::trunk}) {
+    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+      CAPTURE(core::kind(what).name);
+      CAPTURE(seed);
+      Sim sim(seed);
+      sim.order({1, 1, Kind::gather, {}, what});
+      settleLong(sim);
+      CHECK(sim.chest().count(what) >= 10);
+      CHECK(carries(sim) == 0);
+    }
+  }
+}
+
+TEST_CASE("from deep down they go up for earth, and what's never in the ground is refused") {
+  Sim sim(1);
+  const Point deep{4, miner(sim).at.y + 150};
+  sim.order({1, 1, Kind::dig, deep});
+  sim.order({1, 1, Kind::unload, {}});
+  settleLong(sim);
+  const auto before = sim.chest().count(Tile::earth);
+  sim.order({sim.now() + 1, 1, Kind::dig, {deep.x, deep.y + 1}});
+  sim.order({sim.now() + 1, 1, Kind::gather, {}, Tile::earth});
+  settleLong(sim);
+  CHECK(sim.chest().count(Tile::earth) >= before + 10);
+  for (const auto what : {Tile::planks, Tile::ladder, Tile::leaves, Tile::sapling, Tile::bedrock, Tile::bed})
+    CHECK(sim.preview({sim.now() + 1, 1, Kind::gather, {}, what}).why == core::Refusal::material);
+}
+
+TEST_CASE("nobody gathers what someone placed, what the chest stands on, or what holds something up") {
+  Sim sim(1);
+  const auto chest = sim.chestAt();
+  std::vector<Point> placed;
+  for (auto x = chest.x + 4; x <= chest.x + 9; ++x) {
+    const Point at{x, core::surface(1, x) - 1};
+    if (sim.land().front(at.x, at.y) == Tile::trunk) continue;
+    sim.land().set(at.x, at.y, Tile::earth, 2);
+    placed.push_back(at);
+  }
+  const Point torch{chest.x - 7, core::surface(1, chest.x - 7) - 1};
+  sim.land().put({.what = Tile::torch, .x = torch.x, .y = torch.y, .by = 2});
+  for (int i = 0; i < 3; ++i) sim.order({1, 1, Kind::gather, {}, Tile::earth});
+  settleLong(sim);
+  CHECK(sim.chest().count(Tile::earth) >= 30);
+  for (const auto at : placed) CHECK(sim.land().front(at.x, at.y) == Tile::earth);
+  CHECK(sim.land().thingAt(torch.x, torch.y) != nullptr);
+  CHECK(core::blocked(sim.land(), {chest.x, chest.y + 1}));
+}
+
+TEST_CASE("several gather at once, each their own slotful") {
+  Sim sim(3);
+  for (int i = 0; i < 4; ++i) sim.order({1, 0, Kind::join, sim.chestAt()});
+  for (const auto each : {1U, 2U, 3U, 4U, 5U}) sim.order({2, each, Kind::gather, {}, Tile::coal});
+  run(sim, 20000);
+  for (const auto each : {1U, 2U, 3U, 4U, 5U}) CHECK(sim.person(each)->jobs.empty());
+  CHECK(sim.chest().count(Tile::coal) >= 50);
+}
+
+TEST_CASE("gathering carries on from a save at any tick") {
+  Sim sim(7);
+  sim.order({1, 1, Kind::gather, {}, Tile::stone});
+  run(sim, 1);
+  while (!idle(sim) && sim.now() < 5000) {
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (again) {
+      again->tick();
+      sim.tick();
+      REQUIRE(again->hash() == sim.hash());
+    }
+  }
+  CHECK(idle(sim));
+}

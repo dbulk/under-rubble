@@ -26,13 +26,16 @@ constexpr std::uint32_t mendingEvery = 64; // steps closer, before they look for
 constexpr std::uint32_t politeness = 2 * ticksPerSecond;         // ticks to wait for someone in the way
 constexpr std::uint32_t enoughWood = 3 * woodInTool;             // to come back with
 constexpr std::uint32_t woodForBench = woodInBench + woodInTool; // and a pickaxe to make at it
-constexpr std::int32_t farthestTree = 128;                       // columns away
-constexpr std::int32_t groundMoves = 8;                          // rows up or down, to look for one in
-constexpr std::int32_t plantingReach = 6;                        // columns from the tree they cut
-constexpr std::uint32_t saplingsToTake = 2;                      // from the chest, when going for wood
-constexpr std::uint32_t growAgain = 30 * ticksPerSecond;         // ticks until a sapling tries again
-constexpr std::uint32_t betweenWood = 120 * ticksPerSecond;      // ticks between trips for it
-constexpr std::uint32_t remembering = 60 * ticksPerSecond; // ticks between clearing out land nobody is near
+constexpr std::int32_t byChest = 3; // tiles around it that nobody gathers, or it would end up in a pit
+constexpr std::uint32_t fewestToGather = 5; // even for the last one, as they may build with some on the way
+constexpr std::uint32_t emptyTrips = 20;    // to the chest, before they stop looking for something
+constexpr std::int32_t farthestTree = 128;  // columns away
+constexpr std::int32_t groundMoves = 8;     // rows up or down, to look for one in
+constexpr std::int32_t plantingReach = 6;   // columns from the tree they cut
+constexpr std::uint32_t saplingsToTake = 2; // from the chest, when going for wood
+constexpr std::uint32_t growAgain = 30 * ticksPerSecond;    // ticks until a sapling tries again
+constexpr std::uint32_t betweenWood = 120 * ticksPerSecond; // ticks between trips for it
+constexpr std::uint32_t remembering = 60 * ticksPerSecond;  // ticks between clearing out land nobody is near
 
 /** What they carry that can be stood on */
 std::uint32_t tilesToPlace(const Person& person) {
@@ -157,6 +160,8 @@ Refusal Sim::refusal(const Order& order) const {
   if (orderKinds.at(which).material && order.material == Tile::air) return Refusal::material;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
   const auto& made = core::kind(order.material);
+  if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
+    return Refusal::material;
   if (order.kind == Order::Kind::wall && !made.solid) return Refusal::material;
   const auto goal = goalFor(order.kind);
   if (goal && (!made.solid || made.digging == 0)) return Refusal::material;
@@ -288,6 +293,10 @@ void Sim::obey(const Order& order) {
   case Order::Kind::fetch: person.jobs.push_back({Job::Kind::fetch, home, order.material}); break;
   case Order::Kind::build:
   case Order::Kind::home: person.jobs.push_back(goalOf(order)); break;
+  case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
+    person.jobs.push_back(
+        {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
+    break;
   case Order::Kind::join: break; // seen to above
   }
 }
@@ -362,8 +371,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
     const bool near = nearBench(person.at);
     const auto kind = person.jobs.empty() ? Job::Kind::dig : person.jobs.front().kind;
     // On the way to a tree it may be a pickaxe too
-    const bool gathered =
-        kind == Job::Kind::gather && wantsBench(person) && person.carried.count(Tile::trunk) >= woodForBench;
+    const bool gathered = kind == Job::Kind::gather && !person.jobs.front().finds() && wantsBench(person) &&
+                          person.carried.count(Tile::trunk) >= woodForBench;
     if (kind == Job::Kind::make) {
       person.carried.make(*recipeFor(person.jobs.front().material));
       drop(person);
@@ -428,6 +437,16 @@ void Sim::unload(Person& person) {
                                          [](const Stack& stack) { return core::kind(stack.what).rock; });
   const auto then = std::ranges::find_if(
       person.jobs, [](const Job& job) { return job.part == Job::Part::work || job.part == Job::Part::step; });
+  if (person.jobs.front().part == Job::Part::need && then != person.jobs.end() && then->finds()) {
+    const auto brought = person.carried.count(then->material);
+    then->tries = brought > 0 ? 0 : then->tries + 1;
+    if (brought >= then->left || then->tries > emptyTrips) {
+      person.jobs.erase(person.jobs.begin() + 1, then + 1); // with the way back to it
+      person.jobs.front().part = Job::Part::work;
+    } else {
+      then->left -= brought;
+    }
+  }
   const bool needed = person.jobs.front().part == Job::Part::need;
   const bool clearing = needed && then != person.jobs.end() && then->kind == Job::Kind::clear;
   const auto tile = clearing ? leastMissed(person) : Tile::air;
@@ -447,6 +466,9 @@ void Sim::unload(Person& person) {
   person.carried.add(Tile::ladder, ladders);
   if (bench) person.carried.add(Tile::bench, 1);
   if (needed && rocky) restock(person);
+  // What they took back out for a pickaxe isn't brought yet
+  if (needed && then != person.jobs.end() && then->finds())
+    then->left += person.carried.count(then->material);
 }
 
 void Sim::restock(Person& person) {
@@ -567,6 +589,61 @@ bool Sim::findTree(Person& person) {
   job.at = *tree;
   startOver(person);
   return true;
+}
+
+bool Sim::isLoose(Tile what, Point at) {
+  const auto [x, y] = at;
+  if (world.front(x, y) != what || world.changedBy(x, y) != 0) return false;
+  if (std::abs(x - home.x) <= byChest && std::abs(y - home.y) <= byChest) return false;
+  const auto over = world.front(x, y - 1);
+  if (!empty(over) && !core::kind(over).solid) return false; // such as a tree
+  for (const Point side : {Point{x, y - 1}, Point{x - 1, y}, Point{x + 1, y}}) {
+    if (world.thingAt(side.x, side.y) != nullptr) return false;
+  }
+  return std::ranges::none_of(people, [at](const Person& each) {
+    return std::ranges::any_of(each.jobs, [at](const Job& job) { return job.covers(at); });
+  });
+}
+
+std::optional<Point> Sim::nearestLoose(const Person& person, Tile what) {
+  std::optional<Point> nearest;
+  const auto away = [&](Point at) { return std::abs(at.x - person.at.x) + std::abs(at.y - person.at.y); };
+  for (auto y = person.at.y - person.sight; y <= person.at.y + person.sight; ++y) {
+    for (auto x = person.at.x - person.sight; x <= person.at.x + person.sight; ++x) {
+      const Point at{x, y};
+      if ((!nearest || away(at) < away(*nearest)) && isLoose(what, at)) nearest = at;
+    }
+  }
+  return nearest;
+}
+
+bool Sim::seek(Person& person) {
+  auto& job = person.jobs.front();
+  const auto headFor = [&](Point at) {
+    job.at = at;
+    startOver(person);
+    return true;
+  };
+  if (job.material == Tile::trunk) {
+    if (world.front(job.at.x, job.at.y) == Tile::trunk) return true;
+    const auto tree = nearestTree(person.at);
+    return tree && headFor(*tree);
+  }
+  if (isLoose(job.material, job.at)) return true;
+  if (const auto found = nearestLoose(person, job.material)) return headFor(*found);
+  const auto canDig = [this](Point at) {
+    const auto& there = core::kind(world.front(at.x, at.y));
+    return there.solid && there.digging > 0;
+  };
+  if (canDig(job.at)) return true; // on their way there still
+  if (job.material == Tile::earth) {
+    const auto foot = footIn(person.at.x);
+    const Point ground{foot.x, foot.y + 1};
+    return person.at.y - ground.y > person.sight && canDig(ground) && headFor(ground);
+  }
+  Point deeper{person.at.x, person.at.y + person.sight};
+  while (deeper.y < bottom && !canDig(deeper)) ++deeper.y;
+  return deeper.y < bottom && headFor(deeper);
 }
 
 void Sim::fell(Person& person, std::uint32_t number, Point cut) {
@@ -748,6 +825,11 @@ void Sim::next(Person& person) {
 }
 
 void Sim::giveUp(Person& person) {
+  if (auto& job = person.jobs.front(); job.finds() && person.carried.has(job.material)) {
+    job = {.kind = Job::Kind::unload, .at = home, .part = job.part}; // they bring what they did find
+    startOver(person);
+    return;
+  }
   if (person.jobs.front().part != Job::Part::need) {
     next(person);
     return;
@@ -1035,7 +1117,15 @@ void Sim::choose(Person& person, std::uint32_t number) {
       drop(person);
       continue;
     }
-    const bool gathers = person.jobs.front().kind == Job::Kind::gather;
+    if (auto& job = person.jobs.front(); job.finds()) {
+      if (person.carried.count(job.material) >= std::max(job.left, fewestToGather)) {
+        goUnload(person);
+      } else if (!seek(person)) {
+        giveUp(person);
+        continue;
+      }
+    }
+    const bool gathers = person.jobs.front().kind == Job::Kind::gather && !person.jobs.front().finds();
     if (gathers && wantsBench(person) && person.carried.count(Tile::trunk) >= woodForBench) {
       begin(person, Doing::crafting, person.at, crafting); // now, as a bench takes less room than the wood
       return;
@@ -1069,8 +1159,8 @@ void Sim::choose(Person& person, std::uint32_t number) {
       // They may build with the last of what they carry on the way, and shouldn't be left there
       pointless = person.carried.stacks().empty() && !person.making;
       if (!pointless && reaches(world, person.at, target)) {
-        const bool needed = job.part == Job::Part::need;
         unload(person);
+        const bool needed = person.jobs.front().part == Job::Part::need;
         if (needed && wantsBench(person) && person.carried.count(Tile::trunk) >= woodForBench) {
           person.jobs.front() = {.kind = Job::Kind::gather, .at = person.at, .part = Job::Part::need};
           startOver(person);
