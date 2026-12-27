@@ -18,8 +18,7 @@ struct Size {
   bool operator==(const Size&) const = default;
   void fields(this auto& self, auto& visit) { visit(self.wide, self.tall); }
 };
-inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can have cleared
-inline constexpr std::int32_t longestRoom = 24; // and of what one can have built
+inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can have cleared or built
 
 /** What someone outside asks for, which is all that a replay needs besides the seed */
 struct Order {
@@ -149,5 +148,28 @@ static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);
 }));
 constexpr Order::Kind lastOf(Order::Kind) { return orderKinds.back().kind; }
+
+/** Why an order can't be done, as far as can be told before anyone tries. Late is for a tick that has been,
+ * unknown is no kind of order there is, person is for nobody there is, and material is one that's no use for
+ * it. Small is with no room for what goes in it, large is over longestSide, and far is outside the world.
+ * Solid is for someone to join inside the ground, and chest is to build over the main chest. */
+enum class Refusal : std::uint8_t { none, late, unknown, person, material, small, large, far, solid, chest };
+/** What it's called. REFUSALS in src/core.ts has to say the same, in the same order, which test/wasm.test.ts
+ * checks. */
+constexpr std::string_view nameOf(Refusal why) {
+  switch (why) {
+  case Refusal::none: return "none";
+  case Refusal::late: return "late";
+  case Refusal::unknown: return "unknown";
+  case Refusal::person: return "person";
+  case Refusal::material: return "material";
+  case Refusal::small: return "small";
+  case Refusal::large: return "large";
+  case Refusal::far: return "far";
+  case Refusal::solid: return "solid";
+  case Refusal::chest: return "chest";
+  }
+  return {};
+}
 
 }

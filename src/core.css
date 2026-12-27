@@ -52,6 +52,7 @@ p { margin: 0 0 0.5rem }
 #orders form { width: 36rem; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem }
 #orders form input { width: 5rem }
 #orders form p { width: 100%; margin: 0; color: var(--quiet) }
+#orders form .why { color: #ff7a6b }
 #orders .row { display: flex; gap: 0.6rem }
 
 .heading { display: flex; justify-content: space-between; align-items: center }

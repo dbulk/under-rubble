@@ -16,7 +16,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_enclosed or sim_changed
+  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_enclosed, sim_preview or
+  // sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -105,8 +106,19 @@ EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uin
                                     core::Tile material, std::int32_t wide, std::int32_t tall) {
   return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
 }
+/** What would come of an order: why it would be refused, whether it has a door, and where that would go */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_preview(Handle* handle, std::uint64_t tick, std::uint32_t person,
+                                                     core::Order::Kind kind, std::int32_t x, std::int32_t y,
+                                                     core::Tile material, std::int32_t wide,
+                                                     std::int32_t tall) {
+  const auto found = handle->sim.preview({tick, person, kind, {x, y}, material, {wide, tall}});
+  const auto door = found.door.value_or(core::Point{});
+  handle->crowd = {static_cast<std::int32_t>(found.why), found.door ? 1 : 0, door.x, door.y};
+  return handle->crowd.data();
+}
 /** The kinds of order and what each takes, one to a line, then the names of the tiles, the things and their
- * sizes, then the names of the kinds of job and of what someone can be doing, for a test that src/core.ts has
+ * sizes, then the names of the kinds of job, of what someone can be doing and of the reasons
+ * to refuse an order, for a test that src/core.ts has
  * the same */
 EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
   static const std::string text = [] {
@@ -131,6 +143,8 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
     addNames<core::Job::Kind>(lines);
     lines += "\ndoing";
     addNames<core::Person::Doing>(lines);
+    lines += "\nrefusals";
+    addNames<core::Refusal>(lines);
     lines += "\ntools";
     addNames<core::Tool>(lines);
     lines += "\nrecipes";

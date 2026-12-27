@@ -196,7 +196,8 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
   sim.fields(take);
   sim.world.load(reader);
   if (!reader.good() || !reader.finished()) return std::nullopt;
-  if (!std::ranges::all_of(sim.orders, [&sim](const auto& each) { return sim.takes(each.second); }))
+  if (!std::ranges::all_of(sim.orders,
+                           [&sim](const auto& each) { return sim.refusal(each.second) == Refusal::none; }))
     return std::nullopt;
   if (!std::ranges::all_of(sim.plants, [&sim](const auto& each) { return sim.possible(each.second); }))
     return std::nullopt;

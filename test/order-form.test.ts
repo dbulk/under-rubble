@@ -127,3 +127,32 @@ test('a typed tile stays while the mouse is still', () => {
   press('Give');
   assert.deepEqual(given, [{ kind: 'dig', x: 9, y: 2 }]);
 });
+
+test('the order being held can be seen before it is given, as long as nothing in it is wrong', () => {
+  const { root, form, given, press } = open({ clear: ['person', 'tile', 'size'], want: ['person', 'material'] });
+  const [, , wide] = root.querySelectorAll('input');
+  assert.equal(form.aimed(), undefined);
+  press('clear');
+  assert.equal(form.aimed(), undefined); // with no tile yet
+  form.point({ x: 1, y: 2 });
+  form.point(undefined); // on its way to the form
+  wide.value = '40';
+  assert.deepEqual(form.aimed(), { kind: 'clear', x: 1, y: 2, size: { wide: 40, tall: 5 } });
+  wide.value = '65';
+  assert.equal(form.aimed(), undefined);
+  press('want');
+  assert.equal(form.aimed(), undefined);
+  assert.deepEqual(given, []);
+});
+
+test('it says why the order being held cannot be given, until another is held', () => {
+  const { root, form, press } = open({ dig: ['person', 'tile'], walk: ['person', 'tile'] });
+  const why = root.querySelector<HTMLElement>('.why')!;
+  press('dig');
+  assert.ok(why.hidden);
+  form.warn('No.');
+  assert.equal(why.textContent, 'No.');
+  assert.equal(why.hidden, false);
+  press('walk');
+  assert.ok(why.hidden);
+});

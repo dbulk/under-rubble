@@ -7,6 +7,7 @@ import { OrderForm } from './order-form.ts';
 import { icon } from './icons.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { drawPlan } from './plan.ts';
+import { REFUSED, drawPreview, whyNot } from './preview.ts';
 import { ChestPanel } from './slots.ts';
 import { drawThing, isOpen } from './things.ts';
 import { TILE_COLORS, colorOf } from './tile-colors.ts';
@@ -95,6 +96,10 @@ function hear (data: Reply): void {
     showAbout();
     if (data.kept) tell('Carrying on from when it was last open.', BRIEFLY);
     if (data.refused) tell('The world that was kept is damaged or from another version, so this is a new one.');
+    return;
+  }
+  if (data.type === 'refused') {
+    tell(`The ${data.order.kind} order was refused: ${whyNot(data.why, data.order)}`, BRIEFLY);
     return;
   }
   if (data.type === 'keeping') {
@@ -254,10 +259,21 @@ function frame (time: number): void {
     pointedAt = { x: over?.x, y: over?.y };
     ask({ type: 'point', at: over });
   }
+  const held = orderForm.aimed();
+  const aim = held && { person: chosen, ...held };
+  const key = JSON.stringify(aim);
+  if (key !== aimedAt) {
+    aimedAt = key;
+    ask({ type: 'aim', order: aim });
+  }
+  // What the worker last said, which can be a frame or two behind the mouse
+  const told = aim && news?.aimed?.order.kind === aim.kind ? news.aimed : undefined;
+  orderForm.warn(told?.refused && `Can't be done: ${whyNot(told.refused, told.order)}`);
   const room = over && news?.room?.tiles.some(({ x, y }) => x === over.x && y === over.y) ? news.room : undefined;
   context.fillStyle = 'rgb(255 255 255 / 0.2)';
   for (const { x, y } of room?.tiles ?? []) context.fillRect(...box(x, y, 1));
-  if (over) markTile(box(over.x, over.y, 1), aiming ? '#ffc933' : '#ffffff');
+  if (aim?.size) drawPreview(context, { across, down, scale }, aim, told);
+  else if (over) markTile(box(over.x, over.y, 1), told?.refused ? REFUSED : aiming ? '#ffc933' : '#ffffff');
 
   const tick = news?.tick ?? 0;
   say(tickText, `Tick ${tick}${scenario && tick < scenario.ticks ? ` of ${scenario.ticks}` : ''}`);
@@ -298,6 +314,7 @@ canvas.addEventListener('pointerdown', event => {
 });
 let last: Point = { x: 0, y: 0 };
 let pointedAt: Partial<Point> = {}; // which the worker was told of
+let aimedAt: string | undefined; // the order that the worker was told is held, as text
 let pointer: Point | undefined; // where it is on the canvas
 canvas.addEventListener('pointermove', event => {
   const here = { x: event.offsetX, y: event.offsetY };
@@ -519,6 +536,7 @@ function begin (opening = false): void {
   news = undefined;
   hash = undefined;
   pointedAt = {};
+  aimedAt = undefined;
   crowd = readCrowd(new Int32Array(2));
   orders = [];
   drawing = false;

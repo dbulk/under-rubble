@@ -267,6 +267,15 @@ public:
    */
   bool order(const Order& order);
 
+  /** What would come of an order if its tick came now */
+  struct Preview {
+    /** Those that need the world to tell are taken by order() all the same, and then do nothing */
+    Refusal why = Refusal::none;
+    /** The bottom left of where the door would go, for a goal */
+    std::optional<Point> door;
+  };
+  Preview preview(const Order& order);
+
   /** By number, from 1, which nobody else is ever given. Null if there's nobody with it. */
   [[nodiscard]] const Person* person(std::uint32_t number) const;
 
@@ -323,8 +332,14 @@ private:
   void fields(this auto& self, auto& visit) {
     visit(self.ticks, self.people, self.hoard, self.orders, self.plants);
   }
-  /** Whether an order makes sense, and is for a tick still to come */
-  [[nodiscard]] bool takes(const Order& order) const;
+  /** Whether an order makes sense, and is for a tick still to come, or why not. It goes by the order alone.
+   */
+  [[nodiscard]] Refusal refusal(const Order& order) const;
+  /** The same for what depends on the world */
+  Refusal refusalHere(const Order& order);
+  /** The job that an order for a goal gives, with its door on the side that's open. It goes by the land
+   * alone, so that everyone who's told to build it agrees. */
+  Job goalOf(const Order& order);
   /** Whether a sapling that was loaded could be there */
   bool possible(const Plant& plant);
   void obey(const Order& order);

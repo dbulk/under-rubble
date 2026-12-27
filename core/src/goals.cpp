@@ -10,7 +10,9 @@
 #include <expected>
 #include <iterator>
 #include <ranges>
+#include <set>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace core {
@@ -19,7 +21,7 @@ namespace {
 
 constexpr std::int32_t surroundings = 6;  // tiles past the inside, to look for ladders to take down again
 constexpr std::uint32_t mostTidying = 30; // steps to take back ladders, once a goal is done
-constexpr std::size_t largestRoom = 400;  // tiles, or it's just part of a cave
+constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // or it's just part of a cave
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
 bool around(const Job& job, Point at) {
@@ -82,6 +84,7 @@ std::optional<Room> Sim::roomAt(Point at) {
   if (blocked(world, at) || isDoor(at)) return std::nullopt;
   Room room;
   std::vector<Point> doors;
+  std::set<std::pair<std::int32_t, std::int32_t>> seen{{at.x, at.y}};
   room.tiles.push_back(at);
   for (std::size_t next = 0; next < room.tiles.size(); ++next) { // it grows as it goes
     const auto [x, y] = room.tiles[next];
@@ -97,7 +100,7 @@ std::optional<Room> Sim::roomAt(Point at) {
         const auto* door = world.thingAt(side.x, side.y);
         const Point foot{door->x, door->y};
         if (!std::ranges::contains(doors, foot)) doors.push_back(foot);
-      } else if (!std::ranges::contains(room.tiles, side)) {
+      } else if (seen.emplace(side.x, side.y).second) {
         room.tiles.push_back(side);
       }
     }
