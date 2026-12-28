@@ -21,7 +21,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 21;
+inline constexpr std::uint32_t saveVersion = 22;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -37,8 +37,10 @@ struct Job {
    * needs one of the material on them, and something solid beside the tile for it to hold on to. Digging
    * where there's a thing takes that down. Clear
    * digs a rectangle a tile at a time, but for any ladders and things, and at is the one they're on. Where
-   * there's nothing under the last row they place a floor, from what they carry. Gather cuts trees until they
-   * have enough wood, going on to the next nearest, and is only ever a need. Craft puts down a workbench,
+   * there's nothing under the last row they place a floor, from what they carry. Gather with no material cuts
+   * trees until they have enough wood, going on to the next nearest, and is only ever a need. With one, it
+   * finds some, digs until they have what's left to bring, and takes it to the chest. Until they see any, at
+   * is where they're headed to look. Craft puts down a workbench,
    * making one first if they have to, makes a pickaxe at it and picks it up again. That's only ever a need
    * too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is only where
    * they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out
@@ -60,7 +62,7 @@ struct Job {
   };
   Kind kind;
   Point at;
-  /** What to place or make, or air for the other kinds */
+  /** What to place, make, fetch, gather or build with, or air for none */
   Tile material = Tile::air;
   /** What it's for. Work is what they were told to do. A need is something they thought of themselves, which
    * has to be done before the job behind it can be, such as unloading when their bag is full. Back is the
@@ -77,7 +79,9 @@ struct Job {
   /** Whether they're going over it again, for holes in the floor that they had nothing to fill with the first
    * time. They only do so once, so that it always ends. */
   bool again = false;
-  /** For a goal, the least there has been left to do, and how many steps they've taken since without getting
+  /** To gather a material, how many are still to be brought to the chest, and how many trips there have
+   * brought none.
+   * For a goal, the least there has been left to do, and how many steps they've taken since without getting
    * further, as they give up after a while. With 0 left they're done with it, or have given up, and are only
    * tidying up. */
   std::uint32_t left = UINT32_MAX;
@@ -86,11 +90,14 @@ struct Job {
   void fields(this auto& self, auto& visit) {
     visit(self.kind, self.at, self.material, self.part);
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
+    if (self.finds()) visit(self.left, self.tries);
     if (self.isGoal()) visit(self.corner, self.size, self.fromRight, self.left, self.tries);
   }
 
   [[nodiscard]] bool isGoal() const { return kind == Kind::build || kind == Kind::home; }
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
+  /** Whether it's to gather a material for the chest, and not wood for themselves */
+  [[nodiscard]] bool finds() const { return kind == Kind::gather && material != Tile::air; }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
   /** Whether it needs something on them to put somewhere */
@@ -350,7 +357,8 @@ private:
   /** When their first job can't be done. If it was a need, what it was for goes too. */
   void giveUp(Person& person);
   /** Puts what someone carries in the chest. If they're only there to make room they keep their ladders, and
-   * in the middle of clearing something, a few tiles for its floor. */
+   * in the middle of clearing something, a few tiles for its floor. If it's the last of what they were to
+   * gather, they're done with that too. */
   void unload(Person& person);
   /** Whether something can be put in a tile, with nothing dug or taken down first */
   bool vacant(Point at);
@@ -480,6 +488,14 @@ private:
   /** Makes sure that someone gathering wood is after a tree that's there. False if they've enough, or there
    * are none. */
   bool findTree(Person& person);
+  /** Whether some of a material can be taken from where it is without spoiling anything: nobody put it there,
+   * it isn't in what anyone is building, right by the chest, or holding something up */
+  bool isLoose(Tile what, Point at);
+  /** The nearest of those that someone can see */
+  std::optional<Point> nearestLoose(const Person& person, Tile what);
+  /** Makes sure that someone gathering a material is after some that's there, or else on their way to look
+   * for it: up to the surface for earth, and deeper for the rest. False if there's nowhere left to look. */
+  bool seek(Person& person);
   /** Takes what's needed for the next pickaxes out of the chest */
   void restock(Person& person);
   /** Takes down the rest of a tree, from what was just cut, into someone's bag. With its leaves come any

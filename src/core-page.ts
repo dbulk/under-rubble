@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point, type Room } from './core.ts';
+import { CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point, type Room } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
@@ -349,7 +349,7 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
 
 const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
   ask({ type: 'order', person: chosen, ...wanted });
-}, { make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS });
+}, { gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS });
 
 function choose (number: number): void {
   chosen = number;
