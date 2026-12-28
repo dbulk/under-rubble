@@ -30,7 +30,9 @@ constexpr std::uint32_t woodForBench = woodInBench + woodInTool; // and a pickax
 constexpr std::int32_t byChest = 3; // tiles around it that nobody gathers, or it would end up in a pit
 constexpr std::uint32_t fewestToGather = 5; // even for the last one, as they may build with some on the way
 constexpr std::uint32_t emptyTrips = 20;    // to the chest, before they stop looking for something
-constexpr std::int32_t farthestTree = 128;  // columns away
+constexpr std::int32_t farthestTree = 128;  // columns away, that they can see one from
+constexpr std::int32_t lookAgain = 32;      // columns to walk with none in sight, before they look again
+constexpr std::int32_t arrived = 4;         // steps from where they were going to look
 constexpr std::int32_t groundMoves = 8;     // rows up or down, to look for one in
 constexpr std::int32_t plantingReach = 6;   // columns from the tree they cut
 constexpr std::uint32_t saplingsToTake = 2; // from the chest, when going for wood
@@ -484,11 +486,21 @@ void Sim::unload(Person& person) {
   const auto forLight = lights && canLight ? 1U : 0U;
   const auto most = ((person.carried.size() - 1) / 2 - forBench - forLight) * mostInSlot;
   const auto ladders = needed ? std::min(person.carried.count(Tile::ladder), most) : 0;
+  // Someone building needs what they have of these for the rest of it, and others would take it
+  const auto goal = std::find_if(then, person.jobs.end(), [](const Job& job) { return job.isGoal(); });
+  const bool builds = then != person.jobs.end() && (then->isGoal() || then->part == Job::Part::step) &&
+                      goal != person.jobs.end() && goal->left != 0;
+  const auto wood = builds ? std::min(person.carried.count(Tile::trunk), mostInSlot) : 0;
+  const auto planks = builds ? std::min(person.carried.count(Tile::planks), mostInSlot) : 0;
+  person.carried.remove(Tile::trunk, wood);
+  person.carried.remove(Tile::planks, planks);
   person.carried.remove(tile, tiles);
   person.carried.remove(Tile::ladder, ladders);
   person.carried.remove(Tile::torch, torches);
   if (bench) person.carried.remove(Tile::bench);
   hoard.takeAll(person.carried);
+  person.carried.add(Tile::trunk, wood);
+  person.carried.add(Tile::planks, planks);
   person.carried.add(tile, tiles);
   person.carried.add(Tile::ladder, ladders);
   person.carried.add(Tile::torch, torches);
@@ -506,7 +518,8 @@ void Sim::restock(Person& person) {
   if (wantsBench(person)) hoard.giveTo(person.carried, Tile::bench, 1);
   // All of the wood for one or none of it, so that they aren't left carrying part of a bench
   const bool builds = wantsBench(person) && hoard.count(Tile::trunk) >= woodInBench + enoughWood;
-  hoard.giveTo(person.carried, Tile::trunk, enoughWood + (builds ? woodInBench : 0));
+  const auto wood = enoughWood + (builds ? woodInBench : 0);
+  hoard.giveTo(person.carried, Tile::trunk, wood - std::min(wood, person.carried.count(Tile::trunk)));
   // Even with no wood yet, as they may be about to get some
   const auto tool = bestTool(
       [&](Tile what) -> std::uint64_t {
@@ -610,12 +623,39 @@ std::optional<Point> Sim::nearestTree(Point from) {
   return std::nullopt;
 }
 
+std::optional<Point> Sim::towardsTrees(Point from) {
+  if (const auto tree = nearestTree(from)) return tree;
+  // Always away from the chest, as it's around there that they've been cut, so nobody turns back halfway
+  const auto way = from.x < home.x ? -1 : 1;
+  for (auto away = lookAgain; away <= farthestTree; ++away) {
+    const auto x = from.x + way * away;
+    if (!World::holds(World::placeOf(x, from.y))) break;
+    const auto foot = footIn(x);
+    const Point ground{foot.x, foot.y + 1};
+    if (canDig(ground)) return ground; // or it's a pit
+  }
+  return std::nullopt;
+}
+
+bool Sim::isLooking(const Person& person) {
+  const auto at = person.jobs.front().at;
+  return canDig(at) && std::abs(at.x - person.at.x) + std::abs(at.y - person.at.y) > arrived;
+}
+
+bool Sim::canDig(Point at) {
+  const auto& there = core::kind(world.front(at.x, at.y));
+  return there.solid && there.digging > 0;
+}
+
 bool Sim::findTree(Person& person) {
   const auto enough = enoughWood + (wantsBench(person) ? woodInBench : 0);
   if (person.carried.count(Tile::trunk) >= enough) return false;
   auto& job = person.jobs.front();
   if (world.front(job.at.x, job.at.y) == Tile::trunk) return true;
-  const auto tree = nearestTree(person.at);
+  // For a pickaxe it isn't worth going far, as they can dig by hand
+  const bool builds = job.part == Job::Part::step;
+  if (builds && isLooking(person)) return true;
+  const auto tree = builds ? towardsTrees(person.at) : nearestTree(person.at);
   if (!tree) return false;
   job.at = *tree;
   startOver(person);
@@ -661,16 +701,12 @@ bool Sim::seek(Person& person) {
     return true;
   };
   if (job.material == Tile::trunk) {
-    if (world.front(job.at.x, job.at.y) == Tile::trunk) return true;
-    const auto tree = nearestTree(person.at);
+    if (world.front(job.at.x, job.at.y) == Tile::trunk || isLooking(person)) return true;
+    const auto tree = towardsTrees(person.at);
     return tree && headFor(*tree);
   }
   if (isLoose(job.material, job.at)) return true;
   if (const auto found = nearestLoose(person, job.material)) return headFor(*found);
-  const auto canDig = [this](Point at) {
-    const auto& there = core::kind(world.front(at.x, at.y));
-    return there.solid && there.digging > 0;
-  };
   if (canDig(job.at)) return true; // on their way there still
   if (job.material == Tile::earth) {
     // Or beside it, as they may be at the bottom of an open shaft

@@ -164,7 +164,7 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what) {
   if (core::kind(what).rock) return step({.kind = Job::Kind::fetch, .at = home, .material = what});
   if (what == Tile::earth)
     return step({.kind = Job::Kind::gather, .at = home, .material = what, .left = mostInSlot});
-  const auto tree = nearestTree(person.at);
+  const auto tree = towardsTrees(person.at);
   if (!tree) return std::unexpected(what);
   return step({.kind = Job::Kind::gather, .at = *tree});
 }

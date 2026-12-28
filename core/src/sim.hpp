@@ -572,8 +572,15 @@ private:
   Point footIn(std::int32_t x);
   /** The foot of the nearest tree, if there's one not too far off */
   std::optional<Point> nearestTree(Point from);
-  /** Makes sure that someone gathering wood is after a tree that's there. False if they've enough, or there
-   * are none. */
+  /** The same, or with none in sight, some ground further from the chest to walk to and look again. Nothing
+   * only at the edge of the world. */
+  std::optional<Point> towardsTrees(Point from);
+  /** Whether someone gathering wood is still on their way to such ground */
+  bool isLooking(const Person& person);
+  /** Whether there's something solid there that can be dug */
+  bool canDig(Point at);
+  /** Makes sure that someone gathering wood is after a tree that's there, or if it's to build with, on their
+   * way to look for one. False if they've enough, or there are none. */
   bool findTree(Person& person);
   /** Whether some of a material can be taken from where it is without spoiling anything: nobody put it there,
    * it isn't in what anyone is building, right by the chest, or holding something up */
