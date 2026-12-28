@@ -608,8 +608,13 @@ private:
   void goUnload(Person& person) const;
   /** The way to someone's first job, or nothing if they give up on it */
   std::optional<std::vector<Step>> look(Person& person, std::uint32_t number);
-  /** Work takes longer than that for someone who's tired, say */
-  void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;
+  /** Has someone who's about to work in the dark put up a torch first, or make some, if they can and it would
+   * save them enough time. False if they're to go on as they are. */
+  bool lightUp(Person& person);
+  /** How many ticks of digging someone has been told to do that a torch where they are would light */
+  std::uint32_t workNear(const Person& person);
+  /** Work takes longer than that in the dark, but for making a way, or for someone who's tired, say */
+  void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting);
 };
 
 }
