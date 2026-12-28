@@ -10,12 +10,17 @@ export interface Wanted<Kind extends string> extends Point {
   readonly size?: Size
 }
 
+/** Kinds that share a button, each with what it's called next to the others */
+export type Groups<Kind extends string> = Readonly<Record<string, Readonly<Partial<Record<Kind, string>>>>>;
+
 const MATERIALS = TILES.filter(tile => tile !== 'air');
 const FURTHEST = 1e9; // tiles, well inside what the simulation's 32 bits hold
 
 /**
  * A button for each kind of order, made from their definition, and one for holding none. A kind that needs nothing
  * more is given at once, and those come last.
+ * `groups` has the kinds that share a button, by its name. It opens the form with the last of them that was held, and a
+ * choice of the rest.
  * `choices` has the materials for a kind that doesn't take them all.
  * Any other is held until it's put down. It's aimed by pointing in the world, or typing a tile, and given to each tile clicked.
  */
@@ -24,6 +29,7 @@ export class OrderForm<Kind extends string> {
   private readonly choices: Readonly<Partial<Record<Kind, readonly Material[]>>> | undefined;
   private readonly give: (wanted: Wanted<Kind>) => void;
   private readonly buttons = new Map<Kind, HTMLButtonElement>();
+  private readonly groups: { readonly button: HTMLButtonElement, readonly row: HTMLElement, readonly kinds: readonly Kind[], last: Kind }[] = [];
   private readonly pointer = tool('pointer');
   private readonly form = document.createElement('form');
   private readonly hint = document.createElement('p');
@@ -39,7 +45,7 @@ export class OrderForm<Kind extends string> {
   private held: Kind | undefined;
   private pointed: Point | undefined;
 
-  constructor (root: HTMLElement, kinds: Readonly<Record<Kind, readonly Part[]>>, give: (wanted: Wanted<Kind>) => void, choices?: Readonly<Partial<Record<Kind, readonly Material[]>>>) {
+  constructor (root: HTMLElement, kinds: Readonly<Record<Kind, readonly Part[]>>, give: (wanted: Wanted<Kind>) => void, choices?: Readonly<Partial<Record<Kind, readonly Material[]>>>, groups: Groups<Kind> = {}) {
     this.kinds = kinds;
     this.choices = choices;
     this.give = give;
@@ -50,13 +56,16 @@ export class OrderForm<Kind extends string> {
     this.pointer.addEventListener('click', () => { this.hold(undefined); });
     const atOnce: HTMLElement[] = [];
     row.append(this.pointer);
+    for (const [name, names] of Object.entries(groups)) this.group(name, names);
     for (const kind of Object.keys(kinds) as Kind[]) {
+      if (this.buttons.has(kind)) continue; // in a group
       const button = tool(kind);
       button.addEventListener('click', () => { this.press(kind); });
       this.buttons.set(kind, button);
       if (this.needsMore(kind)) row.append(button);
       else atOnce.push(button);
     }
+    row.append(...this.groups.map(({ button }) => button));
     if (atOnce.length > 0) row.append(document.createElement('hr'), ...atOnce);
 
     this.tile.className = 'row';
@@ -66,7 +75,7 @@ export class OrderForm<Kind extends string> {
     const submit = document.createElement('button');
     submit.textContent = 'Give';
     this.why.className = 'why';
-    this.form.append(this.hint, this.why, this.tile, this.size, this.materialLabel, submit);
+    this.form.append(...this.groups.map(({ row }) => row), this.hint, this.why, this.tile, this.size, this.materialLabel, submit);
     this.form.addEventListener('submit', event => {
       event.preventDefault();
       this.send(this.typed());
@@ -127,6 +136,24 @@ export class OrderForm<Kind extends string> {
     this.y.value = String(tile.y);
   }
 
+  private group (name: string, names: Readonly<Partial<Record<Kind, string>>>): void {
+    const button = tool(name);
+    const row = document.createElement('div');
+    row.className = 'segments';
+    const kinds = Object.keys(names) as Kind[];
+    const group = { button, row, kinds, last: kinds[0] };
+    button.addEventListener('click', () => { this.hold(this.held !== undefined && kinds.includes(this.held) ? undefined : group.last); });
+    for (const kind of kinds) {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = names[kind]!;
+      choice.addEventListener('click', () => { if (this.held !== kind) this.press(kind); });
+      this.buttons.set(kind, choice);
+      row.append(choice);
+    }
+    this.groups.push(group);
+  }
+
   private press (kind: Kind): void {
     if (this.held === kind) {
       this.hold(undefined);
@@ -142,6 +169,12 @@ export class OrderForm<Kind extends string> {
     this.warn();
     this.pointer.setAttribute('aria-pressed', String(kind === undefined));
     for (const [each, button] of this.buttons) button.setAttribute('aria-pressed', String(each === kind));
+    for (const group of this.groups) {
+      const has = kind !== undefined && group.kinds.includes(kind);
+      if (has) group.last = kind;
+      group.button.setAttribute('aria-pressed', String(has));
+      group.row.hidden = !has;
+    }
     this.form.hidden = kind === undefined;
     if (kind === undefined) return;
     const parts = this.kinds[kind];
