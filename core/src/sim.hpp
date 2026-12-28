@@ -21,7 +21,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 24;
+inline constexpr std::uint32_t saveVersion = 25;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -318,6 +318,9 @@ public:
   /** The room that a tile is in, if it's in one. A tile of a door or a hatch is in none. */
   std::optional<Room> roomAt(Point at);
 
+  /** The goals that have been done, with where each is, until its door is taken down */
+  [[nodiscard]] const std::vector<Job>& finished() const { return made; }
+
   /** Who is in a chunk */
   [[nodiscard]] const Presence::Here& in(Place place) const { return presence.in(place); }
 
@@ -352,10 +355,11 @@ private:
   Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
   std::multimap<std::uint64_t, Plant> plants;
+  std::vector<Job> made; // in the order they were done
 
   /** All but the land, and what's worked out from the rest */
   void fields(this auto& self, auto& visit) {
-    visit(self.ticks, self.people, self.hoard, self.orders, self.plants);
+    visit(self.ticks, self.people, self.hoard, self.orders, self.plants, self.made);
   }
   /** Whether an order makes sense, and is for a tick still to come, or why not. It goes by the order alone.
    */
@@ -383,7 +387,10 @@ private:
   /** Whether there's what a thing needs around it to stay up: a floor under all of it, or for a torch, any
    * floor or wall beside it, or a wall behind */
   bool holdsUp(Tile thing, Point at);
-  /** Takes down a thing, into someone's bag if there's room */
+  /** Keeps a goal that's done, so that others go around it, and gather nothing from it */
+  void remember(const Job& goal);
+  /** Takes down a thing, into someone's bag if there's room. Without its door, what was made there is only
+   * land again. */
   void takeDown(Person& person, Point at);
   /** How long the tile that a job is for takes to dig, or the thing there takes to come down, or 0 if there's
    * nothing to do */

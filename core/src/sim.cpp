@@ -21,7 +21,7 @@ namespace {
 constexpr std::uint32_t patience = 6;
 constexpr std::uint32_t wandering = 2; // and before they stop trying ways around, which can go back and forth
 constexpr std::uint32_t patienceHome = 30;
-constexpr std::uint32_t mending = 200;     // ticks they'd rather spend than dig through what they're building
+constexpr std::uint32_t mending = 200;     // ticks they'd rather spend than dig through a room
 constexpr std::uint32_t mendingEvery = 64; // steps closer, before they look for a way to mend again
 constexpr std::uint32_t politeness = 2 * ticksPerSecond;         // ticks to wait for someone in the way
 constexpr std::uint32_t enoughWood = 3 * woodInTool;             // to come back with
@@ -159,12 +159,12 @@ Refusal Sim::refusal(const Order& order) const {
   if (static_cast<std::size_t>(order.material) >= kinds.size()) return Refusal::material;
   if (orderKinds.at(which).material && order.material == Tile::air) return Refusal::material;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
-  const auto& made = core::kind(order.material);
+  const auto& what = core::kind(order.material);
   if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
     return Refusal::material;
-  if (order.kind == Order::Kind::wall && !made.solid) return Refusal::material;
+  if (order.kind == Order::Kind::wall && !what.solid) return Refusal::material;
   const auto goal = goalFor(order.kind);
-  if (goal && (!made.solid || made.digging == 0)) return Refusal::material;
+  if (goal && (!what.solid || what.digging == 0)) return Refusal::material;
   if (orderKinds.at(which).size) {
     const auto [wide, tall] = order.size;
     if (wide > longestSide || tall > longestSide) return Refusal::large;
@@ -615,9 +615,10 @@ bool Sim::isLoose(Tile what, Point at) {
   for (const Point side : {Point{x, y - 1}, Point{x - 1, y}, Point{x + 1, y}}) {
     if (world.thingAt(side.x, side.y) != nullptr) return false;
   }
-  return std::ranges::none_of(people, [at](const Person& each) {
-    return std::ranges::any_of(each.jobs, [at](const Job& job) { return job.covers(at); });
-  });
+  const auto covers = [at](const Job& job) { return job.covers(at); };
+  return std::ranges::none_of(made, covers) && std::ranges::none_of(people, [&](const Person& each) {
+           return std::ranges::any_of(each.jobs, covers);
+         });
 }
 
 std::optional<Point> Sim::nearestLoose(const Person& person, Tile what) {
@@ -804,7 +805,10 @@ bool Sim::holdsUp(Tile thing, Point at) {
 }
 
 void Sim::takeDown(Person& person, Point at) {
-  person.carried.add(world.thingAt(at.x, at.y)->what, 1);
+  const auto thing = *world.thingAt(at.x, at.y);
+  person.carried.add(thing.what, 1);
+  if (thing.what == Tile::door)
+    std::erase_if(made, [&](const Job& goal) { return goal.door() == Point{thing.x, thing.y}; });
   world.take(at.x, at.y);
 }
 
@@ -1027,7 +1031,14 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   }
   // These are asked about every tile in sight, so they only go through the jobs if there's a room in them
   const bool clearing = std::ranges::contains(person.jobs, Job::Kind::clear, &Job::kind);
-  const bool building = std::ranges::any_of(person.jobs, &Job::isGoal);
+  std::vector<Job> rooms; // near them, that they're building or that are done
+  std::ranges::copy_if(person.jobs, std::back_inserter(rooms), &Job::isGoal);
+  std::ranges::copy_if(made, std::back_inserter(rooms), [&](const Job& each) {
+    const auto [x, y] = each.corner;
+    const auto sees = person.sight + 2; // with its walls
+    return x - person.at.x <= sees && person.at.x - (x + each.size.wide) <= sees && y - person.at.y <= sees &&
+           person.at.y - (y + each.size.tall) <= sees;
+  });
   const auto digging = [&](Point at) {
     // The floor of where they're going has to be there when they arrive
     const bool floor = !digs && at == Point{target.x, target.y + 1};
@@ -1037,9 +1048,9 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     // As if they had a pickaxe, or by hand they'd rather go anywhere than through rock, and get nowhere
     if (floor || done) return 0U;
     const auto takes = core::kind(world.front(at.x, at.y)).digging;
-    // They may go through what they're building, as they mend it after, but they'd rather go around. Until
-    // it has a door, that's only what someone put there.
-    const bool built = building && takes > 0 && std::ranges::any_of(person.jobs, [&](const Job& each) {
+    // They may go through a room, and mend it after if they're building it, but they'd rather go around.
+    // Until it has a door, that's only what someone put there.
+    const bool built = takes > 0 && std::ranges::any_of(rooms, [&](const Job& each) {
                          return each.keeps(at) && (world.changedBy(at.x, at.y) != 0 || hasDoor(each));
                        });
     return built ? takes + mending : takes;
@@ -1055,7 +1066,13 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   // Not in the part of a room they've cleared, even on the way to the chest and back. What they place further
   // down they'll come to later. If there's no other way home they do, and clear it again after. And not where
   // someone else is, if it's near. From further away they may be gone by the time it matters.
+  // Nor in a room that's done, as nobody would dig it out again, unless they've no other way home at all.
   const auto free = [&](Point at) {
+    const bool lost = goesUp && person.tries > patience;
+    if (!lost && std::ranges::any_of(rooms, [&](const Job& each) {
+          return each.left == 0 && each.covers(at) && !each.keeps(at);
+        }))
+      return false;
     const bool stuck = goesUp && person.tries >= wandering;
     if (clearing && !stuck &&
         std::ranges::any_of(person.jobs, [at](const Job& each) { return each.cleared(at); }))
