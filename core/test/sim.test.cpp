@@ -2273,17 +2273,60 @@ TEST_CASE("a home with a bed already in it only gets what's missing, and one tha
   CHECK(build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home) == 1);
 }
 
-TEST_CASE("with no wood to be had a home is given up on, and one where a bed wouldn't fit is refused") {
-  Sim sim(1);
-  for (std::int32_t x = -400; x <= 400; ++x) {
+namespace {
+
+/** Cuts every tree from one column to another, and leaves nothing to grow */
+void fellAll(Sim& sim, std::int32_t from, std::int32_t to) {
+  for (auto x = from; x <= to; ++x) {
     for (auto y = ground(1, x).y - 1; sim.land().front(x, y) == Tile::trunk; --y)
       sim.land().set(x, y, Tile::air, 2);
   }
-  const Point corner{12, core::surface(1, 12) - 2};
-  build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home);
-  CHECK(miner(sim).gaveUp.tick > 0);
-  CHECK(miner(sim).gaveUp.at == corner);
-  CHECK(miner(sim).gaveUp.lacks == Tile::trunk);
+}
+
+}
+
+TEST_CASE("with no tree in sight they walk until they see one, and build with that") {
+  const core::Size size{5, 2};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  Sim sim(1);
+  fellAll(sim, -400, 400);
+  prepare(sim, 1);
+  sim.order({sim.now() + 1, 1, Kind::home, corner, Tile::planks, size});
+  std::int32_t furthest = 0;
+  for (int i = 0; i < 400 && (i == 0 || !idle(sim)); ++i) {
+    run(sim, 50);
+    furthest = std::max(furthest, std::abs(miner(sim).at.x));
+    auto again = Sim::load(sim.save()); // on the way there too
+    REQUIRE(again.has_value());
+    if (again) sim = std::move(*again);
+  }
+  CHECK(furthest > 400);
+  CHECK(miner(sim).gaveUp.tick == 0);
+  CHECK(furnished(sim, corner, size));
+}
+
+TEST_CASE("told to gather wood with no tree in sight, they walk until they see one") {
+  Sim sim(1);
+  fellAll(sim, -300, 300);
+  sim.order({1, 1, Kind::gather, {}, Tile::trunk});
+  settle(sim);
+  CHECK(sim.chest().count(Tile::trunk) >= 10);
+}
+
+TEST_CASE(
+    "at the edge of the world with no trees a home is given up on, and one too small for a bed is refused") {
+  Sim sim(1);
+  const auto edge = core::World::reach - 1;
+  fellAll(sim, edge - 300, edge);
+  const auto x = edge - 40;
+  const Point corner{x, core::surface(1, x) - 2};
+  sim.order({1, 0, Kind::join, {x - 4, core::surface(1, x - 4) - 1}});
+  sim.tick();
+  sim.order({2, 2, Kind::home, corner, Tile::planks, {5, 2}});
+  settleAll(sim);
+  CHECK(sim.person(2)->gaveUp.tick > 0);
+  CHECK(sim.person(2)->gaveUp.at == corner);
+  CHECK(sim.person(2)->gaveUp.lacks == Tile::trunk);
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::home, corner, Tile::planks, {1, 2}}));
 }
 
@@ -2330,6 +2373,33 @@ bool housed(Sim& sim, Point corner, core::Size size) {
          laddersIn(sim, corner, size) == lowerTall;
 }
 
+}
+
+TEST_CASE("someone building keeps their wood and planks when they unload, until it's done") {
+  Sim sim(1);
+  prepare(sim, 1);
+  for (const auto what : {Tile::trunk, Tile::planks, Tile::stone, Tile::granite, Tile::copper, Tile::iron,
+                          Tile::earth, Tile::coal})
+    giveOf(sim, what);
+  const core::Size size{5, 5};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  sim.order({sim.now() + 1, 1, Kind::house, corner, Tile::earth, size});
+  bool unloaded = false;
+  for (int i = 0; i < 20000 && (i == 0 || !idle(sim)); ++i) {
+    const auto wood = miner(sim).carried.count(Tile::trunk), planks = miner(sim).carried.count(Tile::planks);
+    const auto coal = miner(sim).carried.count(Tile::coal);
+    sim.tick();
+    if (unloaded || coal == 0 || miner(sim).carried.has(Tile::coal)) continue;
+    unloaded = true;
+    CHECK(wood > 0);
+    CHECK(miner(sim).carried.count(Tile::trunk) >= wood);
+    CHECK(miner(sim).carried.count(Tile::planks) == std::min(planks, core::mostInSlot));
+  }
+  CHECK(unloaded);
+  CHECK(housed(sim, corner, size));
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  settle(sim);
+  CHECK(carries(sim) == 0);
 }
 
 TEST_CASE("told only to make a house, they build two floors with a hatch and a ladder that stays") {
