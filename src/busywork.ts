@@ -2,6 +2,7 @@ import { CHUNK, TICKS_PER_SECOND, TILES, type Order, type Point, type Sim } from
 
 export const APART = 5; // tiles between them at the start
 const AT_ONCE = 3; // steps ordered at a time
+const CLEAR = 4 * APART; // tiles to go from a room, for anyone with no stairs to go back to
 const REST = 2 * TICKS_PER_SECOND; // at least this long between orders, for anyone who can't do theirs
 
 interface Stairs {
@@ -45,6 +46,17 @@ export class Busywork {
       if (person === undefined || person.jobs > 0 || person.doing !== 'nothing') continue;
       const give = (kind: Order['kind'], x: number, y: number) => { this.order({ tick, person: number, kind, x, y }); };
 
+      if ((old === undefined || !atBottom(person.at, old)) && byRoom(this.sim, person.at)) {
+        // They've been building, and new stairs from here would go through the wall
+        if (old === undefined) {
+          const x = person.at.x + (person.at.x < 0 ? 1 : -1) * CLEAR; // towards the chest
+          give('walk', x, ground(this.sim, x) - 1);
+        } else {
+          give('walk', old.top.x + old.way * old.steps, old.top.y + old.steps);
+          old.next = tick + REST;
+        }
+        continue;
+      }
       let stairs = old;
       if (stairs === undefined || !atBottom(person.at, stairs)) { // so something was in the way
         const way = stairs === undefined ? (number % 2 === 0 ? 1 : -1) : -stairs.way;
@@ -66,6 +78,17 @@ export class Busywork {
 /** Whether they're by the last step, which they dig from the one before */
 const atBottom = (at: Point, { top, way, steps }: Stairs): boolean =>
   Math.abs(at.x - top.x - way * steps) <= 1 && Math.abs(at.y - top.y - steps) <= 1;
+
+/** Whether they're in a room, or so near one that the first steps of new stairs could go through its walls */
+function byRoom (sim: Sim, { x, y }: Point): boolean {
+  const near = AT_ONCE + 1;
+  for (let down = -near; down <= near; down++) {
+    for (let across = -near; across <= near; across++) {
+      if (sim.roomAt(x + across, y + down) !== undefined) return true;
+    }
+  }
+  return false;
+}
 
 /** The first row of ground in a column, past any tree */
 export function ground (sim: Sim, x: number): number {
