@@ -349,7 +349,11 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
 
 const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
   ask({ type: 'order', person: chosen, ...wanted });
-}, { gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS, house: SOLIDS });
+}, { gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS, house: SOLIDS }, {
+  build: { build: 'room', home: 'home', house: 'house' },
+  steps: { walk: 'walk', dig: 'dig', place: 'place', wall: 'wall', make: 'make', fetch: 'fetch', unload: 'unload' },
+  test: { give: 'give', join: 'join' }
+});
 
 function choose (number: number): void {
   chosen = number;

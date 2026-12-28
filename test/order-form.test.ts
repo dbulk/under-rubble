@@ -2,13 +2,13 @@ import './browser.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ORDERS, type Material } from '../src/core.ts';
-import { OrderForm, type Part, type Wanted } from '../src/order-form.ts';
+import { OrderForm, type Groups, type Part, type Wanted } from '../src/order-form.ts';
 
-function open<Kind extends string> (kinds: Record<Kind, readonly Part[]>, choices?: Partial<Record<Kind, readonly Material[]>>) {
+function open<Kind extends string> (kinds: Record<Kind, readonly Part[]>, choices?: Partial<Record<Kind, readonly Material[]>>, groups?: Groups<Kind>) {
   const root = document.createElement('div');
   document.body.replaceChildren(root);
   const given: Wanted<Kind>[] = [];
-  const form = new OrderForm(root, kinds, wanted => { given.push(wanted); }, choices);
+  const form = new OrderForm(root, kinds, wanted => { given.push(wanted); }, choices, groups);
   const press = (name: string) => { [...root.querySelectorAll('button')].find(({ textContent }) => textContent === name)!.click(); };
   return { root, form, given, press };
 }
@@ -155,4 +155,27 @@ test('it says why the order being held cannot be given, until another is held', 
   assert.equal(why.hidden, false);
   press('walk');
   assert.ok(why.hidden);
+});
+
+test('kinds in a group share a button, which goes back to the last one held', () => {
+  const { root, form, given, press } = open({ dig: ['person', 'tile'], build: ['person', 'tile'], home: ['person', 'tile'], stop: ['person'] }, {}, { make: { build: 'room', home: 'home', stop: 'stop' } });
+  const tools = [...root.querySelectorAll('.tools button')].map(({ textContent }) => textContent);
+  assert.deepEqual(tools, ['pointer', 'dig', 'make']);
+  const row = root.querySelector<HTMLElement>('.segments')!;
+  const at = { x: 1, y: 2 };
+  press('make');
+  assert.equal(row.hidden, false);
+  form.click(at);
+  press('home');
+  press('home'); // which is chosen already
+  form.click(at);
+  press('stop'); // at once, and home is still held
+  form.click(at);
+  press('dig');
+  assert.ok(row.hidden);
+  press('make');
+  form.click(at);
+  press('make'); // puts it down
+  assert.equal(form.click(at), false);
+  assert.deepEqual(given.map(({ kind }) => kind), ['build', 'home', 'stop', 'home', 'home']);
 });
