@@ -27,3 +27,9 @@ test('nothing is made again while it stays the same, and someone missing is said
   panel.show({ number: 7, person: undefined, plan: undefined, carried: undefined });
   assert.equal(root.textContent, 'There\'s no miner 7');
 });
+
+test('someone at the chest for what isn\'t there is said to be waiting for it', () => {
+  const root = document.createElement('div');
+  new MinerPanel(root).show(about([{ kind: 'fetch', x: 0, y: 20, material: 'coal' }]));
+  assert.equal(root.querySelector('.doing')!.textContent, 'Waiting for coal');
+});

@@ -129,11 +129,17 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what) {
       const auto job = obtain(person, part.what);
       if (!job) return job; // so there's no use in getting the rest
       if (!first) first = *job;
+      // They leave the rest for others who may be waiting for it
+      if (first->kind == Job::Kind::fetch && first->material == part.what && core::kind(part.what).rock)
+        first->left = part.needs - bag.count(part.what);
     }
     return first ? *first : step(unload); // as all that's missing is room for it
   }
-  if (what != Tile::trunk) return std::unexpected(what);
+  if (what != Tile::trunk && !inGround(what)) return std::unexpected(what);
   if (!bag.hasRoom(what)) return step(unload);
+  if (core::kind(what).rock) return step({.kind = Job::Kind::fetch, .at = home, .material = what});
+  if (what == Tile::earth)
+    return step({.kind = Job::Kind::gather, .at = home, .material = what, .left = mostInSlot});
   const auto tree = nearestTree(person.at);
   if (!tree) return std::unexpected(what);
   return step({.kind = Job::Kind::gather, .at = *tree});
