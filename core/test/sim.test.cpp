@@ -45,6 +45,19 @@ void run(Sim& sim, int ticks) {
   for (int i = 0; i < ticks; ++i) sim.tick();
 }
 
+/** Until nobody is asleep, or on the way there or back */
+void waken(Sim& sim) {
+  const auto resting = [&] {
+    for (std::uint32_t number = 1; sim.person(number) != nullptr; ++number) {
+      const auto& jobs = sim.person(number)->jobs;
+      if (!jobs.empty() && (core::needFor(jobs.front().kind) || jobs.front().part == core::Job::Part::back))
+        return true;
+    }
+    return false;
+  };
+  for (int i = 0; i < 5000 && resting(); ++i) sim.tick();
+}
+
 std::uint32_t carries(const Sim& sim) { return miner(sim).carried.total(); }
 
 Point ground(std::uint64_t seed, std::int32_t x) { return {x, core::surface(seed, x)}; }
@@ -1010,6 +1023,7 @@ TEST_CASE("several can clear the same room") {
   for (std::uint32_t number = 1; number <= 6; ++number)
     sim.order({2, number, Kind::clear, corner, Tile::air, size});
   run(sim, 20000);
+  waken(sim);
   for (std::uint32_t number = 1; number <= 6; ++number) CHECK(sim.person(number)->jobs.empty());
   // Someone going home may build in what another has cleared, so not quite all of it
   CHECK(leftIn(sim, corner, size) <= size.wide * size.tall / 20);
@@ -2529,6 +2543,7 @@ TEST_CASE(
     const Point corner{-9, core::surface(seed, -9) - size.tall};
     sim.order({1, 1, Kind::home, corner, Tile::earth, size});
     run(sim, 20000);
+    waken(sim);
     CHECK(built(sim, corner, size));
     CHECK_FALSE(furnished(sim, corner, size));
     REQUIRE(!miner(sim).jobs.empty());
@@ -2576,6 +2591,7 @@ TEST_CASE("miners digging for themselves bring the stone for a room, and then go
   }
   CHECK(waited);
   CHECK(tookOn);
+  waken(sim);
   CHECK(built(sim, corner, {5, 2}));
   for (const auto each : {1U, 2U, 3U, 4U}) CHECK(sim.person(each)->jobs.empty());
 }

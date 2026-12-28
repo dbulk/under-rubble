@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CHUNK, DOING, JOBS, ORDERS, REFUSALS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
+import { CHUNK, DOING, JOBS, NEEDS, ORDERS, REFUSALS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -51,7 +51,9 @@ test('an order can be given and watched from TypeScript', async () => {
   assert.equal(sim.order({ tick: 0, person: 1, kind: 'dig', x, y: y + 1 }), false);
   assert.equal(sim.order({ tick: 1, person: 1, kind: 'dig', x, y: y + 1 }), true);
   sim.tick(4);
-  assert.deepEqual(sim.person(1), { number: 1, doing: 'digging', at: { x, y }, to: { x, y: y + 1 }, part: 0.5, lasts: 6, jobs: 1, carrying: 0, tool: 'hands' });
+  const { needs, ...person } = sim.person(1)!;
+  assert.ok(needs.tiredness >= 0 && needs.tiredness <= 50);
+  assert.deepEqual(person, { number: 1, doing: 'digging', at: { x, y }, to: { x, y: y + 1 }, part: 0.5, lasts: 6, jobs: 1, carrying: 0, tool: 'hands' });
   sim.tick(20);
   assert.equal(tile(), 0);
   assert.equal(sim.person(1)!.at.y, y + 1);
@@ -63,7 +65,7 @@ test('what someone means to do can be seen, and seeing it changes nothing', asyn
   const { start } = await core();
   const [sim, alone] = [start(1n), start(1n)];
   assert.equal(sim.plan(2), undefined);
-  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12 });
+  assert.deepEqual(sim.plan(1), { path: [], jobs: [], closest: undefined, tries: 0, waited: 0, sight: 12, slower: 0 });
   const { x, y } = sim.person(1)!.at;
   const wanted = [
     { kind: 'dig', x: x + 6, y: y + 6 },
@@ -153,8 +155,8 @@ test('the kinds of order, what each takes, the tiles, the jobs and what someone 
   const start = core.sim_definitions();
   const bytes = new Uint8Array(core.memory.buffer);
   const theirs = new TextDecoder().decode(bytes.subarray(start, bytes.indexOf(0, start))).split('\n');
-  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['things', ...Object.entries(THINGS).map(([what, { wide, tall }]) => `${what}:${wide}x${tall}`)].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['refusals', ...REFUSALS].join(' '), ['tools', ...TOOLS].join(' '), ['recipes', ...RECIPES].join(' ')];
-  assert.deepEqual(ours, theirs, 'ORDERS, REFUSALS, TILES, THINGS, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp, and TOOLS and RECIPES tools.hpp and recipes.hpp');
+  const ours = [...Object.entries(ORDERS).map(([kind, takes]) => [kind, ...takes].join(' ')), ['tiles', ...TILES].join(' '), ['things', ...Object.entries(THINGS).map(([what, { wide, tall }]) => `${what}:${wide}x${tall}`)].join(' '), ['jobs', ...JOBS].join(' '), ['doing', ...DOING].join(' '), ['refusals', ...REFUSALS].join(' '), ['tools', ...TOOLS].join(' '), ['recipes', ...RECIPES].join(' '), ['needs', ...Object.entries(NEEDS).map(([need, { job, ways }]) => [need, job, ...ways].join(':'))].join(' ')];
+  assert.deepEqual(ours, theirs, 'ORDERS, REFUSALS, TILES, THINGS, JOBS and DOING in src/core.ts have to match core/src/orders.hpp, tiles.hpp and sim.hpp, and TOOLS, RECIPES and NEEDS tools.hpp, recipes.hpp and needs.hpp');
 });
 
 test('a damaged save is refused, and the next one still loads', async () => {
@@ -170,6 +172,21 @@ test('a damaged save is refused, and the next one still loads', async () => {
   assert.equal(load(new Uint8Array()), undefined);
   assert.equal(load(save.subarray(0, -1)), undefined);
   assert.equal(load(save)!.hash(), sim.hash());
+});
+
+test('someone tired is seen to go to bed, and to be rested after', async () => {
+  const sim = (await core()).start(1n);
+  const { x, y } = sim.person(1)!.at;
+  sim.order({ tick: 1, person: 1, kind: 'give', x: 0, y: 0, material: 'bed' });
+  sim.order({ tick: 1, person: 1, kind: 'place', x: x + 5, y: y - 1, material: 'bed' });
+  while (sim.person(1)!.doing !== 'sleeping' && sim.now() < 20_000) sim.tick();
+  assert.equal(sim.person(1)!.needs.tiredness, 100);
+  assert.ok(sim.plan(1)!.slower >= 50);
+  assert.deepEqual(sim.plan(1)!.jobs, [{ kind: 'sleep', x: x + 5, y: y - 1, way: 'bed' }]);
+  while (sim.person(1)!.jobs > 0 && sim.now() < 30_000) sim.tick();
+  assert.equal(sim.person(1)!.needs.tiredness, 12); // as it isn't in a house
+  assert.equal(sim.plan(1)!.slower, 0);
+  sim.free();
 });
 
 test('a room can be built and seen from TypeScript', async () => {

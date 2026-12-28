@@ -1,6 +1,7 @@
 #pragma once
 
 #include "items.hpp"
+#include "needs.hpp"
 #include "orders.hpp"
 #include "paths.hpp"
 #include "presence.hpp"
@@ -14,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace core {
@@ -21,7 +23,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 25;
+inline constexpr std::uint32_t saveVersion = 26;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -46,7 +48,8 @@ struct Job {
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
    * there until someone brings some. Build, home and house are goals, as in goals.hpp: they're never done
-   * as they are, but by the steps they put in front of them. */
+   * as they are, but by the steps they put in front of them. Sleep is only ever for a need of their own, as
+   * in needs.hpp, at a place they've chosen for it. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -60,7 +63,8 @@ struct Job {
     fetch,
     build,
     home,
-    house
+    house,
+    sleep
   };
   Kind kind;
   Point at;
@@ -92,6 +96,8 @@ struct Job {
    * tidying up. */
   std::uint32_t left = UINT32_MAX;
   std::uint32_t tries = 0;
+  /** To meet a need, which of its ways this is */
+  std::uint8_t way = 0;
 
   void fields(this auto& self, auto& visit) {
     visit(self.kind, self.at, self.material, self.part);
@@ -99,6 +105,7 @@ struct Job {
     if (self.finds() || self.kind == Kind::fetch) visit(self.left, self.tries);
     if (self.isGoal())
       visit(self.corner, self.size, self.fromRight, self.above, self.below, self.left, self.tries);
+    if (self.kind == Kind::sleep) visit(self.way);
   }
 
   [[nodiscard]] bool isGoal() const {
@@ -153,11 +160,26 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::build: return "build";
   case Job::Kind::home: return "home";
   case Job::Kind::house: return "house";
+  case Job::Kind::sleep: return "sleep";
   }
   return {};
 }
 constexpr Job::Kind lastOf(Job::Kind) { return lastNamed<Job::Kind>(); }
 constexpr Job::Part lastOf(Job::Part) { return Job::Part::step; }
+
+/** The kind of job that meets a need, and the need that a kind of job is for, if it's for one */
+constexpr Job::Kind actionFor(Need need) {
+  switch (need) {
+  case Need::tiredness: return Job::Kind::sleep;
+  }
+  return {};
+}
+constexpr std::optional<Need> needFor(Job::Kind kind) {
+  for (std::size_t i = 0; i < needs.size(); ++i) {
+    if (actionFor(static_cast<Need>(i)) == kind) return static_cast<Need>(i);
+  }
+  return std::nullopt;
+}
 
 /** Puts off the first job, for someone here to see to a need before it, and then come back. A need can be put
  * off for another in the same way, to any depth. If they were only on their way back, they come back to here
@@ -200,7 +222,7 @@ struct GaveUp {
 };
 
 struct Person {
-  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting };
+  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping };
   /** The tile they're in, or are moving out of */
   Point at;
   Doing doing = Doing::nothing;
@@ -232,15 +254,19 @@ struct Person {
   std::uint64_t nextWood = 0;
   /** The last goal they gave up on, to say why */
   GaveUp gaveUp;
+  /** How tired they are, and so on */
+  Levels levels;
 
   void fields(this auto& self, auto& visit) {
     visit(self.at, self.doing);
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
     visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried,
-          self.nextWood, self.gaveUp);
+          self.nextWood, self.gaveUp, self.levels);
   }
 };
+/** Forgets someone's way, and how it was going */
+void startOver(Person& person);
 /** Whether someone here is in the right spot to place a tile. They can do it where they stand, and end up on
  * top of it, which is the way to fill a deep hole, or to get out of one. */
 bool placesFrom(World& world, Point from, Point target, Tile what);
@@ -255,6 +281,7 @@ constexpr std::string_view nameOf(Person::Doing doing) {
   case Person::Doing::digging: return "digging";
   case Person::Doing::placing: return "placing";
   case Person::Doing::crafting: return "crafting";
+  case Person::Doing::sleeping: return "sleeping";
   }
   return {};
 }
@@ -356,6 +383,9 @@ private:
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
   std::multimap<std::uint64_t, Plant> plants;
   std::vector<Job> made; // in the order they were done
+  /** Who last chose each place to meet a need at, by its x and y. They may be done with it, which isTaken()
+   * looks into. It goes by their jobs, so it isn't hashed or saved. */
+  std::map<std::pair<std::int32_t, std::int32_t>, std::uint32_t> keptFor;
 
   /** All but the land, and what's worked out from the rest */
   void fields(this auto& self, auto& visit) {
@@ -374,6 +404,35 @@ private:
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);
+  // Needs, which are all in needs.cpp
+  /** How much of each need someone has when they join */
+  [[nodiscard]] Levels arriving(std::uint32_t number) const;
+  /** The worst of the needs that someone should see to now, if there are any, or early, of those that slow
+   * them down already */
+  [[nodiscard]] std::optional<Need> worst(const Person& person, bool early) const;
+  /** Has someone put off what they're doing to see to a need, if one presses and they aren't already. Early
+   * is for when they're between two things, and may be passing a better way to than they'd have later. */
+  void attend(Person& person, std::uint32_t number, bool early = false);
+  /** The best way for someone to meet a need from where they are, and how much of it goes for the time it
+   * takes */
+  struct Choice {
+    Job job;
+    std::uint64_t worth = 0;
+  };
+  Choice wayFor(const Person& person, std::uint32_t number, Need need);
+  /** Whether a tile is inside a home, or anything else that was finished as a goal */
+  [[nodiscard]] bool isHome(Point at) const;
+  /** Whether a way to meet a need can be had somewhere */
+  bool holds(const Way& way, Point at);
+  /** Keeps the place that a job to meet a need is at for someone, and whether it's kept for anyone else */
+  void claim(const Job& job, std::uint32_t number);
+  [[nodiscard]] bool isTaken(Point at, std::uint32_t by) const;
+  /** Has someone whose first job is to meet a need do it right here, in the way that can be done anywhere */
+  static void settle(Person& person);
+  /** Goes on with that job, if they're where it's to be done. False once they've had all it can give. */
+  bool meet(Person& person);
+  /** What they've had from it since they began */
+  void ease(Person& person) const;
   /** Done with the tile they were digging, or it can't be done, which for a room leaves the rest of it */
   void next(Person& person);
   /** When their first job can't be done. If it was a need, what it was for goes too. */
@@ -524,9 +583,9 @@ private:
   /** Makes sure that someone gathering a material is after some that's there, or else on their way to look
    * for it: up to the surface for earth, and deeper for the rest. False if there's nowhere left to look. */
   bool seek(Person& person);
-  /** What someone has come to the chest for, and is waiting for others to bring, if that's what they're doing
-   */
-  std::optional<Tile> waitsFor(const Person& person);
+  /** The job of someone who has come to the chest for what others are to bring, and is waiting for it, or was
+   * until they went to see to a need. Null if they aren't. */
+  const Job* waitsFor(const Person& person);
   /** What others are waiting for that nobody is after yet, the first of them first */
   std::optional<Tile> wanted();
   /** Takes what's needed for the next pickaxes out of the chest */
@@ -549,6 +608,7 @@ private:
   void goUnload(Person& person) const;
   /** The way to someone's first job, or nothing if they give up on it */
   std::optional<std::vector<Step>> look(Person& person, std::uint32_t number);
+  /** Work takes longer than that for someone who's tired, say */
   void begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const;
 };
 

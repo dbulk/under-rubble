@@ -25,7 +25,8 @@ struct Handle {
 std::vector<std::uint8_t> incoming; // a save on its way in
 
 /** Their number, what they're doing, where they are and are going or digging, how far through it is, how many
- * jobs they have, how many things they carry, and their tool */
+ * jobs they have, how many things they carry, and their tool. Then for each need, how much of it there is, as
+ * a percentage of what has them see to it. */
 void describe(Handle& handle, std::uint32_t number, const core::Person& person) {
   const auto small = [](std::uint64_t count) { return static_cast<std::int32_t>(count); };
   const std::array<std::int32_t, 11> numbers{small(number),
@@ -40,6 +41,11 @@ void describe(Handle& handle, std::uint32_t number, const core::Person& person) 
                                              small(person.carried.total()),
                                              static_cast<std::int32_t>(person.carried.tool())};
   handle.crowd.insert(handle.crowd.end(), numbers.begin(), numbers.end());
+  for (std::size_t i = 0; i < core::needs.size(); ++i) {
+    const auto need = static_cast<core::Need>(i);
+    handle.crowd.push_back(
+        small(std::uint64_t{person.levels.of(need, handle.sim.now())} * 100 / core::kind(need).presses));
+  }
 }
 
 template <typename Named> void addNames(std::string& line) {
@@ -157,6 +163,13 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
     addNames<core::Tool>(lines);
     lines += "\nrecipes";
     for (const auto& recipe : core::recipes) (lines += ' ') += core::kind(recipe.makes).name;
+    lines += "\nneeds";
+    for (std::size_t i = 0; i < core::needs.size(); ++i) {
+      const auto& need = core::needs.at(i);
+      (lines += ' ') += need.name;
+      (lines += ':') += nameOf(core::actionFor(static_cast<core::Need>(i)));
+      for (const auto& way : need.ways) (lines += ':') += way.name;
+    }
     return lines;
   }();
   return text.c_str();
@@ -197,7 +210,7 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_enclosed(Handle* handle, std::int32
 EMSCRIPTEN_KEEPALIVE std::uint32_t sim_changes(const Handle* handle, std::int32_t x, std::int32_t y) {
   return handle->sim.land().changes({x, y});
 }
-/** The 11 numbers of describe(), or null if there's nobody with that number */
+/** The numbers of describe(), or null if there's nobody with that number */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
@@ -208,9 +221,10 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
 /** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
  * the fewest steps there have been left to what they're digging towards, or -1, their tries, how many ticks
  * they've waited for someone in the way, and how far they see. Then the last goal they gave up on: the tick,
- * or 0 for none, its kind, its top left, and what they couldn't get for it, or air. Then where each step is,
- * the next one first, and for each job its kind, where it is, its material, and its size, or 0 and 0. One
- * with a size is where its top left is. */
+ * or 0 for none, its kind, its top left, and what they couldn't get for it, or air. Then how many percent
+ * longer work takes them for their needs. Then where each step is, the next one first, and for each job its
+ * kind, where it is, its material, its size, or 0 and 0, and which way of meeting a need it is. One with a
+ * size is where its top left is. */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t number) {
   const auto* person = handle->sim.person(number);
   if (person == nullptr) return nullptr;
@@ -225,14 +239,15 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_plan(Handle* handle, std::uint32_t 
           static_cast<std::int32_t>(person->gaveUp.goal),
           person->gaveUp.at.x,
           person->gaveUp.at.y,
-          static_cast<std::int32_t>(person->gaveUp.lacks)};
+          static_cast<std::int32_t>(person->gaveUp.lacks),
+          static_cast<std::int32_t>(person->levels.slower(handle->sim.now()))};
   for (auto step = person->path.rbegin(); step != person->path.rend(); ++step) {
     plan.insert(plan.end(), {step->at.x, step->at.y});
   }
   for (const auto& job : person->jobs) {
     const auto at = job.size.wide > 0 ? job.corner : job.at;
     plan.insert(plan.end(), {static_cast<std::int32_t>(job.kind), at.x, at.y,
-                             static_cast<std::int32_t>(job.material), job.size.wide, job.size.tall});
+                             static_cast<std::int32_t>(job.material), job.size.wide, job.size.tall, job.way});
   }
   return plan.data();
 }
@@ -267,7 +282,7 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_chest(Handle* handle) {
   return counts.data();
 }
 /** Everyone in a rectangle of chunks, and the main chest: how many people, whether the chest is there too,
- * then 11 numbers a person, then for the chest where it is and how many things are in it */
+ * then the numbers of describe() for each, then for the chest where it is and how many things are in it */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_crowd(Handle* handle, std::int32_t x, std::int32_t y,
                                                    std::int32_t wide, std::int32_t tall) {
   const auto& sim = handle->sim;

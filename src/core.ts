@@ -60,10 +60,18 @@ export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granit
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
-export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house'] as const;
+export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
+
+/** What people need for themselves, in the order of their numbers in core/src/needs.hpp: the kind of job that meets each,
+ * and the ways to, best first */
+export const NEEDS = {
+  tiredness: { job: 'sleep', ways: ['house-bed', 'bed', 'house', 'ground'] }
+} as const satisfies Record<string, { readonly job: typeof JOBS[number], readonly ways: readonly string[] }>;
+export type Need = keyof typeof NEEDS;
+const NEED_NAMES = Object.keys(NEEDS) as Need[];
 
 /** Why an order can't be done, in the order of their numbers in core/src/orders.hpp, which says what each means */
 export const REFUSALS = ['none', 'late', 'unknown', 'person', 'material', 'small', 'large', 'far', 'solid', 'chest'] as const;
@@ -151,6 +159,8 @@ export interface Person {
   /** How many things they have on them */
   readonly carrying: number
   readonly tool: typeof TOOLS[number]
+  /** How much of each need they have, as a percentage of what has them put off what they're doing to see to it */
+  readonly needs: Readonly<Record<Need, number>>
 }
 
 /** Something in a person's queue to do */
@@ -160,6 +170,8 @@ export interface Job extends Point {
   readonly material?: Material
   /** How much to clear or build, with x and y at its top left */
   readonly size?: Size
+  /** For one that meets a need, which of its ways it is */
+  readonly way?: typeof NEEDS[Need]['ways'][number]
 }
 
 /** What someone means to do */
@@ -177,6 +189,8 @@ export interface Plan {
   readonly waited: number
   /** How many tiles away they see when they dig, each way */
   readonly sight: number
+  /** How many percent longer work takes them, as they're tired, say */
+  readonly slower: number
   /** The last goal they gave up on, if there was one */
   readonly gaveUp?: GaveUp
 }
@@ -297,7 +311,8 @@ export function labLine (seed: bigint, ticks: number, orders: readonly Order[]):
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
-const EACH_PERSON = 11; // numbers
+const PERSON_START = 11; // numbers, before the needs
+const EACH_PERSON = PERSON_START + NEED_NAMES.length;
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
 const EACH_THING = 3;
@@ -307,16 +322,16 @@ const ROOM_START = 5; // numbers, before the tiles
 function readPerson (numbers: Int32Array, start: number): Person {
   const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying, tool] = numbers.subarray(start, start + EACH_PERSON);
   const idle = doing === 0;
-  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool] };
+  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool], needs: Object.fromEntries(NEED_NAMES.map((need, i) => [need, numbers[start + PERSON_START + i]])) as Record<Need, number> };
 }
 
-const PLAN_START = 11; // numbers, before the steps
+const PLAN_START = 12; // numbers, before the steps
 const EACH_STEP = 2;
-const EACH_JOB = 6;
+const EACH_JOB = 7;
 
 /** As sim_plan() in core/wasm/exports.cpp writes it */
 function readPlan (memory: ArrayBuffer, start: number): Plan {
-  const [steps, jobs, closest, tries, waited, sight, tick, goal, left, top, lacks] = new Int32Array(memory, start, PLAN_START);
+  const [steps, jobs, closest, tries, waited, sight, tick, goal, left, top, lacks, slower] = new Int32Array(memory, start, PLAN_START);
   const what = TILES[lacks];
   const after = PLAN_START + steps * EACH_STEP;
   const numbers = new Int32Array(memory, start, after + jobs * EACH_JOB);
@@ -326,14 +341,17 @@ function readPlan (memory: ArrayBuffer, start: number): Plan {
       return { x, y };
     }),
     jobs: Array.from({ length: jobs }, (_, i) => {
-      const [kind, x, y, tile, wide, tall] = numbers.subarray(after + i * EACH_JOB);
+      const [number, x, y, tile, wide, tall, way] = numbers.subarray(after + i * EACH_JOB);
       const material = TILES[tile];
-      return { kind: JOBS[kind], x, y, ...material === 'air' ? {} : { material }, ...wide === 0 ? {} : { size: { wide, tall } } };
+      const kind = JOBS[number];
+      const need = Object.values(NEEDS).find(({ job }) => job === kind);
+      return { kind, x, y, ...material === 'air' ? {} : { material }, ...wide === 0 ? {} : { size: { wide, tall } }, ...need === undefined ? {} : { way: need.ways[way] } };
     }),
     closest: closest < 0 ? undefined : closest,
     tries,
     waited,
     sight,
+    slower,
     ...tick === 0 ? {} : { gaveUp: { tick, goal: JOBS[goal], x: left, y: top, lacks: what === 'air' ? undefined : what } }
   };
 }

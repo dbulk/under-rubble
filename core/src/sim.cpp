@@ -58,7 +58,13 @@ Tile leastMissed(const Person& person) {
   return least;
 }
 
-namespace {}
+void startOver(Person& person) {
+  person.path.clear();
+  person.making = false;
+  person.closest = UINT32_MAX;
+  person.tries = 0;
+  person.waited = 0;
+}
 
 bool placesFrom(World& world, Point from, Point target, Tile what) {
   if (!stands(world, from)) return false;
@@ -72,15 +78,6 @@ namespace {
  * in the hole itself, and come up with it, so that they don't end up under the floor. */
 bool floorsFrom(World& world, Point from, Point hole) {
   return from == hole || (from.y < hole.y && reaches(world, from, hole));
-}
-
-/** Forgets their way, and how it was going */
-void startOver(Person& person) {
-  person.path.clear();
-  person.making = false;
-  person.closest = UINT32_MAX;
-  person.tries = 0;
-  person.waited = 0;
 }
 
 /** Done with their first job, or it can't be done */
@@ -148,6 +145,7 @@ bool inOrder(const std::deque<Job>& jobs) {
 Sim::Sim(std::uint64_t seed) : world(seed), home{0, surface(seed, 0) - 1} {
   Person first;
   first.at = first.to = home;
+  first.levels = arriving(1);
   presence.enter(1, first.at);
   people.push_back(std::move(first));
 }
@@ -260,6 +258,7 @@ void Sim::obey(const Order& order) {
   if (order.kind == Order::Kind::join) {
     Person joining;
     joining.at = joining.to = order.at;
+    joining.levels = arriving(static_cast<std::uint32_t>(people.size() + 1));
     people.push_back(std::move(joining));
     presence.enter(static_cast<std::uint32_t>(people.size()), order.at);
     return;
@@ -386,6 +385,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
     } else {
       person.carried.make(near);
     }
+  } else if (person.doing == Person::Doing::sleeping) {
+    ease(person);
   } else {
     const auto dug = world.front(person.to.x, person.to.y);
     if (dug == Tile::sapling && person.jobs.front().kind == Job::Kind::gather) {
@@ -666,23 +667,28 @@ bool Sim::seek(Person& person) {
   return deeper.y < bottom && headFor(deeper);
 }
 
-std::optional<Tile> Sim::waitsFor(const Person& person) {
-  if (person.jobs.empty() || person.doing != Person::Doing::nothing) return std::nullopt;
-  const auto& job = person.jobs.front();
-  const bool waits = job.kind == Job::Kind::fetch && job.part == Job::Part::step &&
-                     core::kind(job.material).rock && reaches(world, person.at, home);
-  return waits ? std::optional(job.material) : std::nullopt;
+const Job* Sim::waitsFor(const Person& person) {
+  // Asleep, say, or on the way back from that, they still want it
+  const auto first = std::ranges::find_if_not(
+      person.jobs, [](const Job& job) { return needFor(job.kind) || job.part == Job::Part::back; });
+  if (first == person.jobs.end()) return nullptr;
+  if (first->kind != Job::Kind::fetch || first->part != Job::Part::step || !core::kind(first->material).rock)
+    return nullptr;
+  const bool there = person.doing == Person::Doing::nothing && reaches(world, person.at, home);
+  return first != person.jobs.begin() || there ? &*first : nullptr;
 }
 
 std::optional<Tile> Sim::wanted() {
   for (const auto& waiting : people) {
-    const auto what = waitsFor(waiting);
-    if (!what) continue;
-    std::uint64_t needed = 0, coming = hoard.count(*what);
+    const auto* job = waitsFor(waiting);
+    if (job == nullptr) continue;
+    const auto what = job->material;
+    std::uint64_t needed = 0, coming = hoard.count(what);
     for (const auto& each : people) {
-      if (waitsFor(each) == what) needed += std::min(each.jobs.front().left, mostInSlot);
-      for (const auto& job : each.jobs) {
-        if (job.finds() && job.material == *what) coming += job.left;
+      if (const auto* other = waitsFor(each); other != nullptr && other->material == what)
+        needed += std::min(other->left, mostInSlot);
+      for (const auto& theirs : each.jobs) {
+        if (theirs.finds() && theirs.material == what) coming += theirs.left;
       }
     }
     if (needed > coming) return what;
@@ -876,6 +882,10 @@ void Sim::next(Person& person) {
 }
 
 void Sim::giveUp(Person& person) {
+  if (needFor(person.jobs.front().kind)) { // there's no way there, and it won't wait
+    settle(person);
+    return;
+  }
   if (auto& job = person.jobs.front();
       job.finds() && job.part != Job::Part::step && person.carried.has(job.material)) {
     job = {.kind = Job::Kind::unload, .at = home, .part = job.part}; // they bring what they did find
@@ -1007,10 +1017,11 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   const bool places = job.places();
   const auto material = kind == Job::Kind::wall ? Tile::air : job.material; // which is never in the way
   const bool digs = job.digs();
+  const bool into = kind == Job::Kind::walk || needFor(kind); // the tile itself, and not just next to it
   if (!digs) {
     auto open = search.find(world, person.at, target, [&](Point at) {
       if (places) return placesFrom(world, at, target, material);
-      return kind == Job::Kind::walk ? at == target : stands(world, at) && reaches(world, at, target);
+      return into ? at == target : stands(world, at) && reaches(world, at, target);
     });
     person.making = false;
     if (open || places) return open;
@@ -1039,6 +1050,18 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     return x - person.at.x <= sees && person.at.x - (x + each.size.wide) <= sees && y - person.at.y <= sees &&
            person.at.y - (y + each.size.tall) <= sees;
   });
+  // And what the things near them stand on, or a bed would be gone as soon as anyone came home under it
+  std::vector<Point> footings;
+  const auto first = World::placeOf(person.at.x - person.sight - 1, person.at.y - person.sight - 1);
+  const auto last = World::placeOf(person.at.x + person.sight + 1, person.at.y + person.sight + 1);
+  for (auto down = first.y; down <= last.y; ++down) {
+    for (auto across = first.x; across <= last.x; ++across) {
+      for (const auto& thing : std::as_const(world).things({across, down})) {
+        for (auto x = thing.x; x < thing.x + core::kind(thing.what).wide; ++x)
+          footings.push_back({x, thing.y + 1});
+      }
+    }
+  }
   const auto digging = [&](Point at) {
     // The floor of where they're going has to be there when they arrive
     const bool floor = !digs && at == Point{target.x, target.y + 1};
@@ -1053,12 +1076,13 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     const bool built = takes > 0 && std::ranges::any_of(rooms, [&](const Job& each) {
                          return each.keeps(at) && (world.changedBy(at.x, at.y) != 0 || hasDoor(each));
                        });
-    return built ? takes + mending : takes;
+    const bool holding = takes > 0 && std::ranges::contains(footings, at);
+    return built || holding ? takes + mending : takes;
   };
   const auto willDo = [&](Point at) {
     if (hole) return floorsFrom(world, at, target);
     if (at == target) return true;
-    if (kind == Job::Kind::walk) return false;
+    if (into) return false;
     if (reaches(world, at, target)) return true;
     const auto corner = digs ? closedCorner(world, at, target) : std::nullopt;
     return corner && digging(*corner) > 0;
@@ -1154,7 +1178,15 @@ void Sim::choose(Person& person, std::uint32_t number) {
     begin(person, Doing::moving, below, falling);
     return;
   }
+  attend(person, number);
   while (!person.jobs.empty()) {
+    if (needFor(person.jobs.front().kind)) {
+      if (!meet(person)) {
+        drop(person);
+        continue;
+      }
+      if (person.doing != Doing::nothing) return;
+    }
     if (person.jobs.front().isGoal()) {
       const auto next = nextStep(person, number);
       if (next.what == Next::What::wait) return;
@@ -1262,7 +1294,9 @@ void Sim::choose(Person& person, std::uint32_t number) {
           startOver(person);
           continue;
         }
-        pointless = true;
+        next(person);
+        attend(person, number, true); // while they're up here
+        continue;
       }
     }
     if (pointless) { // or done
@@ -1333,6 +1367,8 @@ void Sim::choose(Person& person, std::uint32_t number) {
 }
 
 void Sim::begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const {
+  if (doing == Person::Doing::digging || doing == Person::Doing::placing || doing == Person::Doing::crafting)
+    lasting += (lasting * person.levels.slower(ticks) + 50) / 100;
   person.doing = doing;
   person.to = to;
   person.start = ticks;
