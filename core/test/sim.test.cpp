@@ -2186,8 +2186,7 @@ TEST_CASE("told only to make a home, they build the room and then put a bed and 
   }
 }
 
-TEST_CASE("a crew told of three homes makes nearly all of them, with nobody told who does what") {
-  int whole = 0; // as they dig through one on the way to the next now and then
+TEST_CASE("a crew told of three homes makes them all, and leaves them whole on the way to the next") {
   for (std::uint64_t seed = 1; seed <= 4; ++seed) {
     CAPTURE(seed);
     Sim sim(seed);
@@ -2200,9 +2199,53 @@ TEST_CASE("a crew told of three homes makes nearly all of them, with nobody told
         sim.order({sim.now() + 1, each, Kind::home, corner, Tile::planks, size});
     }
     settleAll(sim);
-    for (const auto corner : corners) whole += furnished(sim, corner, size) ? 1 : 0;
+    for (const auto corner : corners) CHECK(furnished(sim, corner, size));
+    CHECK(sim.finished().size() == 3); // each only once
   }
-  CHECK(whole >= 10); // of 12
+}
+
+TEST_CASE(
+    "someone in a home that's done leaves by its door to dig on the other side, until that's taken down") {
+  Sim sim(1);
+  prepare(sim, 2);
+  const core::Size size{5, 2};
+  const Point corner{12, core::surface(1, 12) + 10};
+  build(sim, corner, size, Tile::planks, 1, Kind::home);
+  REQUIRE(furnished(sim, corner, size));
+  REQUIRE(sim.finished().size() == 1);
+  const auto door = sim.finished().front().door();
+  const auto side = door.x < corner.x ? corner.x + size.wide : corner.x - 1; // the wall away from it
+  const Point beyond{door.x < corner.x ? side + 6 : side - 6, corner.y + 1};
+  const Point in{corner.x + 2, corner.y + 1};
+  for (const auto each : {1U, 2U}) { // whoever made it or not
+    CAPTURE(each);
+    sim.order({sim.now() + 1, each, Kind::walk, in});
+    sim.order({sim.now() + 1, each, Kind::dig, {beyond.x, beyond.y + static_cast<std::int32_t>(each)}});
+    settleAll(sim);
+    CHECK(furnished(sim, corner, size));
+  }
+  auto again = Sim::load(sim.save());
+  REQUIRE(again.has_value());
+  if (again) CHECK(again->finished().size() == 1);
+  sim.order({sim.now() + 1, 1, Kind::dig, door});
+  settleAll(sim);
+  CHECK(sim.finished().empty());
+}
+
+TEST_CASE("nobody gathers from the ground around a home that's done") {
+  Sim sim(1);
+  prepare(sim, 1);
+  const core::Size size{5, 2};
+  const Point corner{12, core::surface(1, 12) + 1};
+  build(sim, corner, size, Tile::planks, 1, Kind::home);
+  REQUIRE(furnished(sim, corner, size));
+  for (int i = 0; i < 4; ++i) {
+    sim.order({sim.now() + 1, 1, Kind::walk, {corner.x + 2, corner.y + 1}});
+    sim.order({sim.now() + 1, 1, Kind::gather, {}, Tile::earth});
+  }
+  settleAll(sim);
+  CHECK(sim.chest().count(Tile::earth) >= 40);
+  CHECK(furnished(sim, corner, size));
 }
 
 TEST_CASE("a home with a bed already in it only gets what's missing, and one that's done takes no time") {

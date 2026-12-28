@@ -382,9 +382,20 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
   if (goal.left != 0) {
     const auto next = towards(person, number);
     if (goal.part == Job::Part::step || next.what != Next::What::done) return next;
+    remember(goal);
     goal.finish();
   }
   return tidyUp(person, number);
+}
+
+void Sim::remember(const Job& goal) {
+  const bool known = std::ranges::any_of(made, [&](const Job& each) {
+    return each.kind == goal.kind && each.corner == goal.corner && each.size == goal.size &&
+           each.fromRight == goal.fromRight;
+  });
+  if (known || !hasDoor(goal)) return;
+  made.push_back(goal);
+  made.back().finish();
 }
 
 Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {
