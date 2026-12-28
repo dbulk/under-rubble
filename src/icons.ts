@@ -16,6 +16,7 @@ const LINES = {
   gather: 'M4 15h16l-2 6H6zM9 11l3-3 3 3-3 3zM12 3v2M5 7l2 1M19 7l-2 1',
   build: 'M3 12l9-8 9 8M6 10v10h12V10M10 20v-6h4v6',
   home: 'M3 12l9-8 9 8M6 10v10h12V10M8 17v-4M8 16h8v1M12 16v-2h4v2',
+  house: 'M3 9l9-6 9 6M5 8v13h14V8M5 14h9M17 14h2M14 14v7M17 14v7M14 17h3',
   make: 'M4 20l9-9M9 5l10 10 2-4-8-8z'
 };
 

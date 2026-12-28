@@ -27,7 +27,9 @@ enum class Tile : std::uint8_t {
   // Things, which are never in a tile. See Thing in chunk.hpp.
   door,
   bed,
-  torch
+  torch,
+  // A tile again
+  hatch
 };
 
 struct Kind {
@@ -46,7 +48,7 @@ struct Kind {
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 17> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 18> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -62,7 +64,8 @@ inline constexpr std::array<Kind, 17> kinds{{{"air", false, 0},
                                              {"planks", true, 10},
                                              {"door", false, 10, false, false, 1, 2},
                                              {"bed", false, 10, false, false, 2, 1},
-                                             {"torch", false, 2, false, false, 1, 1}}};
+                                             {"torch", false, 2, false, false, 1, 1},
+                                             {"hatch", false, 10, true}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }

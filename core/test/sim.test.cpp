@@ -2256,6 +2256,109 @@ TEST_CASE("they go through the floor of what they're building when it covers the
   CHECK(furnished(sim, corner, size));
 }
 
+namespace {
+
+/** Whether it's a house of two rooms with a hatch between them, a door into the lower, a bed in the upper and
+ * a torch in both, and a ladder up to the hatch that's the only one in it */
+bool housed(Sim& sim, Point corner, core::Size size) {
+  const auto lowerTall = size.tall / 2;
+  const auto upper = sim.roomAt(corner), lower = sim.roomAt({corner.x + 1, corner.y + size.tall - 1});
+  if (!upper || !lower) return false;
+  const auto tiles = [&](std::int32_t tall) {
+    return static_cast<std::size_t>(size.wide) * static_cast<std::size_t>(tall);
+  };
+  return lower->tiles.size() == tiles(lowerTall) && upper->tiles.size() == tiles(size.tall - 1 - lowerTall) &&
+         lower->doors == 1 && lower->hatches == 1 && upper->doors == 0 && upper->hatches == 1 &&
+         upper->beds == 1 && upper->torches == 1 && lower->torches == 1 &&
+         laddersIn(sim, corner, size) == lowerTall;
+}
+
+}
+
+TEST_CASE("told only to make a house, they build two floors with a hatch and a ladder that stays") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    for (const auto miners : {1U, 3U}) {
+      for (const core::Size size : {core::Size{3, 5}, core::Size{6, 7}}) {
+        CAPTURE(seed);
+        CAPTURE(miners);
+        CAPTURE(size.wide);
+        Sim sim(seed);
+        prepare(sim, miners);
+        const Point corner{12, core::surface(seed, 12) - size.tall};
+        build(sim, corner, size, Tile::planks, miners, Kind::house);
+        CHECK(housed(sim, corner, size));
+      }
+    }
+  }
+}
+
+TEST_CASE("a house is made deep down too, and anyone can walk up to the bed and out again") {
+  const core::Size size{6, 5};
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    prepare(sim, 1);
+    const Point corner{8, core::surface(seed, 8) + 12};
+    build(sim, corner, size, Tile::planks, 1, Kind::house);
+    CHECK(housed(sim, corner, size));
+    const Point upstairs{corner.x + 2, corner.y + 1}, downstairs{corner.x + 2, corner.y + size.tall - 1};
+    for (const auto at : {downstairs, upstairs, downstairs}) {
+      sim.order({sim.now() + 1, 1, Kind::walk, at});
+      settle(sim);
+      CHECK(miner(sim).at == at);
+    }
+    CHECK(housed(sim, corner, size)); // so they broke nothing
+  }
+}
+
+TEST_CASE("a house that lost its hatch or its ladder gets them back, and one that's done takes no time") {
+  Sim sim(1);
+  prepare(sim, 1);
+  const core::Size size{5, 5};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  const auto hatch = sim.preview({sim.now() + 1, 1, Kind::house, corner, Tile::planks, size}).hatch;
+  REQUIRE(hatch);
+  if (!hatch) return;
+  build(sim, corner, size, Tile::planks, 1, Kind::house);
+  CHECK(sim.land().front(hatch->x, hatch->y) == Tile::hatch);
+  CHECK(build(sim, corner, size, Tile::planks, 1, Kind::house) == 1);
+  sim.land().set(hatch->x, hatch->y, Tile::planks, 1);
+  sim.land().set(hatch->x, hatch->y + 1, Tile::air, 1);
+  build(sim, corner, size, Tile::planks, 1, Kind::house);
+  CHECK(housed(sim, corner, size));
+}
+
+TEST_CASE("a house needs room for two floors, a door, and a bed beside the hatch") {
+  Sim sim(1);
+  const Point corner{12, core::surface(1, 12) - 5};
+  const auto takes = [&](core::Size size) {
+    return sim.order({sim.now() + 1, 1, Kind::house, corner, Tile::planks, size});
+  };
+  CHECK_FALSE(takes({2, 5}));
+  CHECK_FALSE(takes({3, 4}));
+  CHECK(takes({3, 5}));
+}
+
+TEST_CASE("making a house carries on from a save at any tick") {
+  Sim sim(2);
+  prepare(sim, 2);
+  const core::Size size{4, 5};
+  const Point corner{12, core::surface(2, 12) - size.tall};
+  for (const auto each : {1U, 2U}) sim.order({sim.now() + 1, each, Kind::house, corner, Tile::planks, size});
+  sim.tick();
+  while (!idle(sim) && sim.now() < 5000) {
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (again) {
+      again->tick();
+      sim.tick();
+      REQUIRE(again->hash() == sim.hash());
+    }
+  }
+  settleAll(sim);
+  CHECK(housed(sim, corner, size));
+}
+
 TEST_CASE("someone fetches from the chest what's there, as much as fits in a slot") {
   Sim sim(1);
   giveOf(sim, Tile::coal);

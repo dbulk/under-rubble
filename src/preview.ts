@@ -14,7 +14,7 @@ export function whyNot (why: Refusal, { person, kind, material }: Aimed): string
     case 'unknown': return 'there is no such order.';
     case 'person': return `there is no miner ${person}.`;
     case 'material': return `${material ?? 'nothing'} is no use for that.`;
-    case 'small': return kind === 'home' ? 'it needs to be at least 2 wide and 2 tall, for the bed and the door.' : kind === 'build' ? 'it needs to be at least 2 tall, for the door.' : 'it has no size.';
+    case 'small': return kind === 'house' ? 'it needs to be at least 3 wide and 5 tall, for two floors and the hatch between them.' : kind === 'home' ? 'it needs to be at least 2 wide and 2 tall, for the bed and the door.' : kind === 'build' ? 'it needs to be at least 2 tall, for the door.' : 'it has no size.';
     case 'large': return `it can be at most ${LONGEST_SIDE} wide and ${LONGEST_SIDE} tall.`;
     case 'far': return 'that is outside the world.';
     case 'solid': return 'it is solid there.';
@@ -22,7 +22,7 @@ export function whyNot (why: Refusal, { person, kind, material }: Aimed): string
   }
 }
 
-/** The inside, and for a room the walls around it and its door. All in red if it can't be done. `told` is what the
+/** The inside, and for a room the walls around it and its door, and what's between two floors. All in red if it can't be done. `told` is what the
  * simulation last said of it, which may have been for a tile or two away. */
 export function drawPreview (context: CanvasRenderingContext2D, { across, down, scale }: View, { kind, x, y, size }: Aimed, told: Preview & { readonly order: Aimed } | undefined): void {
   if (size === undefined) return;
@@ -32,7 +32,7 @@ export function drawPreview (context: CanvasRenderingContext2D, { across, down, 
   const inside = box(x, y, wide, tall);
   const hasWalls = (ORDERS[kind] as readonly string[]).includes('material');
   context.save();
-  context.fillStyle = context.strokeStyle = told?.refused ? REFUSED : JOB_COLORS[kind as 'clear' | 'build' | 'home'];
+  context.fillStyle = context.strokeStyle = told?.refused ? REFUSED : JOB_COLORS[kind as 'clear' | 'build' | 'home' | 'house'];
   context.lineWidth = Math.max(1, scale / 10);
   context.globalAlpha = 0.2;
   context.fillRect(...inside);
@@ -46,6 +46,16 @@ export function drawPreview (context: CanvasRenderingContext2D, { across, down, 
     context.globalAlpha = 1;
     context.strokeRect(...outside);
     const same = told?.order.size?.wide === wide && told.order.size.tall === tall;
+    if (told?.hatch && same) {
+      const { x: hatch, y: between } = { x: told.hatch.x + x - told.order.x, y: told.hatch.y + y - told.order.y };
+      context.globalAlpha = 0.55;
+      context.fillRect(...box(x, between, wide, 1));
+      context.globalAlpha = 1;
+      context.fillStyle = '#17130f';
+      context.fillRect(...box(hatch, between, 1, 1));
+      context.strokeStyle = '#ffffff';
+      context.strokeRect(...box(hatch, between, 1, 1));
+    }
     if (told?.door && same) {
       const { door } = THINGS;
       const at = box(told.door.x + x - told.order.x, told.door.y + y - told.order.y - door.tall + 1, door.wide, door.tall);

@@ -49,18 +49,19 @@ export const ORDERS = {
   fetch: ['person', 'material'],
   build: ['person', 'tile', 'material', 'size'],
   home: ['person', 'tile', 'material', 'size'],
-  gather: ['person', 'material']
+  gather: ['person', 'material'],
+  house: ['person', 'tile', 'material', 'size']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
-/** In the order of their numbers in core/src/tiles.hpp. The last few are things, which are never in a tile. */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch'] as const;
+/** In the order of their numbers in core/src/tiles.hpp. Those in THINGS are never in a tile. */
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch', 'hatch'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
 export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 
@@ -75,7 +76,7 @@ export const SOLIDS = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'p
 export const GATHERED = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk'] as const satisfies readonly Material[];
 
 /** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
-export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch'] as const satisfies readonly Material[];
+export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch', 'hatch'] as const satisfies readonly Material[];
 
 export interface Point {
   readonly x: number
@@ -97,9 +98,10 @@ export interface Thing extends Point {
   readonly what: keyof typeof THINGS
 }
 
-/** Somewhere with walls all around and behind, and a door */
+/** Somewhere with walls all around and behind, and a door or a hatch */
 export interface Room {
   readonly doors: number
+  readonly hatches: number
   readonly beds: number
   readonly torches: number
   readonly tiles: readonly Point[]
@@ -129,6 +131,8 @@ export interface Preview {
   readonly refused: Refusal | undefined
   /** The bottom left of where the door would go, for one that builds a room */
   readonly door: Point | undefined
+  /** Where the hatch would, for one of two floors */
+  readonly hatch: Point | undefined
 }
 
 export interface Person {
@@ -297,7 +301,7 @@ const EACH_PERSON = 11; // numbers
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
 const EACH_THING = 3;
-const ROOM_START = 4; // numbers, before the tiles
+const ROOM_START = 5; // numbers, before the tiles
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
@@ -382,9 +386,9 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       now: () => Number(core.sim_now(sim)),
       order: order => core.sim_order(sim, ...numbersOf(order)) !== 0,
       preview: order => {
-        const [why, hasDoor, x, y] = new Int32Array(core.memory.buffer, core.sim_preview(sim, ...numbersOf(order)), 4);
+        const [why, hasDoor, x, y, hasHatch, hatchX, hatchY] = new Int32Array(core.memory.buffer, core.sim_preview(sim, ...numbersOf(order)), 7);
         const refused = REFUSALS[why];
-        return { refused: refused === 'none' ? undefined : refused, door: hasDoor === 0 ? undefined : { x, y } };
+        return { refused: refused === 'none' ? undefined : refused, door: hasDoor === 0 ? undefined : { x, y }, hatch: hasHatch === 0 ? undefined : { x: hatchX, y: hatchY } };
       },
       hash: () => hex(core.sim_hash(sim)),
       landHash: (x, y, wide, tall) => hex(core.sim_land_hash(sim, x, y, wide, tall)),
@@ -405,9 +409,9 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       roomAt: (x, y) => {
         const start = core.sim_enclosed(sim, x, y);
         if (start === 0) return undefined;
-        const [doors, beds, torches, count] = new Int32Array(core.memory.buffer, start, ROOM_START);
+        const [doors, hatches, beds, torches, count] = new Int32Array(core.memory.buffer, start, ROOM_START);
         const numbers = new Int32Array(core.memory.buffer, start, ROOM_START + count * 2);
-        return { doors, beds, torches, tiles: Array.from({ length: count }, (_, i) => ({ x: numbers[ROOM_START + i * 2], y: numbers[ROOM_START + i * 2 + 1] })) };
+        return { doors, hatches, beds, torches, tiles: Array.from({ length: count }, (_, i) => ({ x: numbers[ROOM_START + i * 2], y: numbers[ROOM_START + i * 2 + 1] })) };
       },
       changes: (x, y) => core.sim_changes(sim, x, y) >>> 0,
       person: number => {

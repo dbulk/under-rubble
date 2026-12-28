@@ -7,6 +7,7 @@
 #include "bytes.hpp"
 #include "fields.hpp"
 #include "generate.hpp"
+#include "goals.hpp"
 #include "hash.hpp"
 #include "sim.hpp"
 
@@ -43,7 +44,7 @@ bool possible(const Job& job) {
   // The order of these matters, as sums with a corner out of reach could overflow
   const auto [wide, tall] = job.size;
   return World::holds(World::placeOf(job.corner.x, job.corner.y)) && wide >= 1 && wide <= longestSide &&
-         tall >= 1 && tall <= longestSide && (job.isGoal() || job.clears(job.at));
+         tall >= 1 && tall <= longestSide && (job.isGoal() ? fits(job.kind, job.size) : job.clears(job.at));
 }
 
 bool possible(const Inventory& inventory) {
