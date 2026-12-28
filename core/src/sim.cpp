@@ -159,12 +159,12 @@ Refusal Sim::refusal(const Order& order) const {
   if (static_cast<std::size_t>(order.material) >= kinds.size()) return Refusal::material;
   if (orderKinds.at(which).material && order.material == Tile::air) return Refusal::material;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
-  const auto& made = core::kind(order.material);
+  const auto& what = core::kind(order.material);
   if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
     return Refusal::material;
-  if (order.kind == Order::Kind::wall && !made.solid) return Refusal::material;
+  if (order.kind == Order::Kind::wall && !what.solid) return Refusal::material;
   const auto goal = goalFor(order.kind);
-  if (goal && (!made.solid || made.digging == 0)) return Refusal::material;
+  if (goal && (!what.solid || what.digging == 0)) return Refusal::material;
   if (orderKinds.at(which).size) {
     const auto [wide, tall] = order.size;
     if (wide > longestSide || tall > longestSide) return Refusal::large;
