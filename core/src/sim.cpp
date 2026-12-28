@@ -435,18 +435,29 @@ void Sim::finish(Person& person, std::uint32_t number) {
 void Sim::unload(Person& person) {
   const bool rocky = std::ranges::any_of(person.carried.stacks(),
                                          [](const Stack& stack) { return core::kind(stack.what).rock; });
-  const auto then = std::ranges::find_if(
-      person.jobs, [](const Job& job) { return job.part == Job::Part::work || job.part == Job::Part::step; });
-  if (person.jobs.front().part == Job::Part::need && then != person.jobs.end() && then->finds()) {
-    const auto brought = person.carried.count(then->material);
-    then->tries = brought > 0 ? 0 : then->tries + 1;
-    if (brought >= then->left || then->tries > emptyTrips) {
-      person.jobs.erase(person.jobs.begin() + 1, then + 1); // with the way back to it
-      person.jobs.front().part = Job::Part::work;
-    } else {
-      then->left -= brought;
+  // What they're gathering for the chest, whether they were told to or took it on for someone
+  Job* gathering = nullptr;
+  if (person.jobs.front().part == Job::Part::need) {
+    for (std::size_t i = 2; i < person.jobs.size(); ++i) {
+      auto& job = person.jobs[i];
+      if (job.finds() && job.part != Job::Part::step) gathering = &job;
+      if (gathering != nullptr || job.part == Job::Part::work || job.part == Job::Part::step) break;
     }
   }
+  if (gathering != nullptr) {
+    const auto brought = person.carried.count(gathering->material);
+    gathering->tries = brought > 0 ? 0 : gathering->tries + 1;
+    const bool enough = brought >= gathering->left || gathering->tries > emptyTrips;
+    if (enough && gathering == &person.jobs[2]) {
+      person.jobs.front().part = gathering->part;
+      person.jobs.erase(person.jobs.begin() + 1, person.jobs.begin() + 3); // with the way back to it
+      gathering = nullptr;
+    } else {
+      gathering->left -= std::min(brought, gathering->left - 1);
+    }
+  }
+  const auto then = std::ranges::find_if(
+      person.jobs, [](const Job& job) { return job.part == Job::Part::work || job.part == Job::Part::step; });
   const bool needed = person.jobs.front().part == Job::Part::need;
   const bool clearing = needed && then != person.jobs.end() && then->kind == Job::Kind::clear;
   const auto tile = clearing ? leastMissed(person) : Tile::air;
@@ -467,8 +478,7 @@ void Sim::unload(Person& person) {
   if (bench) person.carried.add(Tile::bench, 1);
   if (needed && rocky) restock(person);
   // What they took back out for a pickaxe isn't brought yet
-  if (needed && then != person.jobs.end() && then->finds())
-    then->left += person.carried.count(then->material);
+  if (gathering != nullptr) gathering->left += person.carried.count(gathering->material);
 }
 
 void Sim::restock(Person& person) {
@@ -611,7 +621,11 @@ std::optional<Point> Sim::nearestLoose(const Person& person, Tile what) {
   for (auto y = person.at.y - person.sight; y <= person.at.y + person.sight; ++y) {
     for (auto x = person.at.x - person.sight; x <= person.at.x + person.sight; ++x) {
       const Point at{x, y};
-      if ((!nearest || away(at) < away(*nearest)) && isLoose(what, at)) nearest = at;
+      if ((nearest && away(at) >= away(*nearest)) || !isLoose(what, at)) continue;
+      const bool others = std::ranges::any_of(people, [at](const Person& each) {
+        return !each.jobs.empty() && each.jobs.front().finds() && each.jobs.front().at == at;
+      });
+      if (!others) nearest = at;
     }
   }
   return nearest;
@@ -644,6 +658,30 @@ bool Sim::seek(Person& person) {
   Point deeper{person.at.x, person.at.y + person.sight};
   while (deeper.y < bottom && !canDig(deeper)) ++deeper.y;
   return deeper.y < bottom && headFor(deeper);
+}
+
+std::optional<Tile> Sim::waitsFor(const Person& person) {
+  if (person.jobs.empty() || person.doing != Person::Doing::nothing) return std::nullopt;
+  const auto& job = person.jobs.front();
+  const bool waits = job.kind == Job::Kind::fetch && job.part == Job::Part::step &&
+                     core::kind(job.material).rock && reaches(world, person.at, home);
+  return waits ? std::optional(job.material) : std::nullopt;
+}
+
+std::optional<Tile> Sim::wanted() {
+  for (const auto& waiting : people) {
+    const auto what = waitsFor(waiting);
+    if (!what) continue;
+    std::uint64_t needed = 0, coming = hoard.count(*what);
+    for (const auto& each : people) {
+      if (waitsFor(each) == what) needed += std::min(each.jobs.front().left, mostInSlot);
+      for (const auto& job : each.jobs) {
+        if (job.finds() && job.material == *what) coming += job.left;
+      }
+    }
+    if (needed > coming) return what;
+  }
+  return std::nullopt;
 }
 
 void Sim::fell(Person& person, std::uint32_t number, Point cut) {
@@ -825,7 +863,8 @@ void Sim::next(Person& person) {
 }
 
 void Sim::giveUp(Person& person) {
-  if (auto& job = person.jobs.front(); job.finds() && person.carried.has(job.material)) {
+  if (auto& job = person.jobs.front();
+      job.finds() && job.part != Job::Part::step && person.carried.has(job.material)) {
     job = {.kind = Job::Kind::unload, .at = home, .part = job.part}; // they bring what they did find
     startOver(person);
     return;
@@ -1045,7 +1084,8 @@ void Sim::startDigging(Person& person, Point at) {
         return;
       }
       // Only when digging is what they're there to do. On the way somewhere they manage by hand.
-      const bool working = (job.part == Job::Part::work || job.part == Job::Part::step) && job.digs();
+      const bool working =
+          (job.part == Job::Part::work || job.part == Job::Part::step || job.finds()) && job.digs();
       if (working && person.carried.best(near || person.carried.has(Tile::bench)) !=
                          Tool::hands) { // there's no slot for it
         goUnload(person);
@@ -1118,7 +1158,12 @@ void Sim::choose(Person& person, std::uint32_t number) {
       continue;
     }
     if (auto& job = person.jobs.front(); job.finds()) {
-      if (person.carried.count(job.material) >= std::max(job.left, fewestToGather)) {
+      const bool enough = person.carried.count(job.material) >= std::max(job.left, fewestToGather);
+      if (enough && job.part == Job::Part::step) {
+        drop(person);
+        continue;
+      }
+      if (enough) {
         goUnload(person);
       } else if (!seek(person)) {
         giveUp(person);
@@ -1149,9 +1194,16 @@ void Sim::choose(Person& person, std::uint32_t number) {
     if (kind == Job::Kind::walk) pointless |= core::kind(world.front(target.x, target.y)).solid;
     if (job.places()) pointless = !canPlace(person, job);
     if (kind == Job::Kind::fetch) {
-      pointless = hoard.count(material) == 0 || !person.carried.hasRoom(material);
+      const bool none = hoard.count(material) == 0;
+      const bool waits = job.part == Job::Part::step && core::kind(material).rock;
+      pointless = (none && !waits) || !person.carried.hasRoom(material);
       if (!pointless && reaches(world, person.at, target)) {
-        hoard.giveTo(person.carried, material, mostInSlot);
+        if (none) {
+          person.path.clear();
+          // Unless others have finished it without them
+          if (ticks % ticksPerSecond != 0 || !achieved(person.jobs[1])) return;
+        }
+        hoard.giveTo(person.carried, material, std::min(job.left, mostInSlot));
         pointless = true;
       }
     }
@@ -1161,6 +1213,16 @@ void Sim::choose(Person& person, std::uint32_t number) {
       if (!pointless && reaches(world, person.at, target)) {
         unload(person);
         const bool needed = person.jobs.front().part == Job::Part::need;
+        // Whoever has something to build leaves it to others
+        if (const auto what = std::ranges::any_of(person.jobs, &Job::isGoal) ? std::nullopt : wanted()) {
+          person.jobs.front() = {.kind = Job::Kind::gather,
+                                 .at = home,
+                                 .material = *what,
+                                 .part = person.jobs.front().part,
+                                 .left = mostInSlot};
+          startOver(person);
+          continue;
+        }
         if (needed && wantsBench(person) && person.carried.count(Tile::trunk) >= woodForBench) {
           person.jobs.front() = {.kind = Job::Kind::gather, .at = person.at, .part = Job::Part::need};
           startOver(person);

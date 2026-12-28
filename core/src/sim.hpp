@@ -21,7 +21,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 22;
+inline constexpr std::uint32_t saveVersion = 23;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -40,11 +40,12 @@ struct Job {
    * there's nothing under the last row they place a floor, from what they carry. Gather with no material cuts
    * trees until they have enough wood, going on to the next nearest, and is only ever a need. With one, it
    * finds some, digs until they have what's left to bring, and takes it to the chest. Until they see any, at
-   * is where they're headed to look. Craft puts down a workbench,
-   * making one first if they have to, makes a pickaxe at it and picks it up again. That's only ever a need
-   * too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is only where
-   * they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out
-   * of the main chest, which is where it's at. Build and home are goals, as in goals.hpp: they're never done
+   * is where they're headed to look. As a step it's for themselves, and they keep a slotful. Craft puts down
+   * a workbench, making one first if they have to, makes a pickaxe at it and picks it up again. That's only
+   * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is
+   * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
+   * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
+   * there until someone brings some. Build and home are goals, as in goals.hpp: they're never done
    * as they are, but by the steps they put in front of them. */
   enum class Kind : std::uint8_t {
     walk,
@@ -80,7 +81,7 @@ struct Job {
    * time. They only do so once, so that it always ends. */
   bool again = false;
   /** To gather a material, how many are still to be brought to the chest, and how many trips there have
-   * brought none.
+   * brought none. To fetch, the most to take, if that's less than a slotful.
    * For a goal, the least there has been left to do, and how many steps they've taken since without getting
    * further, as they give up after a while. With 0 left they're done with it, or have given up, and are only
    * tidying up. */
@@ -90,7 +91,7 @@ struct Job {
   void fields(this auto& self, auto& visit) {
     visit(self.kind, self.at, self.material, self.part);
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
-    if (self.finds()) visit(self.left, self.tries);
+    if (self.finds() || self.kind == Kind::fetch) visit(self.left, self.tries);
     if (self.isGoal()) visit(self.corner, self.size, self.fromRight, self.left, self.tries);
   }
 
@@ -419,7 +420,8 @@ private:
   std::vector<Point> strayLadders(const Job& goal, std::uint32_t by);
   /** Whether everything that a goal needs is so */
   bool achieved(const Job& goal);
-  /** The next step to getting some of a material: make it, fetch it, or get what it's made from first.
+  /** The next step to getting some of a material: make it, fetch it, or get what it's made from first. They
+   * go for wood and earth themselves, and wait at the chest for others to bring what takes a pickaxe.
    * If they know of no way, what it is that can't be had. */
   std::expected<Job, Tile> obtain(const Person& person, Tile what);
   /** The steps that others around a goal are on */
@@ -496,6 +498,11 @@ private:
   /** Makes sure that someone gathering a material is after some that's there, or else on their way to look
    * for it: up to the surface for earth, and deeper for the rest. False if there's nowhere left to look. */
   bool seek(Person& person);
+  /** What someone has come to the chest for, and is waiting for others to bring, if that's what they're doing
+   */
+  std::optional<Tile> waitsFor(const Person& person);
+  /** What others are waiting for that nobody is after yet, the first of them first */
+  std::optional<Tile> wanted();
   /** Takes what's needed for the next pickaxes out of the chest */
   void restock(Person& person);
   /** Takes down the rest of a tree, from what was just cut, into someone's bag. With its leaves come any

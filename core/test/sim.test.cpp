@@ -2139,13 +2139,10 @@ TEST_CASE("a hole made in a room while it's being built is mended") {
   CHECK(built(sim, corner, {5, 2}));
 }
 
-TEST_CASE("a room that can't be built is given up on, and one of no use is refused") {
+TEST_CASE("a room of no use is refused, and one over the chest does nothing") {
   Sim sim(1);
   const auto at = flat(sim, 14);
   const Point corner{at.x + 4, at.y - 1};
-  sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::iron, {5, 2}}); // there's none
-  settle(sim);
-  CHECK_FALSE(built(sim, corner, {5, 2}));
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::ladder, {5, 2}}));
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {5, 1}})); // too low for a door
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::build, corner, Tile::planks, {65, 2}}));
@@ -2162,7 +2159,7 @@ bool furnished(Sim& sim, Point corner, core::Size size) {
   return built(sim, corner, size) && room && room->beds == 1 && room->torches == 1;
 }
 
-/** Puts coal in the chest, as they don't know how to look for it, and has others join the first */
+/** Puts coal in the chest, so that nobody has to wait for it, and has others join the first */
 void prepare(Sim& sim, std::uint32_t miners) {
   giveOf(sim, Tile::coal);
   sim.order({sim.now() + 1, 1, Kind::unload, {}});
@@ -2219,23 +2216,18 @@ TEST_CASE("a home with a bed already in it only gets what's missing, and one tha
   CHECK(build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home) == 1);
 }
 
-TEST_CASE("a home is given up on where a part of it can't be had, and refused where a bed wouldn't fit") {
+TEST_CASE("with no wood to be had a home is given up on, and one where a bed wouldn't fit is refused") {
   Sim sim(1);
-  const Point corner{12, core::surface(1, 12) - 2};
-  build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home); // with no coal for a torch
-  const auto room = sim.roomAt(corner);
-  REQUIRE(room);
-  if (room) {
-    CHECK(room->beds == 1);
-    CHECK(room->torches == 0);
+  for (std::int32_t x = -400; x <= 400; ++x) {
+    for (auto y = ground(1, x).y - 1; sim.land().front(x, y) == Tile::trunk; --y)
+      sim.land().set(x, y, Tile::air, 2);
   }
+  const Point corner{12, core::surface(1, 12) - 2};
+  build(sim, corner, {5, 2}, Tile::planks, 1, Kind::home);
   CHECK(miner(sim).gaveUp.tick > 0);
-  CHECK(miner(sim).gaveUp.goal == core::Job::Kind::home);
   CHECK(miner(sim).gaveUp.at == corner);
-  CHECK(miner(sim).gaveUp.lacks == Tile::coal);
+  CHECK(miner(sim).gaveUp.lacks == Tile::trunk);
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::home, corner, Tile::planks, {1, 2}}));
-  build(sim, {30, core::surface(1, 30) - 2}, {5, 2}, Tile::iron, 1, Kind::home); // nor any iron
-  CHECK(idle(sim));
 }
 
 TEST_CASE("a home is left with no ladders in it, and none around it but on the only way out") {
@@ -2380,4 +2372,64 @@ TEST_CASE("gathering carries on from a save at any tick") {
     }
   }
   CHECK(idle(sim));
+}
+
+TEST_CASE(
+    "alone they get the earth for a home themselves, and wait at the chest for coal until it's brought") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    const core::Size size{5, 5};
+    const Point corner{-9, core::surface(seed, -9) - size.tall};
+    sim.order({1, 1, Kind::home, corner, Tile::earth, size});
+    run(sim, 20000);
+    CHECK(built(sim, corner, size));
+    CHECK_FALSE(furnished(sim, corner, size));
+    REQUIRE(!miner(sim).jobs.empty());
+    CHECK(miner(sim).jobs.front().kind == core::Job::Kind::fetch);
+    CHECK(miner(sim).jobs.front().material == Tile::coal);
+    CHECK(core::reaches(sim.land(), miner(sim).at, sim.chestAt()));
+    CHECK(miner(sim).carried.tool() == core::Tool::hands);
+    // Someone who only comes to unload brings it, and then goes on with their own jobs
+    sim.order({sim.now() + 1, 0, Kind::join, sim.chestAt()});
+    sim.order({sim.now() + 2, 2, Kind::give, {}, Tile::earth});
+    sim.order({sim.now() + 2, 2, Kind::unload, {}});
+    const Point after{30, core::surface(seed, 30) - 1};
+    sim.order({sim.now() + 2, 2, Kind::walk, after});
+    run(sim, 2);
+    settleAll(sim);
+    CHECK(furnished(sim, corner, size));
+    CHECK(sim.person(2)->at == after);
+    CHECK(sim.chest().count(Tile::coal) >= 9); // they only took what a torch needs
+  }
+}
+
+TEST_CASE("miners digging for themselves bring the stone for a room, and then go back to their digging") {
+  Sim sim(2);
+  for (int i = 0; i < 3; ++i) sim.order({1, 0, Kind::join, sim.chestAt()});
+  const Point corner{12, core::surface(2, 12) - 2};
+  sim.order({2, 1, Kind::build, corner, Tile::stone, {5, 2}});
+  for (const auto each : {2U, 3U, 4U}) {
+    const auto left = -40 + 12 * static_cast<std::int32_t>(each);
+    sim.order({2, each, Kind::clear, {left, core::surface(2, left) + 12}, Tile::air, {10, 14}});
+  }
+  bool waited = false, tookOn = false;
+  for (int i = 0; i < 40000; ++i) {
+    sim.tick();
+    waited |= !miner(sim).jobs.empty() && miner(sim).jobs.front().kind == core::Job::Kind::fetch;
+    for (const auto each : {2U, 3U, 4U}) {
+      tookOn |= std::ranges::any_of(sim.person(each)->jobs, [](const core::Job& job) {
+        return job.finds() && job.part == core::Job::Part::need;
+      });
+    }
+    if (i % 997 == 0) {
+      auto again = Sim::load(sim.save());
+      REQUIRE(again.has_value());
+      if (again) CHECK(again->hash() == sim.hash());
+    }
+  }
+  CHECK(waited);
+  CHECK(tookOn);
+  CHECK(built(sim, corner, {5, 2}));
+  for (const auto each : {1U, 2U, 3U, 4U}) CHECK(sim.person(each)->jobs.empty());
 }
