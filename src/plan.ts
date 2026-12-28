@@ -14,7 +14,7 @@ export interface Summary {
   readonly note: string | undefined
 }
 
-const ASLEEP = { bed: 'in a bed', house: 'indoors', ground: 'on the ground' } as const;
+const ASLEEP = { 'house-bed': 'in a bed, indoors', bed: 'in a bed, with no house', house: 'on a floor indoors', ground: 'on the ground' } as const;
 /** From this much of a need, as a percentage, it shows. It's where people start to get slower. */
 export const SHOWS = 50;
 

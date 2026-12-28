@@ -99,7 +99,7 @@ TEST_CASE("nobody comes already tired enough to sleep, and those who come togeth
   CHECK(std::ranges::adjacent_find(found) == found.end());
 }
 
-TEST_CASE("with a bed near they sleep in it, and wake rested") {
+TEST_CASE("with a bed near they sleep in it, and wake nearly rested, as it isn't in a house") {
   Sim sim(1);
   const auto row = flatten(sim);
   const Point bed{sim.chestAt().x + 12, row};
@@ -110,7 +110,8 @@ TEST_CASE("with a bed near they sleep in it, and wake rested") {
   CHECK(how(sim) == "bed");
   CHECK(sim.person(1)->at == bed);
   until(sim, [&] { return !asleep(sim) && sim.person(1)->jobs.empty(); });
-  CHECK(tired(sim) <= 1);
+  CHECK(tired(sim) >= sleep.ways[1].downTo);
+  CHECK(tired(sim) <= sleep.ways[1].downTo + 1);
 }
 
 TEST_CASE("without one they sleep where they are, never get quite rested, and are tired again sooner") {
@@ -127,7 +128,7 @@ TEST_CASE("without one they sleep where they are, never get quite rested, and ar
   nap(better);
   tire(sim);
   tire(better);
-  CHECK(sim.now() + 5000 < better.now());
+  CHECK(sim.now() + 4000 < better.now());
 }
 
 TEST_CASE("they put off what they're doing to sleep, and then finish it") {
@@ -271,7 +272,7 @@ TEST_CASE("in a home the one there's no bed for sleeps on the floor, which beats
   for (int i = 0; i < 40000; ++i) {
     sim.tick();
     for (const auto each : {1U, 2U}) {
-      bed |= how(sim, each) == "bed";
+      bed |= how(sim, each) == "house-bed";
       if (how(sim, each) != "house") continue;
       house = true;
       CHECK(sim.finished().front().covers(sim.person(each)->at));
@@ -280,6 +281,42 @@ TEST_CASE("in a home the one there's no bed for sleeps on the floor, which beats
   CHECK(bed);
   // Two who build together may have made a bed each
   CHECK((house || sim.land().all(Tile::bed).size() > 1));
+}
+
+TEST_CASE("a bed in a house is better than one by itself, until it's no longer a house") {
+  Sim sim(2);
+  sim.order({1, 1, Kind::give, {}, Tile::coal});
+  sim.order({1, 1, Kind::unload, {}});
+  const Point corner{12, core::surface(2, 12) - 2};
+  sim.order({2, 1, Kind::home, corner, Tile::planks, {6, 2}});
+  until(sim, [&] { return !sim.finished().empty() && sim.person(1)->jobs.empty(); });
+  const auto beds = sim.land().all(Tile::bed);
+  REQUIRE(beds.size() == 1);
+  const Point housed{beds.front().x, beds.front().y};
+  const Point bare{sim.chestAt().x - 4, sim.chestAt().y};
+  for (auto x = bare.x; x <= bare.x + 3; ++x) {
+    sim.land().set(x, bare.y, Tile::air, 99);
+    sim.land().set(x, bare.y + 1, Tile::stone, 99);
+  }
+  addBed(sim, bare);
+  sim.order({sim.now() + 1, 1, Kind::walk, bare}); // so this one is right where they are
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(sim.person(1)->at == bare);
+  tire(sim);
+  until(sim, [&] { return asleep(sim); });
+  CHECK(how(sim) == "house-bed");
+  CHECK(sim.person(1)->at == housed);
+
+  // Without its door it's a bed like any other, which they notice
+  const auto door = sim.finished().front().door();
+  sim.order({sim.now() + 1, 0, Kind::join, {door.x, door.y}});
+  sim.order({sim.now() + 2, 2, Kind::dig, door});
+  until(sim, [&] { return sim.finished().empty(); });
+  for (int i = 0; i < 25; ++i) sim.tick();
+  CHECK(how(sim) == "bed");
+  until(sim, [&] { return !asleep(sim) && sim.person(1)->jobs.empty(); });
+  CHECK(tired(sim) >= sleep.ways[1].downTo);
 }
 
 TEST_CASE("someone who's tired uses a bed near the chest when they come to unload") {

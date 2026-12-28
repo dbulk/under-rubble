@@ -98,7 +98,10 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
     };
     switch (way.where) {
     case Way::Where::thing:
-      for (const auto& thing : world.all(way.thing)) consider({thing.x, thing.y}, [] { return true; });
+      for (const auto& thing : world.all(way.thing)) {
+        const Point at{thing.x, thing.y};
+        consider(at, [&] { return holds(way, at); });
+      }
       break;
     case Way::Where::indoors:
       for (const auto& goal : made) {
@@ -125,15 +128,19 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
   return {.job = best, .worth = bestWorth};
 }
 
+bool Sim::isHome(Point at) const {
+  return std::ranges::any_of(
+      made, [at](const Job& goal) { return goal.covers(at) && !goal.keeps(at) && !goal.doorway(at); });
+}
+
 bool Sim::holds(const Way& way, Point at) {
   switch (way.where) {
   case Way::Where::thing: {
     const auto* thing = world.thingAt(at.x, at.y);
-    return thing != nullptr && thing->what == way.thing && Point{thing->x, thing->y} == at;
+    return thing != nullptr && thing->what == way.thing && Point{thing->x, thing->y} == at &&
+           (!way.housed || isHome(at));
   }
-  case Way::Where::indoors:
-    return std::ranges::any_of(
-        made, [at](const Job& goal) { return goal.covers(at) && !goal.keeps(at) && !goal.doorway(at); });
+  case Way::Where::indoors: return isHome(at);
   case Way::Where::anywhere: return true;
   }
   return false;

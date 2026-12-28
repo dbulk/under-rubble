@@ -420,6 +420,8 @@ private:
     std::uint64_t worth = 0;
   };
   Choice wayFor(const Person& person, std::uint32_t number, Need need);
+  /** Whether a tile is inside a home, or anything else that was finished as a goal */
+  [[nodiscard]] bool isHome(Point at) const;
   /** Whether a way to meet a need can be had somewhere */
   bool holds(const Way& way, Point at);
   /** Keeps the place that a job to meet a need is at for someone, and whether it's kept for anyone else */

@@ -31,8 +31,9 @@ struct Way {
   };
   std::string_view name;
   Where where;
-  /** For thing */
+  /** For thing, and whether it only counts in a home, or anything else that was finished as a goal */
   Tile thing = Tile::air;
+  bool housed = false;
   /** How much of the need goes in each tick of it */
   std::uint32_t eases;
   /** How much is left at best */
@@ -54,10 +55,16 @@ struct NeedKind {
 };
 
 namespace ways {
-// First guesses. A bed takes a minute, and someone who sleeps in one is back in it after 11. On the ground
-// they sleep half as well for as long, and are never quite rested.
+// First guesses. Each takes about a minute. A bed in a house leaves them rested, and they're back in it after
+// 11. On the ground they sleep half as well, and are tired again in half the time.
 inline constexpr auto sleep = std::to_array<Way>({
-    {.name = "bed", .where = Way::Where::thing, .thing = Tile::bed, .eases = 10, .downTo = 0},
+    {.name = "house-bed",
+     .where = Way::Where::thing,
+     .thing = Tile::bed,
+     .housed = true,
+     .eases = 10,
+     .downTo = 0},
+    {.name = "bed", .where = Way::Where::thing, .thing = Tile::bed, .eases = 8, .downTo = 1500},
     {.name = "house", .where = Way::Where::indoors, .eases = 7, .downTo = 3000},
     {.name = "ground", .where = Way::Where::anywhere, .eases = 5, .downTo = 6000},
 });

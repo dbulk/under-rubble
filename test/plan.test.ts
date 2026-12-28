@@ -28,7 +28,7 @@ test('a goal that was given up on says why', () => {
 
 test('someone asleep says where, and someone tired how much slower they are', () => {
   const asleep = { ...person, doing: 'sleeping' } as const;
-  assert.equal(summary(asleep, { ...plan, jobs: [{ kind: 'sleep', x: 0, y: 20, way: 'house' }] }).doing, 'Asleep indoors');
+  assert.equal(summary(asleep, { ...plan, jobs: [{ kind: 'sleep', x: 0, y: 20, way: 'house' }] }).doing, 'Asleep on a floor indoors');
   const { facts } = summary({ ...person, needs: { tiredness: 100 } }, { ...plan, slower: 50 });
   assert.ok(facts.some(([name, value]) => name === 'Tiredness' && value === '100%'));
   assert.ok(facts.some(([name, value]) => name === 'Works' && value === '50% slower'));
