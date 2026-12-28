@@ -21,7 +21,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 23;
+inline constexpr std::uint32_t saveVersion = 24;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -45,7 +45,7 @@ struct Job {
    * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
-   * there until someone brings some. Build and home are goals, as in goals.hpp: they're never done
+   * there until someone brings some. Build, home and house are goals, as in goals.hpp: they're never done
    * as they are, but by the steps they put in front of them. */
   enum class Kind : std::uint8_t {
     walk,
@@ -59,7 +59,8 @@ struct Job {
     wall,
     fetch,
     build,
-    home
+    home,
+    house
   };
   Kind kind;
   Point at;
@@ -77,6 +78,10 @@ struct Job {
   Point corner{};
   Size size{};
   bool fromRight = false;
+  /** For a goal that's one floor of a house, whether there's another above it or below. The way up is a hatch
+   * in the roof, over a ladder that stays, and a floor with one below has no door. */
+  bool above = false;
+  bool below = false;
   /** Whether they're going over it again, for holes in the floor that they had nothing to fill with the first
    * time. They only do so once, so that it always ends. */
   bool again = false;
@@ -92,10 +97,13 @@ struct Job {
     visit(self.kind, self.at, self.material, self.part);
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
     if (self.finds() || self.kind == Kind::fetch) visit(self.left, self.tries);
-    if (self.isGoal()) visit(self.corner, self.size, self.fromRight, self.left, self.tries);
+    if (self.isGoal())
+      visit(self.corner, self.size, self.fromRight, self.above, self.below, self.left, self.tries);
   }
 
-  [[nodiscard]] bool isGoal() const { return kind == Kind::build || kind == Kind::home; }
+  [[nodiscard]] bool isGoal() const {
+    return kind == Kind::build || kind == Kind::home || kind == Kind::house;
+  }
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
   /** Whether it's to gather a material for the chest, and not wood for themselves */
   [[nodiscard]] bool finds() const { return kind == Kind::gather && material != Tile::air; }
@@ -106,6 +114,10 @@ struct Job {
   /** Where the door goes in what they're to build, by its bottom left, and whether a tile is in the way in */
   [[nodiscard]] Point door() const;
   [[nodiscard]] bool doorway(Point tile) const;
+  /** One floor of a house, from 0 at the bottom, as a goal of its own. The lower gets any odd tile. */
+  [[nodiscard]] Job floor(std::int32_t up) const;
+  /** Where the hatch goes in the roof, on the side away from the door, if there's a floor above */
+  [[nodiscard]] std::optional<Point> hatch() const;
   /** Whether a tile is in what they're to build, walls and all, or only in its floor, walls or roof */
   [[nodiscard]] bool covers(Point tile) const;
   [[nodiscard]] bool keeps(Point tile) const;
@@ -140,6 +152,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::fetch: return "fetch";
   case Job::Kind::build: return "build";
   case Job::Kind::home: return "home";
+  case Job::Kind::house: return "house";
   }
   return {};
 }
@@ -247,11 +260,13 @@ constexpr std::string_view nameOf(Person::Doing doing) {
 }
 constexpr Person::Doing lastOf(Person::Doing) { return lastNamed<Person::Doing>(); }
 
-/** Somewhere closed in: solid tiles or doors all around, a wall behind all of it, and a door to get in by.
+/** Somewhere closed in: solid tiles, doors or hatches all around, a wall behind all of it, and a door or a
+ * hatch to get in by.
  * Nothing keeps these. They're worked out from the land when asked for. */
 struct Room {
   std::vector<Point> tiles;
   std::uint32_t doors = 0;
+  std::uint32_t hatches = 0;
   std::uint32_t beds = 0;
   std::uint32_t torches = 0;
 };
@@ -281,6 +296,8 @@ public:
     Refusal why = Refusal::none;
     /** The bottom left of where the door would go, for a goal */
     std::optional<Point> door;
+    /** Where the hatch would, for one with two floors */
+    std::optional<Point> hatch;
   };
   Preview preview(const Order& order);
 
@@ -298,7 +315,7 @@ public:
   /** The foot of the tree in a column, if there's one on the ground */
   std::optional<Point> treeIn(std::int32_t x);
 
-  /** The room that a tile is in, if it's in one. A tile of a door is in none. */
+  /** The room that a tile is in, if it's in one. A tile of a door or a hatch is in none. */
   std::optional<Room> roomAt(Point at);
 
   /** Who is in a chunk */
@@ -415,8 +432,10 @@ private:
     bool needed = false;
   };
   void addLack(const Job& goal, const Want& want, Lack& lack);
-  /** The ladders around what a goal is for that someone put there, unless they're on the only way from the
-   * door to the chest */
+  /** Whether there's a ladder here that goes up to a hatch, so it's meant to stay */
+  bool stays(Point at);
+  /** The ladders around what a goal is for that someone put there, but for those meant to stay,
+   * and those on the only way from the door to the chest */
   std::vector<Point> strayLadders(const Job& goal, std::uint32_t by);
   /** Whether everything that a goal needs is so */
   bool achieved(const Job& goal);

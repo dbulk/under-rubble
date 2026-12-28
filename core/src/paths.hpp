@@ -62,7 +62,7 @@ struct Step {
 // What can be walked through and stood on. Every way, open or made, goes by these.
 /** Whether a tile has to be dug before anyone can be in it */
 bool blocked(World& world, Point at);
-/** Whether there's a ladder here */
+/** Whether there's a ladder here, or a hatch, which is climbed through like one */
 bool climbs(World& world, Point at);
 /** Whether someone here stays up, on the ground, on a ladder or on top of one. Without ladders it's as if
  * there were none. */

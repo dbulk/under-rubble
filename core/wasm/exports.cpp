@@ -106,14 +106,22 @@ EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uin
                                     core::Tile material, std::int32_t wide, std::int32_t tall) {
   return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
 }
-/** What would come of an order: why it would be refused, whether it has a door, and where that would go */
+/** What would come of an order: why it would be refused, whether it has a door, and where that would go, and
+ * the same for a hatch */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_preview(Handle* handle, std::uint64_t tick, std::uint32_t person,
                                                      core::Order::Kind kind, std::int32_t x, std::int32_t y,
                                                      core::Tile material, std::int32_t wide,
                                                      std::int32_t tall) {
   const auto found = handle->sim.preview({tick, person, kind, {x, y}, material, {wide, tall}});
   const auto door = found.door.value_or(core::Point{});
-  handle->crowd = {static_cast<std::int32_t>(found.why), found.door ? 1 : 0, door.x, door.y};
+  const auto hatch = found.hatch.value_or(core::Point{});
+  handle->crowd = {static_cast<std::int32_t>(found.why),
+                   found.door ? 1 : 0,
+                   door.x,
+                   door.y,
+                   found.hatch ? 1 : 0,
+                   hatch.x,
+                   hatch.y};
   return handle->crowd.data();
 }
 /** The kinds of order and what each takes, one to a line, then the names of the tiles, the things and their
@@ -173,14 +181,15 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_things(Handle* handle, std::int32_t
   }
   return things.data();
 }
-/** The room a tile is in, or null if it's in none: how many doors, beds and torches it has and how many
- * tiles, then where each of those is */
+/** The room a tile is in, or null if it's in none: how many doors, hatches, beds and torches it has and how
+ * many tiles, then where each of those is */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_enclosed(Handle* handle, std::int32_t x, std::int32_t y) {
   const auto found = handle->sim.roomAt({x, y});
   if (!found) return nullptr;
   auto& room = handle->crowd;
-  room = {static_cast<std::int32_t>(found->doors), static_cast<std::int32_t>(found->beds),
-          static_cast<std::int32_t>(found->torches), static_cast<std::int32_t>(found->tiles.size())};
+  room = {static_cast<std::int32_t>(found->doors), static_cast<std::int32_t>(found->hatches),
+          static_cast<std::int32_t>(found->beds), static_cast<std::int32_t>(found->torches),
+          static_cast<std::int32_t>(found->tiles.size())};
   for (const auto& tile : found->tiles) room.insert(room.end(), {tile.x, tile.y});
   return room.data();
 }

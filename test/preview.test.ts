@@ -22,9 +22,15 @@ function outlined (...given: [Parameters<typeof drawPreview>[2], Parameters<type
 
 test('a home shows its walls and door, which keeps to its side when the answer is for a tile away', () => {
   const door = { x: 15, y: 22 }; // on the right
-  assert.deepEqual(outlined(home, { order: home, refused: undefined, door }), [[9, 19, 7, 5], [15, 21, 1, 2]]);
-  assert.deepEqual(outlined({ ...home, x: 11 }, { order: home, refused: undefined, door }), [[10, 19, 7, 5], [16, 21, 1, 2]]);
-  assert.deepEqual(outlined({ ...home, size: { wide: 9, tall: 3 } }, { order: home, refused: undefined, door }), [[9, 19, 11, 5]]); // until it's known
+  assert.deepEqual(outlined(home, { order: home, refused: undefined, door, hatch: undefined }), [[9, 19, 7, 5], [15, 21, 1, 2]]);
+  assert.deepEqual(outlined({ ...home, x: 11 }, { order: home, refused: undefined, door, hatch: undefined }), [[10, 19, 7, 5], [16, 21, 1, 2]]);
+  assert.deepEqual(outlined({ ...home, size: { wide: 9, tall: 3 } }, { order: home, refused: undefined, door, hatch: undefined }), [[9, 19, 11, 5]]); // until it's known
+});
+
+test('a house shows its hatch too', () => {
+  const house = { ...home, kind: 'house', size: { wide: 5, tall: 5 } } as const;
+  const told = { order: house, refused: undefined, door: { x: 15, y: 24 }, hatch: { x: 10, y: 22 } };
+  assert.deepEqual(outlined({ ...house, x: 11 }, told), [[10, 19, 7, 7], [11, 22, 1, 1], [16, 23, 1, 2]]);
 });
 
 test('what is to be cleared has no walls', () => {

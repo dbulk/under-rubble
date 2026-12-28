@@ -285,8 +285,8 @@ function frame (time: number): void {
 }
 
 const some = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
-function describeRoom ({ tiles, doors, beds, torches }: Room): string {
-  return `a room of ${some(tiles.length, 'tile')} with ${[some(doors, 'door'), ...beds ? [some(beds, 'bed')] : [], ...torches ? [some(torches, 'torch', 'torches')] : []].join(', ')}`;
+function describeRoom ({ tiles, doors, hatches, beds, torches }: Room): string {
+  return `a room of ${some(tiles.length, 'tile')} with ${[...doors ? [some(doors, 'door')] : [], ...hatches ? [some(hatches, 'hatch', 'hatches')] : [], ...beds ? [some(beds, 'bed')] : [], ...torches ? [some(torches, 'torch', 'torches')] : []].join(', ')}`;
 }
 
 /** Around the outside, so that even a small tile can still be seen, with a dark edge to show up on any color */
@@ -349,7 +349,7 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
 
 const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
   ask({ type: 'order', person: chosen, ...wanted });
-}, { gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS });
+}, { gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS, house: SOLIDS });
 
 function choose (number: number): void {
   chosen = number;

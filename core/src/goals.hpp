@@ -14,17 +14,20 @@ namespace core {
  * ordered with */
 struct Want {
   enum class What : std::uint8_t {
-    /** Something solid all around but for the doorway: a floor, walls and a roof */
+    /** Something solid all around but for the doorway: a floor, walls and a roof, with a hatch where there's
+     * a way to another floor */
     closed,
     /** Nothing solid inside */
     open,
     /** A wall behind all of the inside */
     backed,
-    /** No ladders left inside */
+    /** A ladder up to the hatch, if there's a floor above */
+    laddered,
+    /** No ladders left inside, but for that one */
     bare,
-    /** One of a thing, anywhere inside, or for a door in the doorway */
+    /** One of a thing, anywhere inside, or for a door in the doorway, if there's no floor below */
     has,
-    /** Everything that another goal says, of the same room */
+    /** Everything that another goal says, of the same room or floor */
     goal
   };
   What what;
@@ -37,6 +40,8 @@ struct Want {
   bool then = false;
   /** Whether the goal can't do without it. If not, they try, but what the goal is part of goes on anyway. */
   bool needed = true;
+  /** For a house, which floor it's about, from 0 at the bottom */
+  std::int32_t floor = 0;
 };
 
 /** What each goal is made of. A new one is a list here, and a kind of job and of order to ask for it by. */
@@ -46,11 +51,16 @@ inline constexpr auto build =
                          {.what = Want::What::has, .thing = Tile::door},
                          {.what = Want::What::open},
                          {.what = Want::What::backed},
+                         {.what = Want::What::laddered},
                          {.what = Want::What::bare, .then = true, .needed = false}});
 inline constexpr auto home =
     std::to_array<Want>({{.what = Want::What::goal, .goal = Job::Kind::build},
                          {.what = Want::What::has, .thing = Tile::bed, .then = true},
                          {.what = Want::What::has, .thing = Tile::torch, .then = true}});
+inline constexpr auto house =
+    std::to_array<Want>({{.what = Want::What::goal, .goal = Job::Kind::build, .floor = 0},
+                         {.what = Want::What::goal, .goal = Job::Kind::home, .then = true, .floor = 1},
+                         {.what = Want::What::has, .thing = Tile::torch, .then = true, .floor = 0}});
 }
 
 /** Nothing for a job that isn't a goal */
@@ -58,6 +68,7 @@ constexpr std::span<const Want> wantsOf(Job::Kind kind) {
   switch (kind) {
   case Job::Kind::build: return goals::build;
   case Job::Kind::home: return goals::home;
+  case Job::Kind::house: return goals::house;
   default: return {};
   }
 }
@@ -67,15 +78,23 @@ constexpr std::optional<Job::Kind> goalFor(Order::Kind kind) {
   switch (kind) {
   case Order::Kind::build: return Job::Kind::build;
   case Order::Kind::home: return Job::Kind::home;
+  case Order::Kind::house: return Job::Kind::house;
   default: return std::nullopt;
   }
 }
 
+/** How tall a floor of a house is inside, with a row of tiles between the two */
+constexpr std::int32_t tallOf(std::int32_t floor, std::int32_t house) {
+  return floor == 0 ? house / 2 : house - 1 - house / 2;
+}
+
 /** Whether everything a goal wants has room in a size */
 constexpr bool fits(Job::Kind goal, Size size) {
-  return std::ranges::all_of(wantsOf(goal), [size](const Want& want) {
-    if (want.what == Want::What::goal) return fits(want.goal, size);
-    return kind(want.thing).wide <= size.wide && kind(want.thing).tall <= size.tall;
+  return std::ranges::all_of(wantsOf(goal), [goal, size](const Want& want) {
+    // Nothing else goes in the column with the hatch
+    const auto room = goal == Job::Kind::house ? Size{size.wide - 1, tallOf(want.floor, size.tall)} : size;
+    if (want.what == Want::What::goal) return fits(want.goal, room);
+    return kind(want.thing).wide <= room.wide && kind(want.thing).tall <= room.tall;
   });
 }
 

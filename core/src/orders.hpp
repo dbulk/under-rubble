@@ -31,7 +31,8 @@ struct Order {
    * out of the main chest. Build is a goal: a room of this size inside, with a floor, walls, a roof, a wall
    * behind and a door, made of whatever is there and the material for the rest, which they get for
    * themselves. Home is a goal made of that one: the same room, with a bed and a torch in it. Gather has
-   * them find a slotful of what's in the ground, or of wood, and bring it to the main chest. Saves hold
+   * them find a slotful of what's in the ground, or of wood, and bring it to the main chest. House is a
+   * goal of two floors within this size, a room under a home, with a hatch and a ladder between. Saves hold
    * these: add to the end, and to orderKinds below, which is all that the lab and saves need. */
   enum class Kind : std::uint8_t {
     walk,
@@ -47,7 +48,8 @@ struct Order {
     fetch,
     build,
     home,
-    gather
+    gather,
+    house
   };
   /** The tick it happens on */
   std::uint64_t tick;
@@ -151,6 +153,12 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
      .tile = false,
      .material = true,
      .size = false},
+    {.kind = Order::Kind::house,
+     .name = "house",
+     .person = true,
+     .tile = true,
+     .material = true,
+     .size = true},
 });
 static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);

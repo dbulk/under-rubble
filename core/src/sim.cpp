@@ -214,7 +214,7 @@ bool Sim::order(const Order& order) {
 }
 
 Sim::Preview Sim::preview(const Order& order) {
-  Preview found{.why = refusal(order), .door = std::nullopt};
+  Preview found{.why = refusal(order), .door = std::nullopt, .hatch = std::nullopt};
   if (found.why != Refusal::none) return found;
   found.why = refusalHere(order);
   if (found.why == Refusal::person) { // unless they'll have joined by then
@@ -224,7 +224,11 @@ Sim::Preview Sim::preview(const Order& order) {
     if (order.person > 0 && order.person <= people.size() + static_cast<std::size_t>(joining))
       found.why = Refusal::none;
   }
-  if (goalFor(order.kind)) found.door = goalOf(order).door();
+  if (goalFor(order.kind)) {
+    const auto goal = goalOf(order);
+    found.door = goal.door();
+    if (goal.kind == Job::Kind::house) found.hatch = goal.floor(0).hatch();
+  }
   return found;
 }
 
@@ -292,7 +296,8 @@ void Sim::obey(const Order& order) {
   case Order::Kind::wall: person.jobs.push_back({Job::Kind::wall, order.at, order.material}); break;
   case Order::Kind::fetch: person.jobs.push_back({Job::Kind::fetch, home, order.material}); break;
   case Order::Kind::build:
-  case Order::Kind::home: person.jobs.push_back(goalOf(order)); break;
+  case Order::Kind::home:
+  case Order::Kind::house: person.jobs.push_back(goalOf(order)); break;
   case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
     person.jobs.push_back(
         {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
@@ -705,7 +710,8 @@ void Sim::fell(Person& person, std::uint32_t number, Point cut) {
 
 void Sim::lower(Person& person, std::uint32_t number, Point dug) {
   for (const auto way : {-1, 1}) {
-    for (auto y = dug.y + way; climbs(world, {dug.x, y}) && person.carried.hasRoom(Tile::ladder); y += way) {
+    for (auto y = dug.y + way; world.front(dug.x, y) == Tile::ladder && person.carried.hasRoom(Tile::ladder);
+         y += way) {
       world.set(dug.x, y, Tile::air, number);
       person.carried.add(Tile::ladder, 1);
     }
@@ -839,7 +845,10 @@ bool Sim::hasSpot(Tile what, Point at) {
   // A ladder can carry on from another
   if (what == Tile::ladder && (climbs(world, {x, y - 1}) || climbs(world, {x, y + 1}))) return true;
   return std::ranges::any_of(std::to_array<Point>({{x, y + 1}, {x - 1, y}, {x + 1, y}, {x, y - 1}}),
-                             [&](Point side) { return core::kind(world.front(side.x, side.y)).solid; });
+                             [&](Point side) {
+                               const auto there = world.front(side.x, side.y);
+                               return core::kind(there).solid || there == Tile::hatch;
+                             });
 }
 
 void Sim::next(Person& person) {
