@@ -4,6 +4,7 @@
 #include "generate.hpp"
 #include "goals.hpp"
 #include "hash.hpp"
+#include "light.hpp"
 #include "trees.hpp"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ constexpr std::int32_t farthestTree = 128;  // columns away
 constexpr std::int32_t groundMoves = 8;     // rows up or down, to look for one in
 constexpr std::int32_t plantingReach = 6;   // columns from the tree they cut
 constexpr std::uint32_t saplingsToTake = 2; // from the chest, when going for wood
+constexpr std::uint32_t torchesToTake = 4;  // from the chest, to work by
 constexpr std::uint32_t growAgain = 30 * ticksPerSecond;    // ticks until a sapling tries again
 constexpr std::uint32_t betweenWood = 120 * ticksPerSecond; // ticks between trips for it
 constexpr std::uint32_t remembering = 60 * ticksPerSecond;  // ticks between clearing out land nobody is near
@@ -366,7 +368,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
       if (ordered) {
         drop(person);
         // Any more they have go in too, if they thought of it themselves
-        if (job.part == Job::Part::need) replant(person, at);
+        if (job.part == Job::Part::need && material == Tile::sapling) replant(person, at);
       } else if (!person.path.empty() && person.path.back().how == How::rise) { // which that was
         person.path.pop_back();
       }
@@ -471,18 +473,31 @@ void Sim::unload(Person& person) {
   // Never so many that there's no room to dig, with a pickaxe, what the next one takes and those few tiles
   // too
   const bool bench = needed && person.carried.has(Tile::bench);
-  // A bench takes a slot of those, and the wood for one takes two
+  // To work by, unless they're building, as what they carry then is for that
+  const bool lights = needed && then != person.jobs.end() && then->part == Job::Part::work &&
+                      (then->kind == Job::Kind::dig || then->kind == Job::Kind::clear);
+  const auto torches = lights ? std::min(person.carried.count(Tile::torch), mostInSlot) : 0;
+  // A bench takes a slot of those, and the wood for one takes two. Torches take one, or the coal for them.
   const auto forBench = bench ? 1U : wantsBench(person) ? 2U : 0U;
-  const auto most = ((person.carried.size() - 1) / 2 - forBench) * mostInSlot;
+  const bool canLight = torches > 0 || person.carried.has(Tile::coal) || hoard.count(Tile::torch) > 0 ||
+                        hoard.count(Tile::coal) > 0;
+  const auto forLight = lights && canLight ? 1U : 0U;
+  const auto most = ((person.carried.size() - 1) / 2 - forBench - forLight) * mostInSlot;
   const auto ladders = needed ? std::min(person.carried.count(Tile::ladder), most) : 0;
   person.carried.remove(tile, tiles);
   person.carried.remove(Tile::ladder, ladders);
+  person.carried.remove(Tile::torch, torches);
   if (bench) person.carried.remove(Tile::bench);
   hoard.takeAll(person.carried);
   person.carried.add(tile, tiles);
   person.carried.add(Tile::ladder, ladders);
+  person.carried.add(Tile::torch, torches);
   if (bench) person.carried.add(Tile::bench, 1);
   if (needed && rocky) restock(person);
+  if (lights && torches == 0) {
+    hoard.giveTo(person.carried, Tile::torch, torchesToTake);
+    if (!person.carried.has(Tile::torch)) hoard.giveTo(person.carried, Tile::coal, 1); // to make some
+  }
   // What they took back out for a pickaxe isn't brought yet
   if (gathering != nullptr) gathering->left += person.carried.count(gathering->material);
 }
@@ -658,9 +673,15 @@ bool Sim::seek(Person& person) {
   };
   if (canDig(job.at)) return true; // on their way there still
   if (job.material == Tile::earth) {
-    const auto foot = footIn(person.at.x);
-    const Point ground{foot.x, foot.y + 1};
-    return person.at.y - ground.y > person.sight && canDig(ground) && headFor(ground);
+    // Or beside it, as they may be at the bottom of an open shaft
+    for (std::int32_t away = 0; away <= person.sight; ++away) {
+      for (const auto x : {person.at.x - away, person.at.x + away}) {
+        const auto foot = footIn(x);
+        const Point ground{foot.x, foot.y + 1};
+        if (person.at.y - ground.y > person.sight && canDig(ground)) return headFor(ground);
+      }
+    }
+    return false;
   }
   Point deeper{person.at.x, person.at.y + person.sight};
   while (deeper.y < bottom && !canDig(deeper)) ++deeper.y;
@@ -1057,6 +1078,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   for (auto down = first.y; down <= last.y; ++down) {
     for (auto across = first.x; across <= last.x; ++across) {
       for (const auto& thing : std::as_const(world).things({across, down})) {
+        // Which the wall behind holds up
+        if (thing.what == Tile::torch && core::kind(world.back(thing.x, thing.y)).solid) continue;
         for (auto x = thing.x; x < thing.x + core::kind(thing.what).wide; ++x)
           footings.push_back({x, thing.y + 1});
       }
@@ -1117,7 +1140,52 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   return search.ahead(world, person.at, target, person.sight, means);
 }
 
+std::uint32_t Sim::workNear(const Person& person) {
+  const auto [x, y] = person.at;
+  std::uint32_t sum = 0;
+  for (auto down = -lightReach; down <= lightReach; ++down) {
+    const auto wide = lightReach - std::abs(down);
+    for (auto across = -wide; across <= wide; ++across) {
+      const Point at{x + across, y + down};
+      const bool wanted = std::ranges::any_of(person.jobs, [at](const Job& job) {
+        return job.part == Job::Part::work &&
+               ((job.kind == Job::Kind::dig && job.at == at) || job.clears(at));
+      });
+      if (wanted) sum += ticksToDig(world.front(at.x, at.y), person.carried.tool());
+    }
+  }
+  return sum;
+}
+
+bool Sim::lightUp(Person& person) {
+  const auto& job = person.jobs.front();
+  const bool works =
+      job.part == Job::Part::work && (job.kind == Job::Kind::dig || job.kind == Job::Kind::clear);
+  if (!works || std::ranges::any_of(person.jobs, &Job::isGoal)) return false;
+  const auto& recipe = *recipeFor(Tile::torch);
+  const bool has = person.carried.has(Tile::torch);
+  // Not out of the wood for their next pickaxe
+  const bool spare = person.carried.tool() != Tool::hands || person.carried.count(Tile::trunk) > woodInTool;
+  if (!has && !(spare && person.carried.canMake(recipe))) return false;
+  if (isLit(world, person.at) || workNear(person) * darkness / 100 < lightWorth) return false;
+  // Over their head if there's room, out of the way of anyone building there
+  const auto [x, y] = person.at;
+  for (const Point at : {Point{x, y - 1}, Point{x, y}}) {
+    if (!hasSpot(Tile::torch, at) || !placesFrom(world, person.at, at, Tile::torch)) continue;
+    const Point over{at.x, at.y - 1};
+    if (job.clears(over) && !job.clears(at)) continue; // where its floor goes
+    putOff(person.jobs,
+           has ? Job{.kind = Job::Kind::place, .at = at, .material = Tile::torch}
+               : Job{.kind = Job::Kind::make, .at = person.at, .material = Tile::torch},
+           person.at);
+    startOver(person);
+    return true;
+  }
+  return false;
+}
+
 void Sim::startDigging(Person& person, Point at) {
+  if (lightUp(person)) return;
   const auto& job = person.jobs.front();
   const auto* thing = job.kind == Job::Kind::dig && at == job.at ? world.thingAt(at.x, at.y) : nullptr;
   const auto what = thing != nullptr ? thing->what : world.front(at.x, at.y);
@@ -1366,9 +1434,15 @@ void Sim::choose(Person& person, std::uint32_t number) {
   }
 }
 
-void Sim::begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) const {
-  if (doing == Person::Doing::digging || doing == Person::Doing::placing || doing == Person::Doing::crafting)
-    lasting += (lasting * person.levels.slower(ticks) + 50) / 100;
+void Sim::begin(Person& person, Person::Doing doing, Point to, std::uint32_t lasting) {
+  if (doing == Person::Doing::digging || doing == Person::Doing::placing ||
+      doing == Person::Doing::crafting) {
+    // Not on making a way, as nobody lights those
+    const bool works =
+        doing == Person::Doing::crafting || (!person.jobs.empty() && person.jobs.front().at == to);
+    const auto dark = works && !isLit(world, person.at) ? darkness : 0;
+    lasting += (lasting * (person.levels.slower(ticks) + dark) + 50) / 100;
+  }
   person.doing = doing;
   person.to = to;
   person.start = ticks;

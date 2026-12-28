@@ -24,9 +24,9 @@ export const TILE_COLORS: Readonly<Record<typeof TILES[number], readonly [red: n
 
 const BY_NUMBER = TILES.map(tile => TILE_COLORS[tile]);
 
-/** What a tile looks like, by the numbers of its front and of the wall behind, which shows in the dark in a cave */
-export function colorOf (front: number, back: number): readonly [red: number, green: number, blue: number] {
+/** What a tile looks like, by the numbers of its front and of the wall behind, which shows in a cave, and better where it's lit */
+export function colorOf (front: number, back: number, lit = false): readonly [red: number, green: number, blue: number] {
   if (front !== 0 || back === 0) return BY_NUMBER[front];
   const [red, green, blue] = BY_NUMBER[back];
-  return [red * 0.35, green * 0.35, blue * 0.35];
+  return lit ? [red * 0.7, green * 0.62, blue * 0.5] : [red * 0.3, green * 0.3, blue * 0.3];
 }

@@ -5,6 +5,7 @@ import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
 import { OrderForm } from './order-form.ts';
 import { icon } from './icons.ts';
+import { lightIn } from './light.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { SHOWS, drawPlan } from './plan.ts';
 import { REFUSED, drawPreview, whyNot } from './preview.ts';
@@ -46,7 +47,7 @@ let worker: Worker; // a new one for each run
 const ask = (request: Request): void => { worker.postMessage(request); };
 
 /** Only the chunks on screen, as the worker counts on the rest being thrown away */
-const chunks = new Map<string, Piece & { readonly picture: OffscreenCanvas }>();
+const chunks = new Map<string, Piece & { picture?: OffscreenCanvas }>(); // painted when next drawn, if there's none
 let area: Area = { left: 0, top: 0, wide: 0, tall: 0 };
 const camera = { x: 0, y: 0, zoom: 12 }; // the tile in the middle, and pixels a tile
 let news: News | undefined;
@@ -67,11 +68,12 @@ let drawing = false; // which waits to know where to look
 let telling: ReturnType<typeof setTimeout> | undefined; // until it goes by itself
 let begun = false; // that there's a frame to come
 
-function paint ({ front, back }: Piece): OffscreenCanvas {
+function paint ({ x, y, front, back }: Piece): OffscreenCanvas {
+  const lit = lightIn(x, y, chunks);
   const picture = new OffscreenCanvas(CHUNK, CHUNK);
   const tiles = picture.getContext('2d')!;
   const image = tiles.createImageData(CHUNK, CHUNK);
-  for (let i = 0; i < front.length; i++) image.data.set([...colorOf(front[i], back[i]), 255], i * 4);
+  for (let i = 0; i < front.length; i++) image.data.set([...colorOf(front[i], back[i], lit[i]), 255], i * 4);
   tiles.putImageData(image, 0, 0);
   return picture;
 }
@@ -122,7 +124,11 @@ function hear (data: Reply): void {
   for (const order of data.orders) orders.push(order); // which can be too many to spread
   hash = data.hash ?? hash;
   for (const piece of data.pieces) {
-    if (holds(area, piece)) chunks.set(keyOf(piece.x, piece.y), { ...piece, picture: paint(piece) });
+    if (!holds(area, piece)) continue;
+    chunks.set(keyOf(piece.x, piece.y), piece);
+    for (let y = piece.y - 1; y <= piece.y + 1; y++) { // light goes from one to the next
+      for (let x = piece.x - 1; x <= piece.x + 1; x++) delete chunks.get(keyOf(x, y))?.picture;
+    }
   }
 }
 
@@ -218,7 +224,10 @@ function frame (time: number): void {
   const box = (x: number, y: number, size: number) => [across(x), down(y), across(x + size) - across(x), down(y + size) - down(y)] as const;
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = false;
-  for (const { x, y, picture } of chunks.values()) context.drawImage(picture, ...box(x * CHUNK, y * CHUNK, CHUNK));
+  for (const chunk of chunks.values()) {
+    chunk.picture ??= paint(chunk);
+    context.drawImage(chunk.picture, ...box(chunk.x * CHUNK, chunk.y * CHUNK, CHUNK));
+  }
 
   // After all of the land, as one can reach into the next chunk
   for (const { things } of chunks.values()) {

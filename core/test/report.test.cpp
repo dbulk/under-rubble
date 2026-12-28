@@ -70,7 +70,8 @@ TEST_CASE("a report accounts for every tile in a crowd, and for all of their tim
   CHECK(counts.lost > 0);
   CHECK(counts.placed > 0);
   CHECK(counts.tools > 0);
-  CHECK(counts.dug + counts.saplings - counts.lost - counts.placed - counts.used ==
+  CHECK(counts.dug + counts.saplings + counts.torches - counts.lights - counts.lost - counts.placed -
+            counts.used ==
         carried + sim.chest().total());
 
   std::uint64_t spent = 0;

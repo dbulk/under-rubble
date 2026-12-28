@@ -14,7 +14,7 @@ target_compile_options(options INTERFACE
   # arm64 would otherwise merge a multiply and an add, and round differently from x86 and WebAssembly
   -ffp-contract=off)
 
-add_library(core STATIC src/generate.cpp src/goals.cpp src/items.cpp src/needs.cpp src/paths.cpp src/save.cpp src/sim.cpp src/tunnel.cpp src/world.cpp)
+add_library(core STATIC src/generate.cpp src/goals.cpp src/items.cpp src/light.cpp src/needs.cpp src/paths.cpp src/save.cpp src/sim.cpp src/tunnel.cpp src/world.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC options)
 target_compile_options(core PRIVATE -fno-exceptions -fno-rtti)
@@ -48,7 +48,7 @@ if(BUILD_TESTING)
     SYSTEM EXCLUDE_FROM_ALL)
   FetchContent_MakeAvailable(doctest)
 
-  add_executable(core-tests test/main.cpp test/items.test.cpp test/needs.test.cpp test/report.test.cpp test/save.test.cpp test/sim.test.cpp test/world.test.cpp)
+  add_executable(core-tests test/main.cpp test/items.test.cpp test/light.test.cpp test/needs.test.cpp test/report.test.cpp test/save.test.cpp test/sim.test.cpp test/world.test.cpp)
   target_include_directories(core-tests PRIVATE lab)
   target_link_libraries(core-tests PRIVATE core doctest::doctest)
   target_compile_definitions(core-tests PRIVATE REPLAYS="${CMAKE_CURRENT_SOURCE_DIR}/test/replays.txt")

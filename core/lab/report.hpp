@@ -69,6 +69,9 @@ public:
     std::uint64_t tools = 0;
     std::uint64_t used = 0;
     std::uint64_t benches = 0;
+    /** Torches made to work by, and those put up */
+    std::uint64_t torches = 0;
+    std::uint64_t lights = 0;
     /** Saplings that came with a tree or with the earth they were in, and that there was room for */
     std::uint64_t saplings = 0;
     std::uint64_t planted = 0;
@@ -86,11 +89,17 @@ public:
   void before(core::Sim& sim) {
     done.clear();
     makers.clear();
+    lighting.clear();
     for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
       if (number > people.size()) people.emplace_back();
       auto& known = people[number - 1];
       known.errand = errandOf(*person);
-      if (person->doing == Doing::crafting && person->end == sim.now() + 1)
+      const bool follows = !person->jobs.empty() && person->jobs.front().kind == core::Job::Kind::make;
+      const bool lights = !person->jobs.empty() && person->jobs.front().material == core::Tile::torch &&
+                          person->jobs.front().part == core::Job::Part::need;
+      if (lights && person->doing != Doing::nothing && person->end == sim.now() + 1)
+        lighting.push_back({.who = number, .had = person->carried.count(core::Tile::torch)});
+      if (person->doing == Doing::crafting && !follows && person->end == sim.now() + 1)
         makers.push_back({.who = number, .benches = person->carried.count(core::Tile::bench)});
       const bool changes = person->doing == Doing::digging || person->doing == Doing::placing;
       if (!changes || person->end != sim.now() + 1) continue;
@@ -144,6 +153,15 @@ public:
       if (!home) continue;
       (digging ? counts.dugHome : counts.placedHome) += digging ? tiles : 1;
       (digging ? known.dug : known.placed) += digging ? tiles : 1;
+    }
+    for (const auto& [who, had] : lighting) {
+      const auto has = sim.person(who)->carried.count(core::Tile::torch);
+      if (has > had) {
+        counts.torches += has - had;
+        for (const auto& part : core::recipeFor(core::Tile::torch)->from) counts.used += part.needs;
+      } else if (has < had) {
+        ++counts.lights;
+      }
     }
     for (const auto& [who, benches] : makers) {
       const auto& bag = sim.person(who)->carried;
@@ -210,6 +228,12 @@ private:
     std::uint32_t benches;
   };
   std::vector<Maker> makers;
+  /** Who finishes making torches or putting one up in this tick, and how many they had */
+  struct Lighter {
+    std::uint32_t who;
+    std::uint32_t had;
+  };
+  std::vector<Lighter> lighting;
   Counts counts;
 
   template <typename Kind> static std::size_t index(Kind kind) { return static_cast<std::size_t>(kind); }
