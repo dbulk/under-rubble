@@ -38,6 +38,8 @@ bool possible(const Job& job) {
   if (takes != (job.material != Tile::air)) return false;
   if (job.kind == Kind::make && recipeFor(job.material) == nullptr) return false;
   if (job.part == Job::Part::back && job.kind != Kind::walk) return false;
+  if (const auto need = needFor(job.kind))
+    return job.way < kind(*need).ways.size() && (job.part == Job::Part::need || job.part == Job::Part::work);
   if (job.kind == Kind::craft && job.part != Job::Part::need) return false;
   if (job.finds()) return job.material == Tile::trunk || inGround(job.material);
   if (job.kind == Kind::gather && job.part != Job::Part::need && job.part != Job::Part::step) return false;
@@ -61,9 +63,11 @@ bool possible(const Inventory& inventory) {
 /** Whether what they're doing now is for their first job, though it may be to make a way to it */
 bool busyWithJob(const Person& person) {
   using Doing = Person::Doing;
-  if (person.doing != Doing::digging && person.doing != Doing::placing) return true;
+  if (person.doing == Doing::nothing || person.doing == Doing::moving || person.doing == Doing::crafting)
+    return true;
   if (person.jobs.empty()) return false;
   const auto& job = person.jobs.front();
+  if (person.doing == Doing::sleeping) return needFor(job.kind).has_value();
   if (job.kind == Job::Kind::make || job.isGoal()) return false; // they take neither
   const bool places = job.places();
   if (person.doing == Doing::digging) return !places;
@@ -72,6 +76,13 @@ bool busyWithJob(const Person& person) {
   const bool floors =
       job.kind == Job::Kind::clear && person.path.empty() && person.to == Point{job.at.x, job.at.y + 1};
   return builds || floors;
+}
+
+bool possible(const Levels& levels, std::uint64_t now) {
+  for (std::size_t i = 0; i < needs.size(); ++i) {
+    if (levels.each.at(i).was > needs.at(i).most || levels.each.at(i).tick > now) return false;
+  }
+  return true;
 }
 
 bool possible(const Person& person, std::uint64_t now) {
@@ -91,8 +102,8 @@ bool possible(const Person& person, std::uint64_t now) {
                                                       : person.at;
     if (!follows(from, person.path[i])) return false;
   }
-  return person.sight >= 1 && person.sight <= furthestSight && possible(person.carried) &&
-         busyWithJob(person);
+  return possible(person.levels, now) && person.sight >= 1 && person.sight <= furthestSight &&
+         possible(person.carried) && busyWithJob(person);
 }
 
 bool possible(const Chunk& chunk) {
@@ -136,6 +147,7 @@ void World::saveChunk(Writer& writer, Place place) const {
 void World::load(Reader& reader) {
   last = nullptr;
   chunks.clear();
+  byKind = {};
   const auto count = reader.take<std::uint32_t>();
   Place before{0, 0};
   for (std::uint32_t i = 0; i < count && reader.good(); ++i) {
@@ -149,7 +161,9 @@ void World::load(Reader& reader) {
     Take take(reader);
     take(chunk);
     if (!possible(chunk)) reader.refuse();
-    if (reader.good()) chunks.emplace(place, std::move(chunk));
+    if (!reader.good()) continue;
+    for (const auto& thing : chunk.things) list(thing);
+    chunks.emplace(place, std::move(chunk));
   }
 }
 
@@ -216,6 +230,7 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
     if (!core::possible(person, sim.ticks)) return std::nullopt;
     if (person.doing == Person::Doing::nothing) person.to = person.at;
     sim.presence.enter(++number, person.at);
+    for (const auto& job : person.jobs) sim.claim(job, number);
   }
   return sim;
 }

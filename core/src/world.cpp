@@ -82,12 +82,21 @@ void World::put(const Thing& thing) {
   auto& chunk = find(placeOf(thing.x, thing.y));
   chunk.things.push_back(thing);
   ++chunk.changes;
+  list(thing);
+}
+
+void World::list(const Thing& thing) {
+  auto& same = byKind.at(static_cast<std::size_t>(thing.what));
+  const auto where = [](const Thing& each) { return std::tuple(each.y, each.x); };
+  same.insert(std::ranges::upper_bound(same, where(thing), {}, where), thing);
 }
 
 void World::take(std::int32_t x, std::int32_t y) {
   const auto* thing = thingAt(x, y);
   if (thing == nullptr) return;
   auto& chunk = find(placeOf(thing->x, thing->y));
+  std::erase_if(byKind.at(static_cast<std::size_t>(thing->what)),
+                [x, y](const Thing& each) { return each.covers(x, y); });
   std::erase_if(chunk.things, [x, y](const Thing& each) { return each.covers(x, y); });
   ++chunk.changes;
 }

@@ -6,10 +6,10 @@ import { readScenario, writeScenario, type Scenario } from './scenario.ts';
 import { OrderForm } from './order-form.ts';
 import { icon } from './icons.ts';
 import { MinerPanel } from './miner-panel.ts';
-import { drawPlan } from './plan.ts';
+import { SHOWS, drawPlan } from './plan.ts';
 import { REFUSED, drawPreview, whyNot } from './preview.ts';
 import { ChestPanel } from './slots.ts';
-import { drawThing, isOpen } from './things.ts';
+import { covers, drawThing, isOpen } from './things.ts';
 import { TILE_COLORS, colorOf } from './tile-colors.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
@@ -239,7 +239,19 @@ function frame (time: number): void {
   const drawPerson = (person: Person, color: string) => {
     const { x, y } = corner(person, time);
     context.fillStyle = color;
+    if (person.doing === 'sleeping') { // lying down, along a bed if they're in one
+      const inBed = [...chunks.values()].some(({ things }) => things.some(thing => thing.what === 'bed' && covers(thing, person.at)));
+      const [left, top, wide, high] = inBed ? [x + 0.15, y + 0.2, 1.6, 0.35] : [x, y + 0.6, 1, 0.4];
+      context.fillRect(across(left), down(top), across(left + wide) - across(left), down(top + high) - down(top));
+      return;
+    }
     context.fillRect(...box(x, y, 1));
+    const worst = Math.min(100, Math.max(...Object.values(person.needs)));
+    if (worst >= SHOWS) { // darker from the bottom up, all the way when they have to see to it
+      const high = 0.7 * (worst - SHOWS) / (100 - SHOWS);
+      context.fillStyle = 'rgb(40 50 120 / 0.6)';
+      context.fillRect(across(x), down(y + 1 - high), across(x + 1) - across(x), down(y + 1) - down(y + 1 - high));
+    }
     if (person.tool === 'hands') return;
     context.fillStyle = `rgb(${TILE_COLORS[person.tool].join(' ')})`; // what their pickaxe is made of
     context.fillRect(...box(x + 0.5, y, 0.5));
@@ -277,11 +289,17 @@ function frame (time: number): void {
 
   const tick = news?.tick ?? 0;
   say(tickText, `Tick ${tick}${scenario && tick < scenario.ticks ? ` of ${scenario.ticks}` : ''}`);
-  say(nearText, `Miners around here: ${crowd.people.length}`);
+  say(nearText, `Miners around here: ${crowd.people.length}${resting()}`);
   say(pointerText, `Pointer: ${over ? `${over.x}, ${over.y}` : '-'}${room ? `, in ${describeRoom(room)}` : ''}`);
   say(hashText, hash ? `${hash.value} at tick ${hash.tick}` : '');
   if (about) minerPanel.show(about);
   if (news) chestPanel.show(news.chest);
+}
+
+function resting (): string {
+  const asleep = crowd.people.filter(({ doing }) => doing === 'sleeping').length;
+  const tired = crowd.people.filter(({ doing, needs }) => doing !== 'sleeping' && needs.tiredness >= SHOWS).length;
+  return `${tired ? `, ${tired} tired` : ''}${asleep ? `, ${asleep} asleep` : ''}`;
 }
 
 const some = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;

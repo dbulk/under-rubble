@@ -3,6 +3,7 @@
 #include "bytes.hpp"
 #include "chunk.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -56,6 +57,10 @@ public:
   void put(const Thing& thing);
   /** Takes away the one that takes up a tile */
   void take(std::int32_t x, std::int32_t y);
+  /** Every one of a kind there is in the world, from the top down and then from the left, however far away */
+  [[nodiscard]] std::span<const Thing> all(Tile what) const {
+    return byKind.at(static_cast<std::size_t>(what));
+  }
   /** Those with their bottom left in a chunk, without making it */
   [[nodiscard]] std::span<const Thing> things(Place place) const;
 
@@ -103,6 +108,9 @@ public:
 private:
   std::uint64_t seed;
   std::unordered_map<Place, Chunk, Spread> chunks;
+  /** What's in the chunks' own lists, by what it is, so that nobody has to go through them all to find one.
+   * It can be worked out again, so it isn't hashed or saved. */
+  std::array<std::vector<Thing>, kinds.size()> byKind;
 
   /** The last chunk found, as what's asked for next is nearly always in it too. Null once it may be gone. */
   Chunk* last = nullptr;
@@ -116,6 +124,7 @@ private:
     return *last;
   }
   Chunk& lookUp(Place place);
+  void list(const Thing& thing);
   static constexpr std::size_t at(std::int32_t x, std::int32_t y) {
     return static_cast<std::size_t>(y & (chunkSize - 1)) * chunkSize +
            static_cast<std::size_t>(x & (chunkSize - 1));

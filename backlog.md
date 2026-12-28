@@ -45,6 +45,9 @@ Dave stopped here. It had been fun 12 hours earlier, and by the end it wasn't. R
 - When a bed or a torch is where a ladder has to go to mend a roof, they take it down, and put it back after.
 - `gather` sends someone for a material in the ground, or wood, to bring 10 to the chest (`Sim::seek` in `core/src/sim.cpp`). They take the nearest they see, within their `sight`. With none in sight they dig down until they see some, or for earth go up to the surface. What counts is what's in the chest, so if they build with some on the way home, or take some out for a pickaxe, they go again. They leave alone what someone placed, what's part of a goal anyone is on, what holds up a tree or a thing, and what's within 3 tiles of the chest (`Sim::isLoose`). For stone or coal from the surface it mostly takes 1 to 2 minutes, and now and then 4 or 5.
 - **Needs at the chest.** Someone with something to build gets only what takes no pickaxe, wood and earth. For the rest they go to the chest and wait there, however long it takes, until it's brought or others finish without it. The page says what they're waiting for, and `stop` frees them. Dave settled this on 27 December 2026: builders shouldn't start on mining and pickaxes. There's no list of needs: it's worked out from who is waiting there (`Sim::wanted`). Whoever comes to unload with nothing to build themselves takes one on, brings 10, and goes back to their own job, unless enough is already coming. So no role is kept on a miner yet, which the miner role under Next changes. Builders still never mine. Someone who stands idle by the chest doesn't help, and a crew who are all building can all end up waiting. Of 144 homes of earth, stone or planks, 5 by 5, on the surface and deeper, with one or three building, three others digging and no coal in the chest, 142 got made. Stone ones take 2 to 3 times as long as earth.
+- **Needs** are a list (`core/src/needs.hpp`): how much of one presses, how much it slows work down, and the ways to meet it, each with how fast it eases and how far down it gets. How anyone sees to one is the same code for all (`core/src/needs.cpp`), and only the list and the kind of job, `sleep`, know what it's about. How much there is of one is a level and the tick it was at. A way is one of a thing that only one can use, a tile of floor in a goal that's done, or wherever they are. They weigh ways in time: how much of the need goes for each tick, with getting there and back. So a bed near by wins, and one very far away doesn't.
+- **Sleep** is the first need. People press on for 10 minutes, work slower from 5 on, up to half as long again, and then put off what they're doing. A bed takes a minute and leaves them rested, and the floor of a home and the ground each leave them more tired. Nobody waits for a bed. Someone who's tired and has just unloaded takes one near by early, if it's better than what they'd get later (`attend`). Someone building gives up only the step they were on, and what they're waiting for at the chest is still brought. They sleep a second at a time, so they notice if the bed or the floor goes. A room put together by single orders doesn't count as a home, but a bed in it does. Miners go around what a bed or a door stands on, as they do around homes: without that, most beds near the chest were soon gone.
+- **Beds pay off.** With 8 digging shafts by their beds for 40 minutes, over 24 seeds, those with beds kept 6 to 8% more of what they dug and cleared nearly 10% more, and did better in 23 or 24 of them. In the crowd below, 100 tiles down, beds on the surface (`npm run report -- --beds`) get 9% more to the chest. Of 320 homes and houses, half of them by people who started out tired, all got made.
 - Rock is slow by hand. Miners make pickaxes, which wear out, from 2 wood and 3 stone, copper or iron (`core/src/tools.hpp`), and go up for wood when they've none. Copper and iron need a workbench within 4 tiles. It's 20 wood, and a tile, `bench`, like a ladder is. When there's ore on them or in the chest they gather the wood and make one, and carry it. When their pickaxe breaks they put it down, make the next one at it and pick it up again (`Sim::craft`). One placed by an order stays, for anyone. Dave likes carrying a bench along, but doesn't want it to make things too easy, so it has to cost a decent amount and what's made at it has to keep needing wood from the surface.
 - A tree is a trunk with a crown of 8 leaves, always the same shape (`core/src/trees.hpp`), and trees are at least 3 apart, so none share leaves. Leaves are walked through and built in, and give nothing. Cutting the trunk brings the leaves down with it, and none, one or two saplings, 1.1 on average, which are carried and put in the chest. A sapling goes on earth under open sky, at least 3 columns from any other tree, by an order or by a miner who has just cut a tree, who plants all they have there and nearby (`Sim::replant`). It grows in 3 to 5 minutes (`growsIn` in `core/src/trees.hpp`), and the tree is its planter's. Until then it costs nothing: it's in a list by the tick it grows (`Plant` in `core/src/sim.hpp`). With something in its way it tries again every 30 seconds. Cut early, or with the earth dug from under it, it's given back.
 - **Wood lasts if they aren't too many** (25 December 2026). With 20 miners it keeps coming for at least an hour, though they cut most trees soon after they grow. With 5 the wood grows back to 30 or 40 trees near the chest, and with 60 there's hardly ever one standing. They plant by themselves, so 20 miners make over twice the pickaxes they did and dig 40% more.
@@ -60,23 +63,22 @@ Dave stopped here. It had been fun 12 hours earlier, and by the end it wasn't. R
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
-1. **Needs, starting with sleep.** A need is an entry in a list, as materials and recipes are: how fast it grows, when it presses, how much it slows someone down, and the ways to meet it, each with how good it is. Nothing outside the list names sleep, but for what's really its own, such as lying in a bed. People tire, which is worked out from when they last slept, and work slower for it. When it's bad enough they put off what they're doing and go to sleep: in a free bed, or else in a house, or else on the ground, each a better rest than the next. Nobody dies of it yet. `/core.html` shows who's tired and who's asleep. Houses are still built by order. Done when a crowd with beds visibly gets more done than one without.
-2. **Hunger,** the second need, met by something that's used up, where sleep is met by a place. Fruit can be picked from trees, always there and poor. Better food comes with crops. Done when it's a new entry in the list and an action for eating, with no change to how anyone chooses. If it takes one, fix that first.
-3. **Light,** the third, which goes by where someone is and not by time: being in the dark wears on them, and a torch or open sky puts it right. It also gives torches and coal a use. Dave asked for a third need before roles, and light is Claude's pick. Done as for hunger, and when all three can press at once and people see to the worst first.
-4. **Roles, starting with builders who choose.** A role is an entry in a list too: what it cares about, and for each, how to tell how much it's needed and which goal sees to it. Choosing between them is the same code for every role, and a manager can later change how much each counts. A role is set on someone once, by an order, and stays until it's changed. A goal belongs to the society, and any builder can take on part of it, which covers joining in without a crew. The society keeps count of its people and its beds. With nothing ordered, a builder helps with a home that's unfinished, or else starts one if there are fewer beds than people, on a spot they pick. Done when ten builders given no other orders make a bed for everyone, and then stop.
-5. **Miners who choose,** the test of whether roles are a system: a second entry, and no change to how anyone chooses. If it takes one, fix that first. Goals will have to want things that aren't about a room, such as stone in the chest. They bring what builders are waiting for, or else what the chest is shortest of, until told otherwise. Builders never mine. The page says when builders are waiting and nobody is mining. What's needed is a running total, in place of `Sim::wanted`, which goes through everyone. Done when stone homes get finished with a few miners and no order to gather, and don't with none.
-6. **Making things better,** the first real choice. Once everyone has a bed, builders improve what's there. Miners weigh fetching more now against a better way to it, such as a shaft with ladders. Both go by the time it would save. Dave settles what the first improvements are. Done when the same people choose differently in two different worlds, and the page can say why.
-7. **Crops and farmers.** Crops are planted, grown and harvested, as saplings are, and are a better way to meet hunger than fruit. Farmers are a third role. Hunting and cooking come later. Done when too few farmers slows everyone down, and more of them fixes it.
+1. **Hunger,** the second need, met by something that's used up, where sleep is met by a place. Fruit can be picked from trees, always there and poor. Better food comes with crops. Done when it's a new entry in the list and an action for eating, with no change to how anyone chooses. If it takes one, fix that first.
+2. **Light,** the third, which goes by where someone is and not by time: being in the dark wears on them, and a torch or open sky puts it right. It also gives torches and coal a use. Dave asked for a third need before roles, and light is Claude's pick. Done as for hunger, and when all three can press at once and people see to the worst first.
+3. **Roles, starting with builders who choose.** A role is an entry in a list too: what it cares about, and for each, how to tell how much it's needed and which goal sees to it. Choosing between them is the same code for every role, and a manager can later change how much each counts. A role is set on someone once, by an order, and stays until it's changed. A goal belongs to the society, and any builder can take on part of it, which covers joining in without a crew. The society keeps count of its people and its beds. With nothing ordered, a builder helps with a home that's unfinished, or else starts one if there are fewer beds than people, on a spot they pick. Done when ten builders given no other orders make a bed for everyone, and then stop.
+4. **Miners who choose,** the test of whether roles are a system: a second entry, and no change to how anyone chooses. If it takes one, fix that first. Goals will have to want things that aren't about a room, such as stone in the chest. They bring what builders are waiting for, or else what the chest is shortest of, until told otherwise. Builders never mine. The page says when builders are waiting and nobody is mining. What's needed is a running total, in place of `Sim::wanted`, which goes through everyone. Done when stone homes get finished with a few miners and no order to gather, and don't with none.
+5. **Making things better,** the first real choice. Once everyone has a bed, builders improve what's there. Miners weigh fetching more now against a better way to it, such as a shaft with ladders. Both go by the time it would save. Dave settles what the first improvements are. Done when the same people choose differently in two different worlds, and the page can say why.
+6. **Crops and farmers.** Crops are planted, grown and harvested, as saplings are, and are a better way to meet hunger than fruit. Farmers are a third role. Hunting and cooking come later. Done when too few farmers slows everyone down, and more of them fixes it.
 
 These are Dave's from before. Take one when it helps with the above:
 
-8. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
+7. **Tools to try things with,** in `/core.html`. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
    - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
    - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
    - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
    - Keep the scenario when a C++ change reloads the page, to watch the same run under the new rules.
-9. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
-10. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
+8. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+9. **The game itself on the C++,** with that drawing, in place of the prototype. Then remove the prototype and its tests. Dave decides first what happens to worlds it saved. There has been no release, so dropping them may be fine. Break this into smaller items first.
 
 ## Later: the game
 
@@ -106,40 +108,42 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 25 December 2026, with workbenches and trees that miners replant. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 28 December 2026, since they sleep, with no beds. Before that they dug 61691 tiles, with 22207 in the chest. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
 
 ```
 20 miners, 20 minutes of play                 seed 1    seed 2    seed 3    seed 4       all
-time on trips to the chest and back            64.5%     63.0%     64.1%     64.9%     64.1%
-  going home                                   43.7%     48.2%     46.9%     46.5%     46.3%
-  coming back                                  20.9%     14.9%     17.2%     18.5%     17.8%
-time on trips for wood                          9.6%     11.2%     11.7%      9.4%     10.5%
-time working                                   24.5%     23.5%     22.6%     24.1%     23.7%
-time with nothing to do                         1.4%      2.3%      1.6%      1.5%      1.7%
+time on trips to the chest and back            50.6%     49.0%     48.3%     52.4%     50.1%
+  going home                                   33.2%     35.9%     32.8%     39.1%     35.2%
+  coming back                                  17.4%     13.2%     15.5%     13.4%     14.8%
+time on trips for wood                         10.0%     10.3%     14.3%      8.3%     10.7%
+time working                                   23.0%     22.8%     21.3%     22.2%     22.3%
+time asleep                                    13.0%     13.7%     12.8%     13.3%     13.2%
+time going to where they sleep                  0.0%      0.0%      0.0%      0.0%      0.0%
+time with nothing to do                         3.4%      4.2%      3.3%      3.8%      3.7%
 
-of the time going home, digging                70.4%     72.9%     70.7%     68.9%     70.7%
-  moving                                       24.4%     20.9%     23.0%     24.9%     23.3%
-  placing                                       4.1%      4.9%      5.0%      4.7%      4.7%
+of the time going home, digging                66.9%     70.3%     62.5%     74.3%     68.8%
+  moving                                       26.1%     22.3%     28.5%     19.8%     23.9%
+  placing                                       5.1%      5.8%      7.2%      4.2%      5.5%
 
-trips home                                       140       117       106       134       497
-  by a way already open                         2.1%      0.0%      1.9%      0.0%      1.0%
-  by mending one, with 10 tiles or fewer        5.0%      2.6%      2.8%      1.5%      3.0%
+trips home                                       122       110       105        98       435
+  by a way already open                         2.5%      0.0%      2.9%      0.0%      1.4%
+  by mending one, with 10 tiles or fewer        5.7%      0.9%      2.9%      3.1%      3.2%
   given up on                                   0.0%      0.0%      0.0%      0.0%      0.0%
-tiles dug on each                               39.0      53.1      54.2      44.8      47.1
-tiles placed on each                            17.6      28.3      31.5      22.9      24.5
+tiles dug on each                               38.7      44.4      40.8      47.2      42.6
+tiles placed on each                            17.3      23.8      27.3      21.8      22.4
 
-tiles dug                                      16002     15158     14698     15833     61691
-  on the way home                              39.3%     45.6%     41.7%     42.1%     42.2%
-  lost                                         22.5%     20.9%     18.1%     21.3%     20.8%
-pickaxes made                                    172       162       188       207       729
-workbenches made                                  16        11        13        14        54
-saplings brought down                            167       148       179       173       667
-saplings planted                                 165       147       174       169       655
-trees within 160 tiles at the end                  4        11        28         4        47
-tiles in the chest                              6080      5191      5004      5932     22207
+tiles dug                                      13415     13152     13470     12627     52664
+  on the way home                              37.6%     40.9%     36.9%     41.9%     39.3%
+  lost                                         20.5%     17.9%     16.7%     22.7%     19.4%
+pickaxes made                                    165       130       144       171       610
+workbenches made                                  12        12        14         9        47
+saplings brought down                            179       130       158       145       612
+saplings planted                                 172       128       157       140       597
+trees within 160 tiles at the end                  7        17        16        22        62
+tiles in the chest                              5289      4918      4591      4495     19293
 
-average tick, in ms                           0.0026    0.0025    0.0032    0.0027    0.0028
-worst tick, in ms                               0.28      0.48      1.68      0.21      1.68
+average tick, in ms                           0.0027    0.0025    0.0030    0.0023    0.0026
+worst tick, in ms                               0.45      0.14      0.32      0.18      0.45
 ```
 
 - **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it's another game. It's what to expect once they make them by themselves. All four seeds together, before and after they learned to mend:
@@ -163,7 +167,7 @@ worst tick, in ms                               0.28      0.48      1.68      0.
 - How much can someone carry, and what raises it: bags, or something else? For now it's 8 slots of 10, set in `core/src/items.hpp`, which takes about a minute of digging to fill. Each inventory keeps its own number of slots, so that something can add to it.
 - Why does someone go back? Decided so far: a full bag, which is done, then wood, which is only at the surface, and sleep. Food and sharing with others are still open.
 - Which new materials are there, how deep, and what is each for? Coal is for torches, as in the prototype, and could be for smelting ore too. Needed for the game.
-- How fast do people tire, how much slower do they work, and how much better is a bed than a house or the ground? Dave settled that each is better than the last. Needed for sleep.
+- Are the numbers for sleep right? How fast people tire, how much slower they work, and how much better a bed is than a floor or the ground are first guesses, all in `core/src/needs.hpp`. Dave settled only that each way is better than the next.
 - Do they die with no food or sleep at all? Dave said maybe.
 - What does someone with no role do: wait for one, or get on with something small?
 - Who looks after the wood? Builders cut their own trees, and a crowd runs out (see Small things). It could be a role of its own, or a farmer's.
@@ -175,6 +179,10 @@ worst tick, in ms                               0.28      0.48      1.68      0.
 - What does taking control of a manager mean? Not needed until step 4.
 
 ## Small things
+
+- A bed far down is worth more than one on the surface to those who work there, and nobody knows to build one there. Improving things, under Next, could see to it.
+- Someone asleep on the ground is in the way of a tile being placed where they lie. Whoever is placing it waits a little and then gives up on that step.
+- Someone with nothing to do stays up until they have to sleep, even beside a free bed.
 
 - Wood runs out for a crowd of builders. With a home of earth each, 5 by 5 on the surface, and coal given, 30 people made 19 to 25 homes in 30 minutes of play, and 100 made 43 to 54, with three seeds. Nearly all who gave up lacked wood.
 - A stone home 5 by 5 is given up on in seed 2 at x -9, with its top 23 below the surface, after too many steps without getting further, with one builder or three.

@@ -19,8 +19,9 @@
 namespace report {
 
 /** What someone is about. Home is a trip to the chest that they thought of themselves, as their bag is full,
- * and back is the walk from there to where they were. Wood is a trip for some. */
-enum class Errand : std::uint8_t { nothing, work, home, back, wood };
+ * and back is the walk from there to where they were. Wood is a trip for some. Rest is seeing to a need of
+ * their own, and going to where they do. */
+enum class Errand : std::uint8_t { nothing, work, home, back, wood, rest };
 
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
@@ -29,10 +30,20 @@ inline Errand errandOf(const core::Person& person) {
   const bool plants = first.kind == core::Job::Kind::place && first.part == core::Job::Part::need;
   const bool aside = (first.kind == core::Job::Kind::craft || plants) && person.jobs.size() > 2;
   const auto& job = person.jobs.at(aside ? 2 : 0);
+  if (core::needFor(job.kind)) return Errand::rest;
   if (job.part == core::Job::Part::back) return Errand::back;
   if (job.kind == core::Job::Kind::gather) return Errand::wood;
   const bool home = job.part == core::Job::Part::need && job.kind == core::Job::Kind::unload;
   return home ? Errand::home : Errand::work;
+}
+
+/** Whether they're on a trip to the chest to make room, which goes on while they put it off for something */
+inline bool onTrip(const core::Person& person) {
+  for (const auto& job : person.jobs) {
+    if (job.part != core::Job::Part::need && job.part != core::Job::Part::back) return false;
+    if (job.part == core::Job::Part::need && job.kind == core::Job::Kind::unload) return true;
+  }
+  return false;
 }
 
 /** Counts what happens in each tick by comparing before and after, so that the simulation needn't keep count
@@ -47,7 +58,7 @@ public:
   struct Counts {
     /** Ticks, of everyone who has had something to do, by Errand and Doing. Doing nothing on an errand is
      * waiting for someone, or having just given up on something. */
-    std::array<std::array<std::uint64_t, 5>, 5> spent{};
+    std::array<std::array<std::uint64_t, 6>, 6> spent{};
     std::uint64_t dug = 0;
     std::uint64_t dugHome = 0;
     /** Of those, how many they had no room for */
@@ -151,9 +162,11 @@ public:
       const auto errand = errandOf(*person);
       known.began |= errand != Errand::nothing;
       if (known.began) ++counts.spent.at(index(errand)).at(index(person->doing));
-      if (errand == known.errand) continue;
-      if (errand == Errand::home) known.dug = known.placed = 0;
-      if (known.errand != Errand::home) continue;
+      const bool trip = onTrip(*person);
+      if (trip == known.trip) continue;
+      known.trip = trip;
+      if (trip) known.dug = known.placed = 0;
+      if (trip) continue;
       ++counts.trips;
       counts.dugOnTrips += known.dug;
       counts.placedOnTrips += known.placed;
@@ -173,6 +186,7 @@ private:
   struct Known {
     Errand errand = Errand::nothing; // before this tick
     bool began = false;              // they've had something to do
+    bool trip = false;               // they're on one to the chest, or have put it off
     std::uint64_t dug = 0;           // on this trip home
     std::uint64_t placed = 0;
   };
@@ -240,8 +254,9 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
 /** A name and a number to a line, which core/report.ts makes a table of */
 inline void print(const Result& result) {
   const auto& counts = result.counts;
-  constexpr std::array<std::string_view, 5> errands{"nothing", "work", "home", "back", "wood"};
-  constexpr std::array<std::string_view, 5> doings{"waiting", "moving", "digging", "placing", "crafting"};
+  constexpr std::array<std::string_view, 6> errands{"nothing", "work", "home", "back", "wood", "rest"};
+  constexpr std::array<std::string_view, 6> doings{"waiting", "moving",   "digging",
+                                                   "placing", "crafting", "sleeping"};
   for (std::size_t errand = 0; errand < errands.size(); ++errand) {
     for (std::size_t doing = 0; doing < doings.size(); ++doing)
       std::println("{}-{} {}", errands.at(errand), doings.at(doing), counts.spent.at(errand).at(doing));

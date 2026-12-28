@@ -1,9 +1,9 @@
 /** Shows what someone means to do, in words and over the world. For development only, like the rest of core.html. */
-import type { Person, Plan, Point } from './core.ts';
+import type { Need, Person, Plan, Point } from './core.ts';
 
 const LEGIBLE = 12; // pixels a tile, before the jobs are numbered
 const PATH = '#ff5fa2';
-export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a', clear: '#ffd94f', gather: '#5fc46b', craft: '#e24a3a', make: '#d9a55f', wall: '#9be37a', fetch: '#e0803a', build: '#c79bff', home: '#ff9bd0', house: '#ffb38a' } as const;
+export const JOB_COLORS = { walk: '#7fd1ff', dig: '#ffffff', unload: '#e0803a', place: '#9be37a', clear: '#ffd94f', gather: '#5fc46b', craft: '#e24a3a', make: '#d9a55f', wall: '#9be37a', fetch: '#e0803a', build: '#c79bff', home: '#ff9bd0', house: '#ffb38a', sleep: '#8f9bff' } as const;
 
 /** What they're at, and how it goes */
 export interface Summary {
@@ -14,7 +14,11 @@ export interface Summary {
   readonly note: string | undefined
 }
 
-export function summary ({ doing, at, to, tool }: Person, { path, jobs, closest, tries, waited, sight, gaveUp }: Plan): Summary {
+const ASLEEP = { bed: 'in a bed', house: 'indoors', ground: 'on the ground' } as const;
+/** From this much of a need, as a percentage, it shows. It's where people start to get slower. */
+export const SHOWS = 50;
+
+export function summary ({ doing, at, to, tool, needs }: Person, { path, jobs, closest, tries, waited, sight, slower, gaveUp }: Plan): Summary {
   const [first] = jobs;
   const idle = first?.kind === 'fetch' && first.material !== undefined ? `Waiting for ${first.material}` : 'Doing nothing'; // as fetching what's there takes no time
   let note: string | undefined;
@@ -22,8 +26,8 @@ export function summary ({ doing, at, to, tool }: Person, { path, jobs, closest,
   else if (tries > 0) note = `Looked ${tries} ${tries === 1 ? 'time' : 'times'} without getting closer`;
   else if (gaveUp) note = `Gave up on the ${gaveUp.goal} at ${gaveUp.x}, ${gaveUp.y}, at tick ${gaveUp.tick}: ${gaveUp.lacks === undefined ? 'got no further with it' : `couldn't get any ${gaveUp.lacks}`}`;
   return {
-    doing: doing === 'nothing' ? idle : doing === 'crafting' ? 'Crafting' : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
-    facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
+    doing: doing === 'nothing' ? idle : doing === 'crafting' ? 'Crafting' : doing === 'sleeping' ? `Asleep ${ASLEEP[first?.way ?? 'ground']}` : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
+    facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ...(Object.entries(needs) as [Need, number][]).map(([need, much]) => [`${need[0].toUpperCase()}${need.slice(1)}`, `${much}%`] as const), ...slower === 0 ? [] : [['Works', `${slower}% slower`] as const], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
     note
   };
 }
