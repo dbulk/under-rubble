@@ -59,7 +59,7 @@ The hatch on top is a way onto the roof, and where the next floor goes.
 Each is about one PR, and is judged by a picture of a town that a crowd built by itself, as well as by tests.
 
 1. **Parts and openings.** Done. Each goal is one part that lists its openings, and a house is two of them. See "Parts and openings" in [how it works](how-it-works.md).
-2. **Growing.** Builders add a part at an opening before they start somewhere new: a floor on a tower, or a tower beside a stairwell. Done when 30 people live in a few towers with a door and a hatch at every floor, and can get to every bed without digging.
+2. **Growing.** Builders add a part at an opening before they start somewhere new: a floor on a tower, or a tower beside a stairwell. A floor goes on while the climb, times a weight that starts at 1, takes less time than the walk to a new tower (see [the plan](plan.md)). Done when 30 people live in a few towers with a door and a hatch at every floor, and can get to every bed without digging.
 3. **The same for ways underground.** Shafts and tunnels are parts, dug by miners, with ladders. Done when a mine is a shaft with tunnels off it, mended like a house, and with no new code for how anyone chooses or mends.
 4. **No litter.** What's placed on the way somewhere is taken back, or becomes part of a structure if others use it. Done when a crowd's town has no bridges to nowhere.
 5. **Not all alike.** Widths and heights that vary with the seed and the place. Small and cheap once parts can be any size, and too early before that.
@@ -68,6 +68,5 @@ Each is about one PR, and is judged by a picture of a town that a crowd built by
 
 Ask Dave about each before the step that needs it.
 
-- For 2: how high is a tower before the next one starts? He was asked on 29 December 2026 and hasn't said. Suggested: when the climb costs more time than the walk to a new one, which needs no fixed number.
 - For 3: who digs the shafts, miners or builders?
 - For 4: does it take more work on finding ways, which Dave has said to leave alone?

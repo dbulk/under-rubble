@@ -76,6 +76,7 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
 - **Bags are small only for now.** Dave expects a slot to hold 99 in the end, and said on 28 December 2026 that the tight limit is temporary. What should make people choose what to carry is more things that they want, and not a lack of room.
 - **Upgrades** bring more to build, and better judgment that shows. A novice digs straight at ore and gets stuck. A veteran brings ladders and goes around water.
 - **One architecture for all that's built.** A good house is no different from a good underground path at a high level, so no system is solved apart from the others. Dave, 29 December 2026.
+- **How high a tower gets** goes by time: people add a floor until the climb to it, times a weight, costs more than the walk to a new tower. The weight starts at 1, to be tuned. At 2 they'd as soon walk for twice as long as climb, so towers are lower and further apart. Dave, 29 December 2026.
 - **Building** makes places, such as rooms, shafts and halls, which fit the ground they're in.
 - **Walls aren't broken lightly.** Nobody is forbidden to dig through a finished house, but they do it only when going around would take far too long, and builders mend it. Dave settled this on 28 December 2026. At first he wanted no special protection, and later that day fewer broken walls.
 - **Houses have ways through.** They tend to have a door on both sides, or even a way in above and below, so that people pass through and not around or through the walls. Dave, 28 December 2026.
