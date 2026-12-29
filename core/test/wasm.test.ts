@@ -201,6 +201,29 @@ test('someone hungry is seen to eat', async () => {
   sim.free();
 });
 
+test('the food there is can be seen, and how long it will do, until everyone has starved', async () => {
+  const sim = (await core()).start(1n);
+  const start = sim.food();
+  assert.deepEqual([start.people, start.dead, start.stored, start.carried], [1, 0, 0, 0]);
+  assert.ok(start.lying > 0);
+  sim.order({ tick: 1, person: 1, kind: 'give', x: 0, y: 0, material: 'fruit' });
+  sim.tick();
+  assert.equal(sim.food().carried, 10);
+  assert.ok(sim.food().lasts! > start.lasts!);
+
+  // Far down, with nothing to eat and no time to dig their way up
+  let y = 1500;
+  while (TILES[sim.look(0, y >> 5).front[(y & 31) * CHUNK]] !== 'air') y++;
+  assert.ok(sim.order({ tick: 2, person: 0, kind: 'join', x: 0, y }));
+  sim.tick(20_000);
+  const { doing, jobs } = sim.person(2)!;
+  assert.deepEqual([doing, jobs], ['dead', 0]);
+  assert.deepEqual([sim.food().people, sim.food().dead], [1, 1]);
+  assert.equal(sim.person(1)!.doing === 'dead', false);
+  assert.equal(sim.preview({ tick: sim.now() + 1, person: 2, kind: 'stop', x: 0, y: 0 }).refused, 'person');
+  sim.free();
+});
+
 test('fruit on the ground can be seen and picked up, and nobody can be given a sapling', async () => {
   const sim = (await core()).start(1n);
   const { x, y } = sim.person(1)!.at;

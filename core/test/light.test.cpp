@@ -26,8 +26,8 @@ Point bury(Sim& sim, std::int32_t wide) {
     }
   }
   CHECK(sim.order({1, 0, Kind::join, at}));
-  for (const auto what : {Tile::trunk, Tile::stone})
-    CHECK(sim.order({1, 2, Kind::give, {}, what})); // for pickaxes
+  for (const auto what : {Tile::trunk, Tile::stone, Tile::fruit})
+    CHECK(sim.order({1, 2, Kind::give, {}, what})); // for pickaxes, and so that they stay down there
   sim.tick();
   return at;
 }
@@ -43,7 +43,10 @@ std::size_t torches(const Sim& sim) { return sim.land().all(Tile::torch).size();
 std::uint64_t settle(Sim& sim) {
   const auto from = sim.now();
   sim.tick();
-  for (int i = 0; i < 20000 && !sim.person(2)->jobs.empty(); ++i) sim.tick();
+  for (int i = 0; i < 20000 && !sim.person(2)->jobs.empty(); ++i) {
+    if (i % 5000 == 4999) give(sim, Tile::fruit); // or they'd go up for some
+    sim.tick();
+  }
   REQUIRE(sim.person(2)->jobs.empty());
   return sim.now() - from;
 }
@@ -122,7 +125,7 @@ TEST_CASE("a long tunnel gets torches all along it, and carries on from a save a
   Sim sim(1);
   const auto at = bury(sim, 1);
   give(sim, Tile::torch);
-  clear(sim, {at.x + 1, at.y}, {40, 1});
+  clear(sim, {at.x + 1, at.y}, {30, 1});
   for (int i = 0; i < 60; ++i) {
     for (int j = 0; j < 7; ++j) sim.tick();
     auto loaded = Sim::load(sim.save());

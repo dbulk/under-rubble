@@ -1,7 +1,7 @@
 import './browser.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bagRoom, bagSlots, bagTotal, ChestPanel } from '../src/slots.ts';
+import { bagRoom, bagSlots, bagTotal, ChestPanel, FoodPanel } from '../src/slots.ts';
 
 const stacks = [{ material: 'earth', count: 10 }, { material: 'coal', count: 4 }, { material: 'earth', count: 7 }] as const;
 const words = (root: Element) => [...root.querySelectorAll('li')].map(slot => [...slot.querySelectorAll('span')].map(({ textContent }) => textContent.trim()).join(' ').trim());
@@ -41,4 +41,19 @@ test('the chest is listed by material, and not made again while it stays the sam
   const first = root.firstChild;
   panel.show([{ material: 'earth', count: 1234 }, { material: 'iron', count: 2 }]);
   assert.equal(root.firstChild, first);
+});
+
+test('it says how long the food will do, and marks it when that is not long', () => {
+  const root = document.createElement('div');
+  const panel = new FoodPanel(root);
+  const food = { people: 3, dead: 0, stored: 5, carried: 12, lying: 4, lasts: 12.5 * 1200 };
+  panel.show(food);
+  assert.equal(root.querySelector('h2 span')!.textContent, '21');
+  assert.deepEqual([...root.querySelectorAll('p')].map(({ textContent }) => textContent), ['With no more, someone starves in 12 minutes', '5 in the chest, 12 carried, 4 on the ground near it', '3 alive']);
+  assert.equal(root.querySelector('.soon'), null);
+  panel.show({ ...food, dead: 2, lasts: 100 });
+  assert.equal(root.querySelector('.soon')!.textContent, 'With no more, someone starves in under a minute');
+  assert.match(root.textContent!, /3 alive, 2 starved$/);
+  panel.show({ ...food, people: 0, dead: 5, lasts: undefined });
+  assert.equal(root.querySelector('.soon')!.textContent, 'Everyone has died');
 });

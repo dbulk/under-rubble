@@ -888,7 +888,10 @@ TEST_CASE("something too deep for one bag is still reached") {
     sim.order({1, 1, Kind::dig, target});
     sim.tick();
     // Long, as with no wood left they may dig all the way home by hand, hungry and tired
-    for (int i = 0; i < 300000 && !idle(sim); ++i) sim.tick();
+    for (int i = 0; i < 300000 && !idle(sim); ++i) {
+      if (i % 10000 == 0) sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::fruit}); // or they'd starve
+      sim.tick();
+    }
     CHECK(sim.land().front(target.x, target.y) == Tile::air);
     CHECK(sim.chest().total() > 0);
   }

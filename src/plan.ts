@@ -20,6 +20,7 @@ const MEETING = { 'house-bed': 'Asleep in a bed, indoors', bed: 'Asleep in a bed
 export const SHOWS = 50;
 
 export function summary ({ doing, at, to, tool, needs }: Person, { path, jobs, closest, tries, waited, sight, slower, gaveUp }: Plan): Summary {
+  if (doing === 'dead') return { doing: 'Starved', facts: [['At', `${at.x}, ${at.y}`]], note: undefined };
   const [first] = jobs;
   const idle = first?.kind === 'fetch' && first.material !== undefined ? `Waiting for ${first.material}` : 'Doing nothing'; // as fetching what's there takes no time
   let note: string | undefined;

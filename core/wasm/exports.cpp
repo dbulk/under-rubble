@@ -16,8 +16,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_piles, sim_enclosed,
-  // sim_preview or sim_changed
+  // And sim_person, sim_plan, sim_carried, sim_chest, sim_food, sim_crowd, sim_things, sim_piles,
+  // sim_enclosed, sim_preview or sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -291,6 +291,17 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_chest(Handle* handle) {
     counts.push_back(static_cast<std::int32_t>(handle->sim.chest().count(static_cast<core::Tile>(tile))));
   }
   return counts.data();
+}
+/** How many people there are and how many have died, how many fruit are in the chest, in bags and on the
+ * ground around the chest, and in how many ticks the first of them starves if there's no more, or -1 if
+ * there's nobody left */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_food(Handle* handle) {
+  const auto food = handle->sim.food();
+  handle->crowd = {
+      static_cast<std::int32_t>(food.people), static_cast<std::int32_t>(food.dead),
+      static_cast<std::int32_t>(food.stored), static_cast<std::int32_t>(food.carried),
+      static_cast<std::int32_t>(food.lying),  food.lasts ? static_cast<std::int32_t>(*food.lasts) : -1};
+  return handle->crowd.data();
 }
 /** Everyone in a rectangle of chunks, and the main chest: how many people, whether the chest is there too,
  * then the numbers of describe() for each, then for the chest where it is and how many things are in it */

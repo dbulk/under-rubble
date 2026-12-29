@@ -63,7 +63,7 @@ public:
 
   struct Counts {
     /** Ticks, of everyone who has had something to do, by Errand and Doing. Doing nothing on an errand is
-     * waiting for someone, or having just given up on something. */
+     * waiting for someone, or having just given up on something. The dead aren't counted. */
     std::array<std::array<std::uint64_t, 7>, 6> spent{};
     std::uint64_t dug = 0;
     std::uint64_t dugHome = 0;
@@ -84,7 +84,10 @@ public:
     /** Of those, how many they had on them, and how many tiles down that was, from the chest, all told */
     std::uint64_t brought = 0;
     std::uint64_t broughtDown = 0;
-    /** Ticks that each of them was as hungry as anyone gets */
+    /** How many died, and the tick of the first, or 0 */
+    std::uint64_t died = 0;
+    std::uint64_t firstDied = 0;
+    /** Ticks that each of them was so hungry that it slows them no further */
     std::uint64_t famished = 0;
     /** How many percent longer work took each of them for their needs, added up over every tick */
     std::uint64_t slowed = 0;
@@ -191,9 +194,15 @@ public:
     for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
       if (number > people.size()) people.emplace_back();
       auto& known = people[number - 1];
+      if (!person->alive()) {
+        if (person->start != sim.now()) continue;
+        ++counts.died;
+        if (counts.firstDied == 0) counts.firstDied = sim.now();
+        continue;
+      }
       const auto errand = errandOf(*person);
       counts.slowed += person->levels.slower(sim.now());
-      counts.famished += hunger(sim, *person) == core::kind(core::Need::hunger).most ? 1 : 0;
+      counts.famished += hunger(sim, *person) >= core::kind(core::Need::hunger).most ? 1 : 0;
       known.began |= errand != Errand::nothing;
       if (known.began) ++counts.spent.at(index(errand)).at(index(person->doing));
       const bool trip = onTrip(*person);
@@ -328,6 +337,7 @@ inline void print(const Result& result) {
   std::println("tools {}\nbenches {}", counts.tools, counts.benches);
   std::println("planted {}\neaten {}\nfamished {}", counts.planted, counts.eaten, counts.famished);
   std::println("brought {}\nbrought-down {}\nstored {}", counts.brought, counts.broughtDown, result.stored);
+  std::println("died {}\nfirst-died {}", counts.died, counts.firstDied);
   std::println("slowed {}\ntrees {}\nlying {}", counts.slowed, result.trees, result.lying);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made

@@ -185,7 +185,7 @@ Refusal Sim::refusalHere(const Order& order) {
     if (!World::holds(World::placeOf(x, y))) return Refusal::far;
     return kind(world.front(x, y)).solid ? Refusal::solid : Refusal::none;
   }
-  if (person(order.person) == nullptr) return Refusal::person;
+  if (const auto* who = person(order.person); who == nullptr || !who->alive()) return Refusal::person;
   if (!goalFor(order.kind)) return Refusal::none;
   const bool overChest =
       home.x >= x - 1 && home.x <= x + order.size.wide && home.y >= y - 1 && home.y <= y + order.size.tall;
@@ -221,7 +221,7 @@ Sim::Preview Sim::preview(const Order& order) {
   Preview found{.why = refusal(order), .door = std::nullopt, .hatch = std::nullopt};
   if (found.why != Refusal::none) return found;
   found.why = refusalHere(order);
-  if (found.why == Refusal::person) { // unless they'll have joined by then
+  if (found.why == Refusal::person && person(order.person) == nullptr) { // unless they'll have joined by then
     const auto joining = std::ranges::count_if(orders, [&](const auto& waiting) {
       return waiting.first <= order.tick && waiting.second.kind == Order::Kind::join;
     });
@@ -249,9 +249,15 @@ void Sim::tick() {
   std::uint32_t number = 0;
   for (auto& person : people) {
     ++number;
+    if (!person.alive()) continue;
     if (person.doing != Person::Doing::nothing) {
       if (person.end > ticks) continue;
       finish(person, number);
+    }
+    // Only between two things, so that nobody dies in the middle of a meal
+    if (person.levels.kill(ticks)) {
+      die(person, number);
+      continue;
     }
     choose(person, number);
   }
@@ -313,11 +319,25 @@ void Sim::obey(const Order& order) {
   }
 }
 
+void Sim::die(Person& person, std::uint32_t number) {
+  presence.leave(number, person.at);
+  person.jobs.clear(); // so that others see to what they were on, and nothing is kept for them
+  startOver(person);
+  // Where they fell, for anyone who comes by. Only their pickaxe goes with them, as it's no kind of tile.
+  for (const auto& stack : person.carried.stacks())
+    world.let(person.at.x, person.at.y, stack.what, stack.count);
+  person.carried = Inventory(person.carried.size());
+  person.doing = Person::Doing::dead;
+  person.to = person.at;
+  person.start = person.end = ticks;
+}
+
 void Sim::finish(Person& person, std::uint32_t number) {
   if (person.doing == Person::Doing::moving) {
     presence.move(number, person.at, person.to);
     const auto from = std::exchange(person.at, person.to);
     pullUp(person, number, from);
+    collect(person, number);
     // Seen to here, as they may be about to fall from it
     if (!person.jobs.empty() && person.jobs.front().kind == Job::Kind::walk &&
         person.jobs.front().at == person.at) {
@@ -890,6 +910,16 @@ void Sim::takeUp(Person& person, std::uint32_t number, Point at, Tile what, std:
     const auto wanted = std::min(here, most);
     world.pickUp(at.x, at.y, each, wanted - person.carried.add(each, wanted));
     if (each == Tile::fruit) stir(at, number);
+  }
+}
+
+void Sim::collect(Person& person, std::uint32_t number) {
+  const auto& [x, y] = person.at;
+  if (world.chunk(World::placeOf(x, y)).piles.empty()) return;
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const auto what = static_cast<Tile>(i);
+    if (what != Tile::air && what != Tile::fruit && world.lying(x, y, what) > 0)
+      takeUp(person, number, person.at, what);
   }
 }
 

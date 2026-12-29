@@ -34,3 +34,7 @@ test('someone asleep says where, and someone tired how much slower they are', ()
   assert.ok(facts.some(([name, value]) => name === 'Tiredness' && value === '100%'));
   assert.ok(facts.some(([name, value]) => name === 'Works' && value === '50% slower'));
 });
+
+test('someone who starved is said to have', () => {
+  assert.deepEqual(summary({ ...person, doing: 'dead' }, plan), { doing: 'Starved', facts: [['At', '0, 20']], note: undefined });
+});

@@ -24,7 +24,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 30;
+inline constexpr std::uint32_t saveVersion = 31;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -237,7 +237,8 @@ struct GaveUp {
 };
 
 struct Person {
-  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping, eating };
+  /** Dead is for good, from start on. They keep their number, and are nowhere in the world. */
+  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping, eating, dead };
   /** The tile they're in, or are moving out of */
   Point at;
   Doing doing = Doing::nothing;
@@ -272,6 +273,8 @@ struct Person {
   /** How tired they are, and so on */
   Levels levels;
 
+  [[nodiscard]] bool alive() const { return doing != Doing::dead; }
+
   void fields(this auto& self, auto& visit) {
     visit(self.at, self.doing);
     // What's left over from before makes no difference
@@ -298,6 +301,7 @@ constexpr std::string_view nameOf(Person::Doing doing) {
   case Person::Doing::crafting: return "crafting";
   case Person::Doing::sleeping: return "sleeping";
   case Person::Doing::eating: return "eating";
+  case Person::Doing::dead: return "dead";
   }
   return {};
 }
@@ -352,13 +356,30 @@ public:
   };
   Preview preview(const Order& order);
 
-  /** By number, from 1, which nobody else is ever given. Null if there's nobody with it. */
+  /** By number, from 1, which nobody else is ever given. Null if there's never been anybody with it, so those
+   * who died are still here. */
   [[nodiscard]] const Person* person(std::uint32_t number) const;
 
   /** Where the main chest is, which is where the first person starts */
   [[nodiscard]] Point chestAt() const { return home; }
   /** What's in it */
   [[nodiscard]] const Hoard& chest() const { return hoard; }
+
+  /** The food there is, and how long it will do */
+  struct Food {
+    /** How many people there are to feed, and how many have died */
+    std::uint32_t people = 0;
+    std::uint32_t dead = 0;
+    /** How many fruit are in the chest, in bags, and on the ground as far as anyone sees from the chest */
+    std::uint64_t stored = 0;
+    std::uint64_t carried = 0;
+    std::uint64_t lying = 0;
+    /** In how many ticks the first of them dies, if no more falls or is found, and they all eat as soon as
+     * they're hungry. What's in a bag is only for whoever carries it. Nothing if there's nobody left. */
+    std::optional<std::uint64_t> lasts;
+  };
+  /** It goes through everyone, so it's to ask now and then. */
+  Food food();
 
   /** What's planted and growing, by the tick each will be a tree */
   [[nodiscard]] const std::multimap<std::uint64_t, Plant>& growing() const { return plants; }
@@ -432,12 +453,19 @@ private:
   [[nodiscard]] bool possibleFruit(const Plant& plant) const;
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
+  /** Takes someone out of the world, and out of everyone else's reckoning. What they carried is left lying
+   * there, but for their pickaxe. */
+  void die(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);
   // Needs, which are all in needs.cpp
   /** How much of each need someone has when they join */
   [[nodiscard]] Levels arriving(std::uint32_t number) const;
-  /** The needs that someone should see to now, or early, those that slow them down already, worst first */
-  [[nodiscard]] std::vector<Need> pressing(const Person& person, bool early) const;
+  /** The needs that someone should see to now, or early, those that slow them down already. One that would
+   * kill them if they left it any longer is first, and then the worst. */
+  std::vector<Need> pressing(const Person& person, bool early);
+  /** Whether someone has to set off now to get to where a need can be met before it kills them. Not while
+   * they have some of what it takes, or see some. */
+  bool mustLeave(const Person& person, Need need);
   /** Has someone put off what they're doing to see to a need, if one presses and they aren't already. Early
    * is for when they're between two things, and may be passing a better way to than they'd have later. */
   void attend(Person& person, std::uint32_t number, bool early = false);
@@ -635,6 +663,9 @@ private:
   /** Has someone pick up what lies loose in a tile, of a material, or of anything for air */
   void takeUp(Person& person, std::uint32_t number, Point at, Tile what = Tile::air,
               std::uint32_t most = UINT32_MAX);
+  /** Has someone who comes to a tile pick up what lies there, as far as they've room. Not fruit, which may be
+   * kept for others, and which they go for when they want it. */
+  void collect(Person& person, std::uint32_t number);
   /** Gives someone the fruit that was planted in a tile, or leaves it lying there if they've no room */
   void unplant(Person& person, Point at);
   /** Takes what's no longer planted there off the list */

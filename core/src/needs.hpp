@@ -60,8 +60,10 @@ struct NeedKind {
   std::string_view name;
   /** From here on they put off whatever they're doing, to see to it */
   std::uint32_t presses;
-  /** It gets no worse than this */
+  /** Work gets no slower than at this much, and for one that doesn't kill, this is as bad as it gets */
   std::uint32_t most;
+  /** They die of it at this much, or never for 0 */
+  std::uint32_t kills = 0;
   /** Work takes longer from here on, up to so many percent longer at the most there can be */
   std::uint32_t slowsFrom;
   std::uint32_t slowest;
@@ -71,6 +73,8 @@ struct NeedKind {
   std::span<const Way> ways;
 
   [[nodiscard]] constexpr bool anywhere() const { return ways.back().where == Way::Where::anywhere; }
+  /** As high as it goes */
+  [[nodiscard]] constexpr std::uint32_t top() const { return std::max(most, kills); }
 };
 
 namespace ways {
@@ -125,6 +129,7 @@ inline constexpr auto needs = std::to_array<NeedKind>({
     {.name = "hunger",
      .presses = 9000,
      .most = 18'000,
+     .kills = 18'000, // 10 minutes after a meal, with which a colony that's run badly does die out
      .slowsFrom = 4500,
      .slowest = 150,
      .ways = ways::food},
@@ -132,7 +137,8 @@ inline constexpr auto needs = std::to_array<NeedKind>({
 
 static_assert(std::ranges::all_of(needs, [](const NeedKind& need) {
   // So that seeing to it always helps, and there's always a way, or one to look for
-  return need.slowsFrom < need.most && need.presses <= need.most && !need.ways.empty() &&
+  return need.slowsFrom < need.most && need.presses <= need.most &&
+         (need.kills == 0 || need.kills > need.presses) && !need.ways.empty() &&
          need.ways.size() <= std::numeric_limits<std::uint8_t>::max() &&
          (need.anywhere() || std::ranges::contains(need.ways, Way::Where::lying, &Way::where)) &&
          std::ranges::all_of(
@@ -163,8 +169,8 @@ struct Levels {
 
   [[nodiscard]] std::uint32_t of(Need need, std::uint64_t now) const {
     const auto& level = each.at(static_cast<std::size_t>(need));
-    return level.was +
-           static_cast<std::uint32_t>(std::min<std::uint64_t>(kind(need).most - level.was, now - level.tick));
+    return level.was + static_cast<std::uint32_t>(
+                           std::min<std::uint64_t>(kind(need).top() - level.was, now - level.tick));
   }
   void set(Need need, std::uint32_t level, std::uint64_t now) {
     each.at(static_cast<std::size_t>(need)) = {.was = level, .tick = now};
@@ -173,12 +179,20 @@ struct Levels {
   [[nodiscard]] bool waits(Need need, std::uint64_t now) const {
     return each.at(static_cast<std::size_t>(need)).next > now;
   }
+  /** Whether they've died of one */
+  [[nodiscard]] bool kill(std::uint64_t now) const {
+    for (std::size_t i = 0; i < needs.size(); ++i) {
+      const auto kills = needs.at(i).kills;
+      if (kills > 0 && of(static_cast<Need>(i), now) >= kills) return true;
+    }
+    return false;
+  }
   /** How many percent longer work takes them, for all of their needs together */
   [[nodiscard]] std::uint32_t slower(std::uint64_t now) const {
     std::uint32_t sum = 0;
     for (std::size_t i = 0; i < needs.size(); ++i) {
       const auto& need = needs.at(i);
-      const auto level = of(static_cast<Need>(i), now);
+      const auto level = std::min(of(static_cast<Need>(i), now), need.most);
       if (level > need.slowsFrom)
         sum += (level - need.slowsFrom) * need.slowest / (need.most - need.slowsFrom);
     }

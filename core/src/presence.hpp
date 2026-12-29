@@ -37,11 +37,15 @@ public:
   void move(std::uint32_t number, Point from, Point to) {
     const auto before = World::placeOf(from.x, from.y);
     if (before == World::placeOf(to.x, to.y)) return;
-    const auto found = places.find(before);
+    leave(number, from);
+    enter(number, to);
+  }
+
+  void leave(std::uint32_t number, Point at) {
+    const auto found = places.find(World::placeOf(at.x, at.y));
     auto& people = found->second.people;
     people.erase(std::ranges::lower_bound(people, number));
     if (people.empty()) places.erase(found);
-    enter(number, to);
   }
 
 private:

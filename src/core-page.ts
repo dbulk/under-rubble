@@ -9,7 +9,7 @@ import { lightIn } from './light.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { SHOWS, drawPlan } from './plan.ts';
 import { REFUSED, drawPreview, whyNot } from './preview.ts';
-import { ChestPanel } from './slots.ts';
+import { ChestPanel, FoodPanel } from './slots.ts';
 import { covers, drawPile, drawThing, isOpen } from './things.ts';
 import { TILE_COLORS, colorOf } from './tile-colors.ts';
 
@@ -28,6 +28,7 @@ const nearText = document.querySelector<HTMLOutputElement>('#near')!;
 const hashText = document.querySelector<HTMLOutputElement>('#hash')!;
 const minerPanel = new MinerPanel(document.querySelector<HTMLElement>('#miner')!);
 const chestPanel = new ChestPanel(document.querySelector<HTMLElement>('#chest')!);
+const foodPanel = new FoodPanel(document.querySelector<HTMLElement>('#food')!);
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
 const followButton = document.querySelector<HTMLButtonElement>('#follow')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
@@ -62,6 +63,7 @@ let chosen = 1; // whose orders are being given
 let orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
 let scenario: Scenario | undefined; // that's being played, or was
 let paused = false;
+let alive = true; // someone is, as of the last news of food
 let speed = 1;
 let following = false; // the chosen miner, with the view
 let drawn = 0; // when the last frame was
@@ -124,6 +126,11 @@ function hear (data: Reply): void {
   crowd = readCrowd(data.crowd);
   for (const order of data.orders) orders.push(order); // which can be too many to spread
   hash = data.hash ?? hash;
+  if (data.food) {
+    foodPanel.show(data.food);
+    if (data.food.people === 0 && alive) tell('Everyone has died, and the colony with them. Start again from the Run menu.');
+    alive = data.food.people > 0;
+  }
   for (const piece of data.pieces) {
     if (!holds(area, piece)) continue;
     chunks.set(keyOf(piece.x, piece.y), piece);
@@ -581,6 +588,7 @@ function begin (opening = false): void {
   aimedAt = undefined;
   crowd = readCrowd(new Int32Array(2));
   orders = [];
+  alive = true;
   drawing = false;
   keepingText.textContent = '';
   tell('');

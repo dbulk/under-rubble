@@ -44,8 +44,8 @@ export class MinerPanel {
       element('p', 'doing', about.doing),
       ...about.note === undefined ? [] : [element('p', 'note', about.note)],
       facts,
-      ...carried ? [heading('Bag', bagTotal(carried)), bagSlots(carried), element('p', 'room', bagRoom(carried))] : [],
-      element('h2', '', about.count === 0 ? 'No jobs' : `Jobs (${about.count})`), jobs,
+      ...carried && person?.doing !== 'dead' ? [heading('Bag', bagTotal(carried)), bagSlots(carried), element('p', 'room', bagRoom(carried))] : [],
+      ...person?.doing === 'dead' ? [] : [element('h2', '', about.count === 0 ? 'No jobs' : `Jobs (${about.count})`), jobs],
       ...more > 0 ? [element('p', '', `and ${more} more`)] : []
     );
   }

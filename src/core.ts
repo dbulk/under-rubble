@@ -27,6 +27,7 @@ interface Exports {
   sim_plan (sim: number, number: number): number
   sim_carried (sim: number, number: number): number
   sim_chest (sim: number): number
+  sim_food (sim: number): number
   sim_crowd (sim: number, x: number, y: number, wide: number, tall: number): number
 }
 
@@ -63,7 +64,7 @@ export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granit
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
-export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating'] as const;
+export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating', 'dead'] as const;
 export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep', 'eat', 'pick'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
@@ -242,6 +243,19 @@ export interface Carried {
   readonly stacks: readonly Stack[]
 }
 
+/** The food there is, and how long it will do */
+export interface Food {
+  /** How many are alive */
+  readonly people: number
+  readonly dead: number
+  /** How many fruit are in the main chest, in bags, and on the ground around the chest */
+  readonly stored: number
+  readonly carried: number
+  readonly lying: number
+  /** In how many ticks the first of them dies, if there's never any more. Undefined if there's nobody left. */
+  readonly lasts: number | undefined
+}
+
 export interface Chest {
   readonly at: Point
   /** How many things are in it */
@@ -288,6 +302,8 @@ export interface Sim {
   carried (number: number): Carried | undefined
   /** What's in the main chest, wherever it is: each material there is any of, in the order of TILES */
   chest (): Stack[]
+  /** It goes through everyone, so it's to ask now and then */
+  food (): Food
   /** Everyone in a rectangle of chunks, and the main chest, as numbers that are quick to send. readCrowd reads them. */
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
@@ -472,6 +488,10 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       chest: () => {
         const counts = new Int32Array(core.memory.buffer, core.sim_chest(sim), TILES.length);
         return TILES.flatMap((material, i) => material === 'air' || counts[i] === 0 ? [] : [{ material, count: counts[i] }]);
+      },
+      food: () => {
+        const [people, dead, stored, carried, lying, lasts] = new Int32Array(core.memory.buffer, core.sim_food(sim), 6);
+        return { people, dead, stored, carried, lying, lasts: lasts < 0 ? undefined : lasts };
       },
       crowd: (x, y, wide, tall) => {
         const start = core.sim_crowd(sim, x, y, wide, tall);

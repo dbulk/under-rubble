@@ -606,14 +606,12 @@ TEST_CASE("with no way to any food they work on, as slow as hunger makes them, a
     }
   };
   wall(Tile::bedrock);
-  until(sim, [&] { return hungry(sim) >= food.most; });
+  until(sim, [&] { return hungry(sim) >= food.presses + 1000; });
   CHECK_FALSE(eating(sim));
-  CHECK(sim.person(1)->levels.slower(sim.now()) >= food.slowest);
-  CHECK(hungry(sim) == food.most);
+  CHECK(sim.person(1)->levels.slower(sim.now()) >= 50);
   sim.order({sim.now() + 1, 1, Kind::dig, {x + 3, row + 1}});
   for (int i = 0; i < 3000; ++i) sim.tick();
   CHECK(sim.land().front(x + 3, row + 1) == Tile::air);
-  CHECK(hungry(sim) == food.most);
   auto again = Sim::load(sim.save()); // when they'll next look is kept too
   REQUIRE(again.has_value());
   wall(Tile::air);
@@ -1079,4 +1077,181 @@ TEST_CASE("taking food along, and eating it or what's in the chest, carry on fro
   CHECK(bag);
   CHECK(chest);
   CHECK(picks);
+}
+
+namespace {
+
+bool alive(const Sim& sim, std::uint32_t number = 1) { return sim.person(number)->alive(); }
+
+/** A room in solid stone, so many rows under the chest, with nothing to eat in it. Returns where to stand. */
+Point hollow(Sim& sim, std::int32_t down) {
+  const Point at{sim.chestAt().x, sim.chestAt().y + down};
+  for (auto y = at.y - 6; y <= at.y + 6; ++y) {
+    for (auto x = at.x - 20; x <= at.x + 20; ++x)
+      sim.land().set(x, y, y == at.y && std::abs(x - at.x) < 3 ? Tile::air : Tile::stone, 99);
+  }
+  return at;
+}
+
+/** The same, but in bedrock, so that there's no way out */
+Point shut(Sim& sim, std::int32_t down) {
+  const auto at = hollow(sim, down);
+  for (auto y = at.y - 6; y <= at.y + 6; ++y) {
+    for (auto x = at.x - 20; x <= at.x + 20; ++x) {
+      if (std::abs(x - at.x) > 5 || std::abs(y - at.y) > 3) sim.land().set(x, y, Tile::bedrock, 99);
+    }
+  }
+  return at;
+}
+
+}
+
+TEST_CASE("someone who can get to no food dies, and leaves what they carried for whoever comes by") {
+  Sim sim(1);
+  const auto at = shut(sim, 40);
+  join(sim, at);
+  join(sim, {sim.chestAt().x + 1, sim.chestAt().y});
+  sim.tick();
+  for (const auto what : {Tile::iron, Tile::iron, Tile::planks})
+    sim.order({sim.now() + 1, 2, Kind::give, {}, what});
+  std::uint32_t before = 0;
+  until(sim, [&] {
+    before = alive(sim, 2) ? hungry(sim, 2) : before;
+    return !alive(sim, 2);
+  });
+  CHECK(before >= food.kills - 1);
+  const auto died = sim.now();
+  const auto& dead = *sim.person(2);
+  CHECK(dead.start == died);
+  CHECK(dead.jobs.empty());
+  CHECK(dead.carried.total() == 0);
+  CHECK(std::ranges::count(sim.in(core::World::placeOf(dead.at.x, dead.at.y)).people, 2U) == 0);
+  // They may have dug or placed some
+  const auto iron = sim.land().lying(dead.at.x, dead.at.y, Tile::iron);
+  CHECK(iron > 0);
+  CHECK(alive(sim, 1)); // as there are trees around the chest
+  CHECK(alive(sim, 3));
+  CHECK(sim.food().dead == 1);
+  CHECK(sim.food().people == 2);
+
+  // Nobody can tell them anything any more, and it's all kept in a save
+  CHECK(sim.preview({sim.now() + 1, 2, Kind::walk, sim.chestAt()}).why == core::Refusal::person);
+  sim.order({sim.now() + 1, 2, Kind::walk, sim.chestAt()});
+  auto again = Sim::load(sim.save());
+  REQUIRE(again.has_value());
+  if (!again) return;
+  for (int i = 0; i < 500; ++i) {
+    sim.tick();
+    again->tick();
+  }
+  CHECK(again->hash() == sim.hash());
+  CHECK(again->person(2)->start == died);
+  CHECK(sim.person(2)->jobs.empty());
+
+  // Someone else who walks over it has it
+  const auto [x, y] = dead.at;
+  const auto from = sim.land().front(x - 1, y) == Tile::air ? x - 1 : x + 1;
+  sim.land().set(from, y, Tile::air, 99);
+  sim.land().set(from, y + 1, Tile::stone, 99);
+  join(sim, {from, y});
+  sim.tick();
+  sim.order({sim.now() + 1, 4, Kind::walk, {x, y}});
+  for (int i = 0; i < 100; ++i) sim.tick();
+  CHECK(sim.person(4)->at == Point{x, y});
+  CHECK(sim.person(4)->carried.count(Tile::iron) == iron);
+  CHECK(sim.land().lying(x, y, Tile::iron) == 0);
+}
+
+TEST_CASE("whoever comes to what someone left takes only what they've room for") {
+  Sim sim(1);
+  const auto row = flatten(sim);
+  const Point at{sim.chestAt().x + 8, row};
+  sim.land().let(at.x, at.y, Tile::iron, 25);
+  for (std::uint32_t i = 0; i + 1 < core::personSlots; ++i) sim.order({1, 1, Kind::give, {}, Tile::granite});
+  sim.order({1, 1, Kind::walk, at});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(sim.person(1)->carried.count(Tile::iron) == core::mostInSlot);
+  CHECK(sim.land().lying(at.x, at.y, Tile::iron) == 25 - core::mostInSlot);
+}
+
+TEST_CASE("someone far down with no food left sets off sooner than someone near the surface") {
+  // How hungry they are when they set off after a meal, with nothing more to eat
+  const auto leaves = [](std::int32_t down, bool brings) {
+    Sim sim(1);
+    const auto at = hollow(sim, down);
+    join(sim, at);
+    if (brings) sim.order({1, 2, Kind::give, {}, Tile::fruit});
+    sim.tick();
+    until(sim, [&] {
+      const auto& jobs = sim.person(2)->jobs;
+      return !jobs.empty() && jobs.front().kind == core::Job::Kind::eat && (bagged(sim, 2) == 0) == !brings;
+    });
+    return hungry(sim, 2);
+  };
+  const auto near = leaves(10, false), far = leaves(75, false);
+  CHECK(near == food.presses);
+  CHECK(far < food.presses);
+  CHECK(leaves(75, true) == food.presses); // when they eat what they have, where they are
+}
+
+TEST_CASE("how long the food will do counts what's shared, and what's in a bag only for whoever has it") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto least = [&] { // until someone dies who gets nothing
+    std::uint32_t most = 0;
+    for (std::uint32_t number = 1; sim.person(number) != nullptr; ++number)
+      most = std::max(most, hungry(sim, number));
+    return food.kills - most;
+  };
+  join(sim, {sim.chestAt().x + 2, row});
+  sim.tick();
+  auto found = sim.food();
+  CHECK(found.people == 2);
+  CHECK(found.stored + found.carried + found.lying == 0);
+  CHECK(found.lasts == least());
+  drop(sim, {sim.chestAt().x + 4, row}, 2);
+  const auto more = sim.food();
+  CHECK(more.lying == 2);
+  const auto before = found.lasts.value_or(0), after = more.lasts.value_or(0);
+  CHECK(after > before);
+  // Far more than they need, but one of them has it all
+  for (int i = 0; i < 5; ++i) sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::fruit});
+  sim.tick();
+  CHECK(sim.food().carried == 50);
+  CHECK(sim.food().lasts.value_or(0) > 0);
+  CHECK(sim.food().lasts.value_or(0) < after + 2 * std::uint64_t{food.presses});
+  const auto hash = sim.hash();
+  static_cast<void>(sim.food());
+  CHECK(sim.hash() == hash);
+}
+
+TEST_CASE("a colony that's sent ever deeper loses people, and one that stays near the surface doesn't") {
+  const auto left = [](bool deep) {
+    constexpr std::uint32_t crowd = 20;
+    Sim sim(1);
+    const auto column = [&](std::uint32_t number) {
+      return (number % 2 == 1 ? 1 : -1) * static_cast<std::int32_t>(8 + 4 * number);
+    };
+    for (std::uint32_t number = 2; number <= crowd; ++number)
+      join(sim, {column(number), core::surface(1, column(number)) - 1});
+    sim.tick();
+    std::vector<std::int32_t> rooms(crowd + 1);
+    std::uint32_t living = crowd;
+    for (int i = 0; i < 216000 && (living == crowd || !deep); ++i) { // 3 hours
+      for (std::uint32_t number = 1; i % 20 == 0 && number <= crowd; ++number) {
+        const auto& person = *sim.person(number);
+        if (!person.jobs.empty() || person.doing != Doing::nothing) continue;
+        const auto dug = rooms.at(number)++;
+        const auto x = column(number) + (deep ? 0 : (number % 2 == 1 ? 84 : -84) * dug);
+        const auto y = core::surface(1, x) + (deep ? 30 * dug : 0);
+        sim.order({sim.now() + 1, number, Kind::clear, {x, y}, Tile::air, {3, 30}});
+      }
+      sim.tick();
+      if (i % 1200 == 0) living = sim.food().people;
+    }
+    return living;
+  };
+  CHECK(left(true) < 20);
+  CHECK(left(false) == 20);
 }

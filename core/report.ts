@@ -153,7 +153,8 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   ['fruit eaten', counts => String(counts.eaten)],
   ['  that they had brought', counts => percent(counts.brought, counts.eaten)],
   ['  tiles down they were with that', counts => each(counts['brought-down'], counts.brought)],
-  ['time as hungry as anyone gets', counts => percent(counts.famished, all(counts))],
+  ['starved', counts => String(counts.died)],
+  ['  the first, after so many minutes', counts => counts['first-died'] === 0 ? '-' : (counts['first-died'] / 60 / TICKS_PER_SECOND).toFixed(1)],
   ['trees within 160 tiles at the end', counts => String(counts.trees)],
   ['  fruit on the ground there', counts => String(counts.lying)],
   ['  fruit in the chest', counts => String(counts.stored)],
@@ -169,6 +170,10 @@ const results = seeds.map(report);
 const total = Object.fromEntries(Object.keys(results[0]).map(name => {
   const values = results.map(counts => counts[name]);
   const sum = values.reduce((a, b) => a + b, 0);
+  if (name === 'first-died') { // 0 is for nobody
+    const ticks = values.filter(tick => tick > 0);
+    return [name, ticks.length === 0 ? 0 : Math.min(...ticks)];
+  }
   return [name, name === 'worst-ms' ? Math.max(...values) : name === 'average-ms' ? sum / values.length : sum];
 }));
 const columns = seeds.length > 1 ? [...results, total] : results;

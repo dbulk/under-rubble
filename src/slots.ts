@@ -1,5 +1,5 @@
 /** Draws what's in a bag or the chest as slots. For development only, like the rest of core.html. */
-import type { Carried, Material, Stack } from './core.ts';
+import { TICKS_PER_SECOND, type Carried, type Food, type Material, type Stack } from './core.ts';
 import { TILE_COLORS } from './tile-colors.ts';
 
 const SPACE = '\u00a0'; // so that an empty slot is as tall as the rest
@@ -44,6 +44,35 @@ export class ChestPanel {
       // It has room for any number, so there's no telling how full it is
       stacks.length === 0 ? text('p', 'Nothing yet') : list(stacks.map(({ material, count }) => slot(material, material, 1, count.toLocaleString('en'))))
     );
+  }
+}
+
+const SOON = 5 * 60 * TICKS_PER_SECOND; // ticks until someone starves, before it's marked
+
+/** Shows how long the food will do */
+export class FoodPanel {
+  private readonly root: HTMLElement;
+  private shown = '';
+
+  constructor (root: HTMLElement) {
+    this.root = root;
+  }
+
+  show ({ people, dead, stored, carried, lying, lasts }: Food): void {
+    const minutes = lasts === undefined ? 0 : Math.floor(lasts / 60 / TICKS_PER_SECOND);
+    const lines = [
+      `${stored} in the chest, ${carried} carried, ${lying} on the ground near it`,
+      lasts === undefined ? 'Everyone has died'
+        : `With no more, someone starves in ${minutes === 0 ? 'under a minute' : minutes === 1 ? '1 minute' : `${minutes} minutes`}`,
+      `${people} alive${dead === 0 ? '' : `, ${dead} starved`}`
+    ];
+    const soon = lasts === undefined || lasts < SOON;
+    const now = JSON.stringify([lines, soon]);
+    if (now === this.shown) return; // so that it can be selected
+    this.shown = now;
+    const [where, when, who] = lines.map(line => text('p', line));
+    when.classList.toggle('soon', soon);
+    this.root.replaceChildren(heading('Food', (stored + carried + lying).toLocaleString('en')), when, where, who);
   }
 }
 

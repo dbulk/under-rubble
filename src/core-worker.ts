@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Carried, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Stack } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Stack } from './core.ts';
 import { Busywork } from './busywork.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
@@ -40,6 +40,8 @@ export interface News {
   readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined, readonly carried: Carried | undefined }
   /** What's in the main chest, on screen or not */
   readonly chest: readonly Stack[]
+  /** Worked out once a second of the world's time, and first when it opens */
+  readonly food?: Food
   /** The one the mouse is in */
   readonly room: Room | undefined
   /** What would come of the order being aimed, which is in it too */
@@ -91,6 +93,7 @@ let orders: Order[] = []; // that the page hasn't been told of
 let chosen = 1;
 let pointed: Point | undefined;
 let aimed: Omit<Order, 'tick'> | undefined;
+let foodAt = -Infinity; // the tick it was last worked out
 let untold = false; // that someone else was chosen, or somewhere else pointed or aimed at
 let playing = true;
 let due = 0; // when the next tick is
@@ -174,7 +177,9 @@ function turn (step = false): void {
   }
   if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold) {
     const crowd = watch.crowd();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    const food = sim.now() - foodAt >= TICKS_PER_SECOND ? sim.food() : undefined;
+    if (food) foodAt = sim.now();
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), food, room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
@@ -191,6 +196,7 @@ function find (number: number): void {
 /** With `joined`, its miners are in it already, or will be */
 function begin (joined: boolean): void {
   watch = new Watch(sim);
+  foodAt = -Infinity;
   busywork = new Busywork(sim, about.miners, give, joined);
   due = performance.now() + TICK;
   find(1);

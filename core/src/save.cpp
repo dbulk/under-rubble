@@ -63,7 +63,8 @@ bool possible(const Inventory& inventory) {
 /** Whether what they're doing now is for their first job, though it may be to make a way to it */
 bool busyWithJob(const Person& person) {
   using Doing = Person::Doing;
-  if (person.doing == Doing::nothing || person.doing == Doing::moving || person.doing == Doing::crafting)
+  if (person.doing == Doing::nothing || person.doing == Doing::moving || person.doing == Doing::crafting ||
+      person.doing == Doing::dead)
     return true;
   if (person.jobs.empty()) return false;
   const auto& job = person.jobs.front();
@@ -82,7 +83,7 @@ bool busyWithJob(const Person& person) {
 
 bool possible(const Levels& levels, std::uint64_t now) {
   for (std::size_t i = 0; i < needs.size(); ++i) {
-    if (levels.each.at(i).was > needs.at(i).most || levels.each.at(i).tick > now) return false;
+    if (levels.each.at(i).was > needs.at(i).top() || levels.each.at(i).tick > now) return false;
   }
   return true;
 }
@@ -90,7 +91,11 @@ bool possible(const Levels& levels, std::uint64_t now) {
 bool possible(const Person& person, std::uint64_t now) {
   using Doing = Person::Doing;
   if (!World::holds(World::placeOf(person.at.x, person.at.y))) return false;
-  if (person.doing != Doing::nothing) {
+  if (!person.alive()) {
+    if (person.to != person.at || person.start > now || person.end != person.start || !person.jobs.empty() ||
+        !person.path.empty())
+      return false;
+  } else if (person.doing != Doing::nothing) {
     const auto across = std::abs(std::int64_t{person.to.x} - person.at.x);
     const auto down = std::abs(std::int64_t{person.to.y} - person.at.y);
     if (across > 1 || down > 1 || person.start > now || person.end <= now) return false;
@@ -247,7 +252,8 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
   for (auto& person : sim.people) {
     if (!core::possible(person, sim.ticks)) return std::nullopt;
     if (person.doing == Person::Doing::nothing) person.to = person.at;
-    sim.presence.enter(++number, person.at);
+    ++number;
+    if (person.alive()) sim.presence.enter(number, person.at);
     for (const auto& job : person.jobs) sim.claim(job, number);
   }
   return sim;
