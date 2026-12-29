@@ -90,6 +90,20 @@ bool Job::keeps(Point tile) const {
   return isGoal() && around(*this, tile) && !doorway(tile);
 }
 
+bool Job::clashes(const Job& other) const {
+  if (corner == other.corner && size == other.size)
+    return fromRight != other.fromRight || (kind == Kind::house) != (other.kind == Kind::house);
+  const bool within = corner.x <= other.corner.x + other.size.wide &&
+                      other.corner.x <= corner.x + size.wide &&
+                      corner.y <= other.corner.y + other.size.tall && other.corner.y <= corner.y + size.tall;
+  // Two may share a wall, but not one with a door in it
+  const auto shuts = [](const Job& one, const Job& door) {
+    const auto [x, y] = door.door();
+    return one.keeps({x, y}) || one.keeps({x, y - 1});
+  };
+  return within || shuts(*this, other) || shuts(other, *this);
+}
+
 bool Sim::hasDoor(const Job& job) {
   const auto at = job.door();
   const auto* thing = world.thingAt(at.x, at.y);
@@ -390,13 +404,113 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
 }
 
 void Sim::remember(const Job& goal) {
-  const bool known = std::ranges::any_of(made, [&](const Job& each) {
-    return each.kind == goal.kind && each.corner == goal.corner && each.size == goal.size &&
-           each.fromRight == goal.fromRight;
-  });
-  if (known || !hasDoor(goal)) return;
-  made.push_back(goal);
-  made.back().finish();
+  if (!hasDoor(goal)) return;
+  const auto near = goalsNear(goal);
+  const auto same = std::ranges::find_if(near, [&](auto each) { return shared[each].goal.isSame(goal); });
+  auto which = static_cast<std::uint32_t>(shared.size());
+  if (same != near.end()) {
+    which = *same;
+  } else { // as something else was wanted there since
+    if (std::ranges::any_of(near, [&](auto each) { return shared[each].goal.clashes(goal); })) return;
+    share({.goal = goal});
+  }
+  auto& known = shared[which];
+  known.goal.finish();
+  known.broken = false;
+  known.from = 0;
+  unmet.erase(which);
+}
+
+void Sim::share(const Shared& goal) {
+  shared.push_back(goal);
+  list(static_cast<std::uint32_t>(shared.size() - 1));
+}
+
+void Sim::list(std::uint32_t which) {
+  const auto& [goal, broken, from] = shared[which];
+  const auto first = World::placeOf(goal.corner.x - 1, goal.corner.y - 1);
+  const auto last = World::placeOf(goal.corner.x + goal.size.wide, goal.corner.y + goal.size.tall);
+  for (auto y = first.y; y <= last.y; ++y) {
+    for (auto x = first.x; x <= last.x; ++x) goalsIn[{x, y}].push_back(which);
+  }
+  if (goal.left != 0 || broken) unmet.insert(which);
+}
+
+void Sim::listAll() {
+  goalsIn.clear();
+  unmet.clear();
+  for (std::uint32_t which = 0; which < shared.size(); ++which) list(which);
+}
+
+std::span<const std::uint32_t> Sim::goalsAt(Point at) const {
+  const auto found = goalsIn.find(World::placeOf(at.x, at.y));
+  if (found == goalsIn.end()) return {};
+  return found->second;
+}
+
+std::vector<std::uint32_t> Sim::goalsNear(Point first, Point last) const {
+  std::vector<std::uint32_t> found;
+  const auto from = World::placeOf(first.x, first.y), to = World::placeOf(last.x, last.y);
+  for (auto y = from.y; y <= to.y; ++y) {
+    for (auto x = from.x; x <= to.x; ++x) {
+      if (const auto here = goalsIn.find({x, y}); here != goalsIn.end())
+        found.insert(found.end(), here->second.begin(), here->second.end());
+    }
+  }
+  std::ranges::sort(found); // as one can be in several
+  const auto [again, end] = std::ranges::unique(found);
+  found.erase(again, end);
+  return found;
+}
+
+std::vector<std::uint32_t> Sim::goalsNear(const Job& goal) const {
+  const auto [x, y] = goal.corner;
+  return goalsNear({x - 1, y - 1}, {x + goal.size.wide, y + goal.size.tall});
+}
+
+std::vector<Job> Sim::finished() const {
+  std::vector<Job> found;
+  for (const auto& each : shared) {
+    if (each.done()) found.push_back(each.goal);
+  }
+  return found;
+}
+
+void Sim::inspect() {
+  for (const auto at : world.takeTouched()) {
+    for (const auto which : goalsAt(at)) {
+      auto& each = shared[which];
+      if (!each.done() || !each.goal.covers(at)) continue;
+      if (!hasDoor(each.goal)) {
+        each.goal.left = UINT32_MAX;
+        each.broken = false;
+      } else if (!each.broken) {
+        each.broken = !achieved(each.goal);
+      }
+      if (!each.done() || each.broken) unmet.insert(which);
+    }
+  }
+}
+
+Sim::Missed Sim::missedBy(const Job& goal) {
+  Missed missed;
+  for (const auto& want : wantsOf(goal.kind)) {
+    if (!want.needed) continue;
+    Lack lack;
+    addLack(goal, want, lack);
+    for (const auto& job : lack.jobs) {
+      if (job.isGoal()) {
+        const auto inner = missedBy(job);
+        missed.count += inner.count;
+        missed.waits |= inner.waits;
+        --lack.count;
+      } else {
+        missed.waits |= job.places() && core::kind(job.material).rock && hoard.count(job.material) == 0;
+      }
+    }
+    missed.count += lack.count;
+  }
+  return missed;
 }
 
 Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {

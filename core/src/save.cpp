@@ -2,7 +2,7 @@
 // whenever any of it changes.
 //
 // It starts with a mark, the two versions, the seed and the tick, then has the people, what's in the
-// chest, the orders waiting, what's planted and where fruit grows, the goals that are done, how many chunks
+// chest, the orders waiting, what's planted and where fruit grows, the society's goals, how many chunks
 // changed and each of those, and ends with a checksum of everything before it. One in parts is the same, cut
 // before each chunk, without the checksum.
 #include "bytes.hpp"
@@ -242,11 +242,14 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
     return std::nullopt;
   if (!std::ranges::all_of(sim.bearing, [&sim](const auto& each) { return sim.possibleFruit(each.second); }))
     return std::nullopt;
-  if (!std::ranges::all_of(sim.made, [](const Job& goal) { return goal.isGoal() && core::possible(goal); }))
+  if (!std::ranges::all_of(sim.shared, [](const Shared& each) {
+        return each.goal.isGoal() && core::possible(each.goal) && (each.done() || !each.broken);
+      }))
     return std::nullopt;
   if (!std::ranges::all_of(sim.world.changed(),
                            [&sim](Place place) { return core::possible(sim.world, place); }))
     return std::nullopt;
+  sim.listAll();
   sim.presence = {};
   std::uint32_t number = 0;
   sim.living = 0;

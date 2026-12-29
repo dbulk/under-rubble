@@ -202,8 +202,9 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
       }
       break;
     case Way::Where::indoors:
-      for (const auto& goal : made) {
-        for (const auto& floor : floorsOf(goal)) {
+      for (const auto& each : shared) {
+        if (!each.done()) continue;
+        for (const auto& floor : floorsOf(each.goal)) {
           for (auto x = floor.corner.x; x < floor.corner.x + floor.size.wide; ++x) {
             const Point at{x, floor.corner.y + floor.size.tall - 1};
             consider(at, [&] {
@@ -348,9 +349,9 @@ Sim::Food Sim::food() {
                  .level = std::max(level, need.presses),
                  .has = has});
   }
-  for (auto shared = found.stored + found.lying; !eaters.empty();) {
+  for (auto pooled = found.stored + found.lying; !eaters.empty();) {
     auto next = eaters.top();
-    if (next.has == 0 && shared == 0) {
+    if (next.has == 0 && pooled == 0) {
       found.lasts = next.in + need.kills - std::min(next.level, need.kills);
       break;
     }
@@ -358,7 +359,7 @@ Sim::Food Sim::food() {
     if (next.has > 0)
       --next.has;
     else
-      --shared;
+      --pooled;
     eaters.push({.in = next.in + each, .level = need.presses, .has = next.has});
   }
   return found;
@@ -379,8 +380,10 @@ void Sim::useUp(Person& person, const Way& way, Point at, std::uint32_t number) 
 }
 
 bool Sim::isHome(Point at) const {
-  return std::ranges::any_of(
-      made, [at](const Job& goal) { return goal.covers(at) && !goal.keeps(at) && !goal.doorway(at); });
+  return std::ranges::any_of(goalsAt(at), [&](std::uint32_t which) {
+    const auto& each = shared[which];
+    return each.done() && each.goal.covers(at) && !each.goal.keeps(at) && !each.goal.doorway(at);
+  });
 }
 
 bool Sim::holds(const Person& person, const Way& way, Point at) {

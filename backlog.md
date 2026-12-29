@@ -9,6 +9,7 @@ What to do next on Under Rubble, in order, and nothing else. This is the only ta
 ## What to do now
 
 - **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait. The plan says how this went wrong before.
+- **And does it scale?** Nothing new may go through everyone, every goal or the whole world. Look near by, or keep a running total.
 - Start from `dev`, or from an open PR's branch if the item builds on it. `gh pr list` shows them.
 - An item is about one PR. If it's too big, do the first part, and leave the rest here.
 - To finish one, run every check, delete it here in the same PR, and open the PR into `dev`. Merging is Dave's.
@@ -22,7 +23,13 @@ Food comes first, so that roles have something at stake. On 28 December 2026 Dav
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
-1. **Builders who mend and help.** Dave wants houses repaired as soon as there are builders. Before starting a home, a builder mends a finished one that's been broken into, or helps with one that's unfinished. A goal belongs to the society, and any builder can take on part of it, which covers joining in without a crew. The simulation forgets a home when its door is taken down (`made` in `core/src/sim.hpp`), and has to remember it for this. Done when a hole dug in a finished house gets closed and a door that's gone is put back, without anyone being told to, and two builders finish one home before starting another.
+1. **Nobody goes through everyone.** Dave asked on 29 December 2026 for scale to be kept in mind always. What anyone does may cost what's near them, and never what's in the whole world: people, homes, beds or changed tiles. With 10,000 people who each make a home, a tick takes half a second, and most of that is `Sim::isLoose`, which goes through everyone's jobs for each tile that someone looks at. These still do it too:
+   - `Sim::nearestLoose`, `Sim::wanted` and `Sim::food` go through everyone. Miners who choose (5) replace `wanted`.
+   - `Sim::underway`, `Sim::society` and `Sim::unfinished` go through all who build. The society should keep running totals, as the plan says.
+   - `Sim::wayFor` goes through every bed and every home for each person who's tired.
+   - `Sim::inspect` looks at each changed tile. That's only against the goals in its chunk now, but it looks a whole goal over again when one tile in it changes, which won't do for a tall building.
+   - `Sim::siteFor` looks at each column out from the chest, and no further than 2,048, which is room for about 400 homes.
+   - Done when a tick with 10,000 people and as many homes takes about ten times as long as one with 1,000, and a test counts the work so that it stays so. How the time goes up matters here, and not how fast it is.
 2. **Values to balance in a file of their own,** and not spread over the C++, so that they're easy to find and change. Dave asked for this on 28 December 2026. It comes before crops, which add more of them. It takes the numbers that are a matter of taste: needs and the ways to meet them, how long tiles take to dig, pickaxes, recipes, what a bag holds and how trees grow. What the rules count on stays in the C++, such as the kinds of tile and their order.
    - The core reads no files, so whoever starts a simulation passes the values in. Then the page and the lab can try others with no build. The checks that the compiler makes now, such as that every way to sleep helps, are made when they're read, with an error that says which value is wrong.
    - A run depends on them, so a save and a scenario have to say which they were made with, or they'd play back differently and not say why.
@@ -35,6 +42,7 @@ Food comes first, so that roles have something at stake. On 28 December 2026 Dav
 8. **Making things better.** Once everyone has a bed, builders improve what's there, and miners weigh fetching more now against a better way to it, such as a shaft with ladders. Both go by the time it would save. Done when the same people choose differently in two different worlds, and the page can say why.
     - Dave settles what the first improvements are when this is near. Claude's suggestion is a place deep down with beds and a second chest, as trips to the chest take 40% of the crowd's time and a bed in a home is already the best sleep there is.
     - The shaft is a goal, so whoever digs it works out how many ladders it needs, and gets them with `obtain`. With no wood in reach they cut steps, so nobody is stuck for want of it.
+    - Taller buildings need each floor to be a goal of its own, inside the building's, or a tower with no front door would stop being anyone's home. How many can help should go by how many pieces can be worked on at once, and not by the room inside (`roomToShare` in `core/src/roles.cpp`).
 
 **Tools to try things with,** in `/core.html`, from Dave. Do one whenever it helps with an item above. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
 

@@ -17,6 +17,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -25,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 32;
+inline constexpr std::uint32_t saveVersion = 33;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -117,6 +118,12 @@ struct Job {
   [[nodiscard]] bool isGoal() const {
     return kind == Kind::build || kind == Kind::home || kind == Kind::house;
   }
+  /** Whether it's the same goal as another, whoever is on it and however far they've got */
+  [[nodiscard]] bool isSame(const Job& other) const {
+    return isGoal() && kind == other.kind && corner == other.corner && size == other.size;
+  }
+  /** Whether two goals can't both be so, as one's walls are in the other's way */
+  [[nodiscard]] bool clashes(const Job& other) const;
   /** Whether it's a goal that they were told of or took on, and not one that's done or given up on */
   [[nodiscard]] bool isUnderway() const { return isGoal() && part == Part::work && left != 0; }
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
@@ -331,6 +338,20 @@ struct Room {
   std::uint32_t torches = 0;
 };
 
+/** A goal that belongs to the society, and not to whoever is on it, from when anyone first takes it on. It's
+ * done once its left is 0. */
+struct Shared {
+  Job goal{};
+  /** Whether it was done, and something it needs isn't so any more. Without its door it isn't done at all. */
+  bool broken = false;
+  /** The tick from which anyone may take it on again by themselves, as someone has given up on it */
+  std::uint64_t from = 0;
+
+  void fields(this auto& self, auto& visit) { visit(self.goal, self.broken, self.from); }
+
+  [[nodiscard]] bool done() const { return goal.left == 0; }
+};
+
 struct Want; // in goals.hpp
 struct Care; // in roles.hpp
 
@@ -409,8 +430,10 @@ public:
   /** The room that a tile is in, if it's in one. A tile of a door or a hatch is in none. */
   std::optional<Room> roomAt(Point at);
 
-  /** The goals that have been done, with where each is, until its door is taken down */
-  [[nodiscard]] const std::vector<Job>& finished() const { return made; }
+  /** The society's goals, done or not, in the order they were first taken on */
+  [[nodiscard]] const std::vector<Shared>& goals() const { return shared; }
+  /** Those that are done, with where each is. One whose door is gone isn't, until it's put back. */
+  [[nodiscard]] std::vector<Job> finished() const;
 
   /** Who is in a chunk */
   [[nodiscard]] const Presence::Here& in(Place place) const { return presence.in(place); }
@@ -447,7 +470,12 @@ private:
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
   std::multimap<std::uint64_t, Plant> plants;
   std::multimap<std::uint64_t, Plant> bearing; // where fruit will ripen or fall
-  std::vector<Job> made;                       // in the order they were done
+  std::vector<Shared> shared;
+  /** Which of those have any of their tiles in each chunk, walls and all, and which aren't as they should be,
+   * by where they are in the list. So nobody has to go through them all. Worked out from the list, so they
+   * aren't hashed or saved. */
+  std::unordered_map<Place, std::vector<std::uint32_t>, World::Spread> goalsIn;
+  std::set<std::uint32_t> unmet;
   /** Who has chosen each place to meet a need at, by its x and y. They may be done with it, which othersAt()
    * looks into. It goes by their jobs, so it isn't hashed or saved. */
   std::map<std::pair<std::int32_t, std::int32_t>, std::vector<std::uint32_t>> keptFor;
@@ -459,7 +487,7 @@ private:
 
   /** All but the land, and what's worked out from the rest */
   void fields(this auto& self, auto& visit) {
-    visit(self.ticks, self.people, self.hoard, self.orders, self.plants, self.bearing, self.made);
+    visit(self.ticks, self.people, self.hoard, self.orders, self.plants, self.bearing, self.shared);
   }
   /** Whether an order makes sense, and is for a tick still to come, or why not. It goes by the order alone.
    */
@@ -550,11 +578,22 @@ private:
    * someone is seeing to counts as there. */
   std::uint32_t shortOf(const Care& care);
   /** Where to build something, by its top left: on level ground that nobody uses, near the chest */
-  std::optional<Point> siteFor(const Person& person, Size size);
+  std::optional<Point> siteFor(Size size);
   /** The same for one column, if there's room there */
   std::optional<Point> cornerAt(std::int32_t left, Size size);
-  /** Gives someone a goal, after whatever else they have to do */
-  void pursue(Person& person, std::uint32_t number, const Job& goal);
+  /** One of the society's goals for someone with a role to see to before anything new: the nearest that isn't
+   * as it should be, and has work for one more. Not one that takes what a miner has to bring first. */
+  std::optional<Job> unfinished(const Person& person);
+  /** How much is missing of what a goal needs, and whether some of that takes what only miners bring, with
+   * none in the chest */
+  struct Missed {
+    std::uint32_t count = 0;
+    bool waits = false;
+  };
+  Missed missedBy(const Job& goal);
+  /** Gives someone a goal, after whatever else they have to do. From then on it's the society's too, in place
+   * of any that can't be so together with it. */
+  void pursue(Person& person, std::uint32_t number, Job goal);
   /** Every goal that someone is on, once each */
   std::vector<Job> underway();
   /** Goes on with that job, if they're where it's to be done. False once they've had all it can give, or if
@@ -577,10 +616,22 @@ private:
   /** Whether there's what a thing needs around it to stay up: a floor under all of it, or for a torch, any
    * floor or wall beside it, or a wall behind */
   bool holdsUp(Tile thing, Point at);
-  /** Keeps a goal that's done, so that others go around it, and gather nothing from it */
+  /** Adds one to the society's goals */
+  void share(const Shared& goal);
+  /** Lists one by the chunks it's in, and if it isn't as it should be, with those */
+  void list(std::uint32_t which);
+  /** Lists them all again, as when some are gone the rest have moved up */
+  void listAll();
+  /** Those that may have a tile in a rectangle, from its top left to its bottom right, in order */
+  [[nodiscard]] std::vector<std::uint32_t> goalsNear(Point first, Point last) const;
+  [[nodiscard]] std::vector<std::uint32_t> goalsNear(const Job& goal) const;
+  /** Those that may have one in the same chunk */
+  [[nodiscard]] std::span<const std::uint32_t> goalsAt(Point at) const;
+  /** Notes that a goal is done, so that others go around it, and gather nothing from it */
   void remember(const Job& goal);
-  /** Takes down a thing, into someone's bag if there's room. Without its door, what was made there is only
-   * land again. */
+  /** Looks into every goal that was done where something has changed since the last tick */
+  void inspect();
+  /** Takes down a thing, into someone's bag if there's room */
   void takeDown(Person& person, Point at);
   /** How long the tile that a job is for takes to dig, or the thing there takes to come down, or 0 if there's
    * nothing to do */

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -21,10 +22,13 @@ namespace {
 
 constexpr std::uint32_t everyone = 1000;                     // how short they are when nobody has any
 constexpr std::uint32_t afterGivingUp = 60 * ticksPerSecond; // ticks, before they take on something else
-constexpr std::int32_t clearOfChest = 6;                     // columns, so that people can get to it
-constexpr std::int32_t apart = 4;                            // columns between two sites, to get past
-constexpr std::int32_t furthestSite = 2048;                  // columns from the chest
-constexpr std::int32_t steepest = 1; // rows that the ground may rise or fall from one end to the other
+constexpr std::uint32_t enoughToShare = 14; // things missing from a goal, for each one more to join in
+constexpr std::int32_t roomToShare =
+    12; // tiles inside it, for each one more, or they'd be in each other's way
+constexpr std::int32_t clearOfChest = 6;    // columns, so that people can get to it
+constexpr std::int32_t apart = 4;           // columns between two sites, to get past
+constexpr std::int32_t furthestSite = 2048; // columns from the chest
+constexpr std::int32_t steepest = 1;        // rows that the ground may rise or fall from one end to the other
 
 /** Whether two goals would be in each other's way, with room to get past */
 bool crowds(const Job& goal, Point corner, Size size) {
@@ -42,10 +46,8 @@ std::vector<Job> Sim::underway() {
     for (const auto& job : people[number - 1].jobs) {
       if (!job.isUnderway()) continue;
       any = true;
-      const bool shared = std::ranges::any_of(found, [&job](const Job& each) {
-        return each.kind == job.kind && each.corner == job.corner && each.size == job.size;
-      });
-      if (!shared) found.push_back(job);
+      if (std::ranges::none_of(found, [&job](const Job& each) { return each.isSame(job); }))
+        found.push_back(job);
     }
     return !any;
   });
@@ -101,23 +103,57 @@ std::optional<Point> Sim::cornerAt(std::int32_t left, Size size) {
   return corner;
 }
 
-std::optional<Point> Sim::siteFor(const Person& person, Size size) {
-  auto others = underway();
-  others.insert(others.end(), made.begin(), made.end());
+std::optional<Point> Sim::siteFor(Size size) {
+  const auto others = underway(); // of which some may not be the society's any more
   for (auto away = clearOfChest; away <= furthestSite; ++away) {
     for (const auto left : {home.x + away, home.x - away - size.wide + 1}) {
       const auto corner = cornerAt(left, size);
       if (!corner) continue;
       if (std::ranges::any_of(others, [&](const Job& goal) { return crowds(goal, *corner, size); })) continue;
-      if (person.gaveUp.tick != 0 && person.gaveUp.at == *corner) continue; // it would go no better
+      const auto near = goalsNear({corner->x - apart - 2, corner->y - 2},
+                                  {corner->x + size.wide + apart + 2, corner->y + size.tall + 2});
+      if (std::ranges::any_of(near, [&](auto each) { return crowds(shared[each].goal, *corner, size); }))
+        continue;
       return corner;
     }
   }
   return std::nullopt;
 }
 
+std::optional<Job> Sim::unfinished(const Person& person) {
+  std::vector<std::pair<std::uint32_t, const Job*>> found;
+  for (const auto which : unmet) {
+    const auto& each = shared[which];
+    if (ticks < each.from || !seesTo(person.role, each.goal.kind)) continue;
+    found.emplace_back(stepsLeft(person.at, each.goal.door()), &each.goal);
+  }
+  std::ranges::stable_sort(found, std::ranges::less{}, [](const auto& each) { return each.first; });
+  if (found.empty()) return std::nullopt;
+  std::map<std::pair<std::int32_t, std::int32_t>, std::vector<const Job*>> crews; // by the goal's corner
+  for (const auto number : building) {
+    for (const auto& job : people[number - 1].jobs) {
+      if (job.isUnderway()) crews[{job.corner.x, job.corner.y}].push_back(&job);
+    }
+  }
+  for (const auto& [away, goal] : found) {
+    const auto there = crews.find({goal->corner.x, goal->corner.y});
+    const auto crew = there == crews.end() ? 0 : std::ranges::count_if(there->second, [goal](const Job* job) {
+      return job->isSame(*goal);
+    });
+    const auto missed = missedBy(*goal);
+    const auto room = static_cast<std::uint32_t>(goal->size.wide * goal->size.tall / roomToShare);
+    if (!missed.waits && std::cmp_less_equal(crew, std::min(room, missed.count / enoughToShare)))
+      return *goal;
+  }
+  return std::nullopt;
+}
+
 void Sim::takeOn(Person& person, std::uint32_t number) {
   if (person.gaveUp.tick != 0 && ticks < person.gaveUp.tick + afterGivingUp) return;
+  if (const auto goal = unfinished(person)) {
+    pursue(person, number, *goal);
+    return;
+  }
   // What's needed most first, and of those that are as bad, the first in the list
   std::vector<std::pair<std::uint64_t, const Care*>> wanted;
   for (const auto& care : caresOf(person.role)) {
@@ -126,14 +162,28 @@ void Sim::takeOn(Person& person, std::uint32_t number) {
   }
   std::ranges::stable_sort(wanted, std::ranges::greater{}, [](const auto& each) { return each.first; });
   for (const auto& [much, care] : wanted) {
-    const auto corner = siteFor(person, care->size);
+    const auto corner = siteFor(care->size);
     if (!corner) continue;
     pursue(person, number, goalAt(care->goal, *corner, care->size, care->material));
     return;
   }
 }
 
-void Sim::pursue(Person& person, std::uint32_t number, const Job& goal) {
+void Sim::pursue(Person& person, std::uint32_t number, Job goal) {
+  goal.left = UINT32_MAX;
+  // The land may have changed since the others chose a side for the door
+  const auto near = goalsNear(goal);
+  const auto there = std::ranges::find_if(near, [&](auto each) {
+    return shared[each].goal.corner == goal.corner && shared[each].goal.size == goal.size;
+  });
+  if (there != near.end()) goal.fromRight = shared[*there].goal.fromRight;
+  if (std::ranges::none_of(near, [&](auto each) { return shared[each].goal.isSame(goal); })) {
+    if (std::ranges::any_of(near, [&](auto each) { return shared[each].goal.clashes(goal); })) {
+      std::erase_if(shared, [&goal](const Shared& each) { return each.goal.clashes(goal); });
+      listAll();
+    }
+    share({.goal = goal});
+  }
   person.jobs.push_back(goal);
   building.insert(number);
 }

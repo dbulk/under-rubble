@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <iterator>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -39,6 +41,7 @@ constexpr std::int32_t highestOver = 64;    // rows over what fell, to look for 
 constexpr std::uint32_t torchesToTake = 4;  // from the chest, to work by
 constexpr std::uint32_t growAgain = 30 * ticksPerSecond;    // ticks until what was planted tries again
 constexpr std::uint32_t betweenWood = 120 * ticksPerSecond; // ticks between trips for it
+constexpr std::uint32_t tryAgain = 5 * 60 * ticksPerSecond; // ticks before anyone goes back to a failed goal
 constexpr std::uint32_t remembering = 60 * ticksPerSecond;  // ticks between clearing out land nobody is near
 
 /** What they carry that can be stood on */
@@ -260,6 +263,7 @@ void Sim::tick() {
   }
   growTrees();
   bearFruit();
+  inspect();
   if (ticks % remembering == 0) world.forget();
 }
 
@@ -281,6 +285,13 @@ void Sim::obey(const Order& order) {
   case Order::Kind::unload: person.jobs.push_back({Job::Kind::unload, home}); break;
   case Order::Kind::place: person.jobs.push_back({Job::Kind::place, order.at, order.material}); break;
   case Order::Kind::clear: {
+    // Which is the way to be rid of one, or builders would only mend it
+    const auto gone = std::erase_if(shared, [&order](const Shared& each) {
+      const auto& [corner, size] = std::tie(each.goal.corner, each.goal.size);
+      return corner.x > order.at.x && corner.x + size.wide < order.at.x + order.size.wide &&
+             corner.y > order.at.y && corner.y + size.tall <= order.at.y + order.size.tall;
+    });
+    if (gone > 0) listAll();
     // From whichever side is nearer to where they'll be by then
     const auto from = person.jobs.empty() ? person.at.x : person.jobs.back().at.x;
     const auto [left, top] = order.at;
@@ -719,9 +730,9 @@ bool Sim::isLoose(Tile what, Point at) {
     if (world.thingAt(side.x, side.y) != nullptr) return false;
   }
   const auto covers = [at](const Job& job) { return job.covers(at); };
-  return std::ranges::none_of(made, covers) && std::ranges::none_of(people, [&](const Person& each) {
-           return std::ranges::any_of(each.jobs, covers);
-         });
+  return std::ranges::none_of(goalsAt(at), [&](auto which) { return covers(shared[which].goal); }) &&
+         std::ranges::none_of(people,
+                              [&](const Person& each) { return std::ranges::any_of(each.jobs, covers); });
 }
 
 std::optional<Point> Sim::nearestLoose(const Person& person, Tile what) {
@@ -1007,8 +1018,6 @@ bool Sim::holdsUp(Tile thing, Point at) {
 void Sim::takeDown(Person& person, Point at) {
   const auto thing = *world.thingAt(at.x, at.y);
   person.carried.add(thing.what, 1);
-  if (thing.what == Tile::door)
-    std::erase_if(made, [&](const Job& goal) { return goal.door() == Point{thing.x, thing.y}; });
   world.take(at.x, at.y);
 }
 
@@ -1239,9 +1248,15 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   }
   // These are asked about every tile in sight, so they only go through the jobs if there's a room in them
   const bool clearing = std::ranges::contains(person.jobs, Job::Kind::clear, &Job::kind);
-  std::vector<Job> rooms; // near them, that they're building or that are done
+  std::vector<Job> rooms; // near them, that they're on or that are the society's
   std::ranges::copy_if(person.jobs, std::back_inserter(rooms), &Job::isGoal);
-  std::ranges::copy_if(made, std::back_inserter(rooms), [&](const Job& each) {
+  const auto beyond = person.sight + 3;
+  const auto near =
+      goalsNear({person.at.x - beyond, person.at.y - beyond}, {person.at.x + beyond, person.at.y + beyond});
+  const auto known =
+      near | std::views::transform([this](auto which) -> const Job& { return shared[which].goal; });
+  std::ranges::copy_if(known, std::back_inserter(rooms), [&](const Job& each) {
+    if (std::ranges::any_of(person.jobs, [&each](const Job& job) { return job.isSame(each); })) return false;
     const auto [x, y] = each.corner;
     const auto sees = person.sight + 2; // with its walls
     return x - person.at.x <= sees && person.at.x - (x + each.size.wide) <= sees && y - person.at.y <= sees &&
@@ -1449,6 +1464,10 @@ void Sim::choose(Person& person, std::uint32_t number) {
         giveUpGoal(person.jobs);
         const auto& goal = person.jobs.front();
         person.gaveUp = {.tick = ticks, .goal = goal.kind, .at = goal.corner, .lacks = next.lacks};
+        for (const auto which : goalsNear(goal)) {
+          auto& each = shared[which];
+          if (each.goal.isSame(goal)) each.from = ticks + tryAgain;
+        }
         startOver(person);
       }
       continue;
