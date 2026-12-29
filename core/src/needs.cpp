@@ -6,10 +6,12 @@
 
 #include "random.hpp"
 #include "sim.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -40,28 +42,36 @@ Levels Sim::arriving(std::uint32_t number) const {
   return levels;
 }
 
-std::optional<Need> Sim::worst(const Person& person, bool early) const {
-  std::optional<Need> found;
+std::vector<Need> Sim::pressing(const Person& person, bool early) const {
+  std::vector<Need> found;
   // Against how much of each it takes to press, as they aren't alike
   const auto badness = [&](Need need) {
     return std::uint64_t{person.levels.of(need, ticks)} * 1000 / kind(need).presses;
   };
   for (std::size_t i = 0; i < needs.size(); ++i) {
     const auto need = static_cast<Need>(i);
-    if (person.levels.of(need, ticks) < (early ? kind(need).slowsFrom : kind(need).presses)) continue;
-    if (!found || badness(need) > badness(*found)) found = need;
+    if (person.levels.of(need, ticks) >= (early ? kind(need).slowsFrom : kind(need).presses))
+      found.push_back(need);
   }
+  std::ranges::stable_sort(found, std::ranges::greater{}, badness);
   return found;
 }
 
 void Sim::attend(Person& person, std::uint32_t number, bool early) {
-  const auto need = worst(person, early);
-  if (!need) return;
+  const auto all = pressing(person, early);
+  if (all.empty()) return;
   // One at a time, or they'd go back and forth
   if (std::ranges::any_of(person.jobs, [](const Job& job) { return needFor(job.kind).has_value(); })) return;
-  const auto [job, worth] = wayFor(person, number, *need);
-  // Not for less than they'd get wherever they are by the time it presses
-  if (early && worth <= std::uint64_t{kind(*need).ways.back().eases} * worthOfOne) return;
+  std::optional<Job> found;
+  for (const auto need : all) {
+    const auto [job, worth] = wayFor(person, number, need);
+    // Early, not for less than they'd get wherever they are by the time it presses, but there may be
+    // something here for the next one
+    if (early && worth <= std::uint64_t{kind(need).ways.back().eases} * worthOfOne) continue;
+    found = job;
+    break;
+  }
+  if (!found) return;
   // The goal works out where to go on from once they're back, as others may have done this step by then. But
   // what they've come to the chest for is still to be brought.
   const auto isDone = [](const Job& job) {
@@ -69,12 +79,12 @@ void Sim::attend(Person& person, std::uint32_t number, bool early) {
   };
   while (!person.jobs.empty() && isDone(person.jobs.front())) person.jobs.pop_front();
   if (person.jobs.empty()) {
-    person.jobs.push_back(job);
+    person.jobs.push_back(*found);
   } else {
-    putOff(person.jobs, job, person.at);
+    putOff(person.jobs, *found, person.at);
   }
   startOver(person);
-  claim(job, number);
+  claim(*found, number);
 }
 
 Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
@@ -115,6 +125,12 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
         }
       }
       break;
+    case Way::Where::tree:
+      for (auto x = person.at.x - farthestTree; x <= person.at.x + farthestTree; ++x) {
+        if (!World::holds(World::placeOf(x, person.at.y))) continue;
+        if (const auto foot = treeIn(x)) consider(*foot, [&] { return holds(way, *foot); });
+      }
+      break;
     case Way::Where::anywhere:
       // Nobody can take this from them
       if (const auto worth = gain * worthOfOne / (gain / way.eases + 1); worth > bestWorth) {
@@ -126,6 +142,28 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
     }
   }
   return {.job = best, .worth = bestWorth};
+}
+
+std::optional<Point> Sim::fruitOn(Point foot) {
+  if (world.front(foot.x, foot.y) != Tile::trunk) return std::nullopt;
+  auto top = foot.y;
+  while (world.front(foot.x, top - 1) == Tile::trunk) --top;
+  const Point at{foot.x + fruiting.across, top + fruiting.down};
+  return world.front(at.x, at.y) == Tile::fruit ? std::optional(at) : std::nullopt;
+}
+
+void Sim::useUp(const Way& way, Point at, std::uint32_t number) {
+  switch (way.where) {
+  case Way::Where::tree:
+    if (const auto fruit = fruitOn(at)) {
+      world.set(fruit->x, fruit->y, Tile::leaves, number);
+      bearLater(*fruit, number);
+    }
+    break;
+  case Way::Where::thing:
+  case Way::Where::indoors:
+  case Way::Where::anywhere: break; // these stay
+  }
 }
 
 bool Sim::isHome(Point at) const {
@@ -141,6 +179,7 @@ bool Sim::holds(const Way& way, Point at) {
            (!way.housed || isHome(at));
   }
   case Way::Where::indoors: return isHome(at);
+  case Way::Where::tree: return stands(world, at) && fruitOn(at); // and the ground there hasn't been dug
   case Way::Where::anywhere: return true;
   }
   return false;
@@ -176,22 +215,31 @@ bool Sim::meet(Person& person) {
   const auto need = needFor(job.kind);
   if (!need) return false;
   const auto& all = kind(*need).ways;
-  // Wherever they've ended up will do, if they've nowhere better, or if that has been built over
-  if (all[job.way].where == Way::Where::anywhere || blocked(world, job.at)) settle(person);
+  // Wherever they've ended up will do, if they've nowhere better, or if that has been built over or dug away.
+  // Without its floor they'd fall through it each time they got there.
+  if (all[job.way].where == Way::Where::anywhere || blocked(world, job.at) || !stands(world, job.at))
+    settle(person);
   if (person.at != job.at) return true;
   // What they came for may be gone, and then they make do with the next best that's here
   while (!holds(all[job.way], job.at)) ++job.way;
-  if (person.levels.of(*need, ticks) <= all[job.way].downTo) return false;
+  const auto& way = all[job.way];
+  const auto level = person.levels.of(*need, ticks);
+  if (level <= way.downTo) return false;
   person.path.clear();
-  begin(person, Person::Doing::sleeping, person.at, stretch);
+  begin(person, doingFor(*need), person.at,
+        way.usedUp ? (level - way.downTo + way.eases - 1) / way.eases : stretch);
   return true;
 }
 
-void Sim::ease(Person& person) const {
+void Sim::ease(Person& person, std::uint32_t number) {
   const auto& job = person.jobs.front();
   const auto need = needFor(job.kind);
   if (!need) return;
   const auto& way = kind(*need).ways[job.way];
+  if (way.usedUp) {
+    if (!holds(way, job.at)) return; // it went while they were at it
+    useUp(way, job.at, number);
+  }
   const auto level = person.levels.of(*need, person.start);
   const auto eased = std::uint64_t{way.eases} * (ticks - person.start);
   const auto left = level > eased ? level - static_cast<std::uint32_t>(eased) : 0;

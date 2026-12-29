@@ -28,8 +28,9 @@ enum class Tile : std::uint8_t {
   door,
   bed,
   torch,
-  // A tile again
-  hatch
+  // Tiles again
+  hatch,
+  fruit
 };
 
 struct Kind {
@@ -48,7 +49,7 @@ struct Kind {
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 18> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 19> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -65,7 +66,8 @@ inline constexpr std::array<Kind, 18> kinds{{{"air", false, 0},
                                              {"door", false, 10, false, false, 1, 2},
                                              {"bed", false, 10, false, false, 2, 1},
                                              {"torch", false, 2, false, false, 1, 1},
-                                             {"hatch", false, 10, true}}};
+                                             {"hatch", false, 10, true},
+                                             {"fruit", false, 2}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }
@@ -75,8 +77,10 @@ constexpr const Kind& kind(Tile tile) { return kinds.at(static_cast<std::size_t>
 /** Whether it's a thing, and not what a tile is made of */
 constexpr bool isThing(Tile what) { return kind(what).wide > 0; }
 
+/** Whether it's part of the crown of a tree */
+constexpr bool leafy(Tile tile) { return tile == Tile::leaves || tile == Tile::fruit; }
 /** Whether something can be put where this is, with nothing dug first. Leaves just make way. */
-constexpr bool empty(Tile tile) { return tile == Tile::air || tile == Tile::leaves; }
+constexpr bool empty(Tile tile) { return tile == Tile::air || leafy(tile); }
 /** Whether it's in the ground from the start, and can be dug out of it */
 constexpr bool inGround(Tile what) { return what == Tile::earth || kind(what).rock; }
 /** Whether digging one gives anything to carry */

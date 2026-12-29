@@ -185,7 +185,19 @@ test('someone tired is seen to go to bed, and to be rested after', async () => {
   assert.deepEqual(sim.plan(1)!.jobs, [{ kind: 'sleep', x: x + 5, y: y - 1, way: 'bed' }]);
   while (sim.person(1)!.jobs > 0 && sim.now() < 30_000) sim.tick();
   assert.equal(sim.person(1)!.needs.tiredness, 12); // as it isn't in a house
-  assert.equal(sim.plan(1)!.slower, 0);
+  assert.ok(sim.plan(1)!.slower < 50); // only for how hungry they are by now
+  sim.free();
+});
+
+test('someone hungry is seen to eat', async () => {
+  const sim = (await core()).start(1n);
+  while (sim.person(1)!.doing !== 'eating' && sim.now() < 20_000) sim.tick();
+  assert.ok(sim.person(1)!.needs.hunger >= 100);
+  const [{ kind, way }] = sim.plan(1)!.jobs;
+  assert.equal(kind, 'eat');
+  assert.ok(way === 'fruit' || way === 'grubs');
+  while (sim.person(1)!.doing === 'eating') sim.tick();
+  assert.equal(sim.person(1)!.needs.hunger, way === 'fruit' ? 33 : 50);
   sim.free();
 });
 

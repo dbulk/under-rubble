@@ -58,7 +58,7 @@ public:
   struct Counts {
     /** Ticks, of everyone who has had something to do, by Errand and Doing. Doing nothing on an errand is
      * waiting for someone, or having just given up on something. */
-    std::array<std::array<std::uint64_t, 6>, 6> spent{};
+    std::array<std::array<std::uint64_t, 7>, 6> spent{};
     std::uint64_t dug = 0;
     std::uint64_t dugHome = 0;
     /** Of those, how many they had no room for */
@@ -116,7 +116,7 @@ public:
         const auto [x, foot] = person->to;
         const auto top = foot - static_cast<std::int32_t>(tiles) + 1;
         const bool leafy = std::ranges::any_of(core::crown, [&](const core::Leaf& leaf) {
-          return sim.land().front(x + leaf.across, top + leaf.down) == core::Tile::leaves;
+          return core::leafy(sim.land().front(x + leaf.across, top + leaf.down));
         });
         if (leafy) {
           saplings = core::saplingsFrom(sim.land().from(), x, top, static_cast<std::uint32_t>(sim.now() + 1));
@@ -279,8 +279,8 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
 inline void print(const Result& result) {
   const auto& counts = result.counts;
   constexpr std::array<std::string_view, 6> errands{"nothing", "work", "home", "back", "wood", "rest"};
-  constexpr std::array<std::string_view, 6> doings{"waiting", "moving",   "digging",
-                                                   "placing", "crafting", "sleeping"};
+  constexpr std::array<std::string_view, 7> doings{"waiting",  "moving",   "digging", "placing",
+                                                   "crafting", "sleeping", "eating"};
   for (std::size_t errand = 0; errand < errands.size(); ++errand) {
     for (std::size_t doing = 0; doing < doings.size(); ++doing)
       std::println("{}-{} {}", errands.at(errand), doings.at(doing), counts.spent.at(errand).at(doing));

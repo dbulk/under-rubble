@@ -56,19 +56,20 @@ export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
 /** In the order of their numbers in core/src/tiles.hpp. Those in THINGS are never in a tile. */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch', 'hatch'] as const;
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch', 'hatch', 'fruit'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
-export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep'] as const;
+export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep', 'eat'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 
 /** What people need for themselves, in the order of their numbers in core/src/needs.hpp: the kind of job that meets each,
  * and the ways to, best first */
 export const NEEDS = {
-  tiredness: { job: 'sleep', ways: ['house-bed', 'bed', 'house', 'ground'] }
+  tiredness: { job: 'sleep', ways: ['house-bed', 'bed', 'house', 'ground'] },
+  hunger: { job: 'eat', ways: ['fruit', 'grubs'] }
 } as const satisfies Record<string, { readonly job: typeof JOBS[number], readonly ways: readonly string[] }>;
 export type Need = keyof typeof NEEDS;
 const NEED_NAMES = Object.keys(NEEDS) as Need[];

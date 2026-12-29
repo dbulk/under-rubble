@@ -56,7 +56,9 @@ TEST_CASE("every tree has its own crown, all of it above the ground") {
     ++trees;
     for (const auto& leaf : core::crown) {
       const auto across = x + leaf.across, down = top + leaf.down;
-      if (down < core::surface(4, across)) CHECK(world.front(across, down) == Tile::leaves);
+      const bool fruit = leaf.across == core::fruiting.across && leaf.down == core::fruiting.down;
+      if (down < core::surface(4, across))
+        CHECK(world.front(across, down) == (fruit ? Tile::fruit : Tile::leaves));
     }
   }
   CHECK(trees > 60);

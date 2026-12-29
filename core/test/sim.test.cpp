@@ -45,7 +45,7 @@ void run(Sim& sim, int ticks) {
   for (int i = 0; i < ticks; ++i) sim.tick();
 }
 
-/** Until nobody is asleep, or on the way there or back */
+/** Until nobody is asleep or eating, or on the way there or back */
 void waken(Sim& sim) {
   const auto resting = [&] {
     for (std::uint32_t number = 1; sim.person(number) != nullptr; ++number) {
@@ -658,7 +658,8 @@ TEST_CASE("after digging deep they get back to a chest on the ground, in any lan
       sim.order({1, 1, Kind::unload, home});
       settle(sim);
       if (sim.land().front(target.x, target.y) == Tile::air) ++dug;
-      if (carries(sim) == 0 && sim.chest().total() > 0) ++back;
+      // They may have dug a little since, on the way to something to eat
+      if (carries(sim) < 10 && sim.chest().total() > 0) ++back;
     }
   }
   CHECK(trips > 24);
@@ -886,8 +887,8 @@ TEST_CASE("something too deep for one bag is still reached") {
     while (!core::kind(sim.land().front(target.x, target.y)).solid) ++target.y;
     sim.order({1, 1, Kind::dig, target});
     sim.tick();
-    // Long, as with no wood left they may dig all the way home by hand
-    for (int i = 0; i < 150000 && !idle(sim); ++i) sim.tick();
+    // Long, as with no wood left they may dig all the way home by hand, hungry and tired
+    for (int i = 0; i < 300000 && !idle(sim); ++i) sim.tick();
     CHECK(sim.land().front(target.x, target.y) == Tile::air);
     CHECK(sim.chest().total() > 0);
   }
@@ -2539,7 +2540,7 @@ TEST_CASE("told only what to gather, they find some, dig it and bring a slotful 
       sim.order({1, 1, Kind::gather, {}, what});
       settleLong(sim);
       CHECK(sim.chest().count(what) >= 10);
-      CHECK(carries(sim) == 0);
+      CHECK(carries(sim) < 10); // only what they've dug since, on the way to something to eat
     }
   }
 }
@@ -2584,6 +2585,7 @@ TEST_CASE("several gather at once, each their own slotful") {
   for (int i = 0; i < 4; ++i) sim.order({1, 0, Kind::join, sim.chestAt()});
   for (const auto each : {1U, 2U, 3U, 4U, 5U}) sim.order({2, each, Kind::gather, {}, Tile::coal});
   run(sim, 20000);
+  waken(sim);
   for (const auto each : {1U, 2U, 3U, 4U, 5U}) CHECK(sim.person(each)->jobs.empty());
   CHECK(sim.chest().count(Tile::coal) >= 50);
 }
@@ -2614,6 +2616,7 @@ TEST_CASE(
     sim.order({1, 1, Kind::home, corner, Tile::earth, size});
     run(sim, 20000);
     waken(sim);
+    run(sim, 200); // to walk back to the chest from there
     CHECK(built(sim, corner, size));
     CHECK_FALSE(furnished(sim, corner, size));
     REQUIRE(!miner(sim).jobs.empty());
@@ -2642,7 +2645,7 @@ TEST_CASE("miners digging for themselves bring the stone for a room, and then go
   sim.order({2, 1, Kind::build, corner, Tile::stone, {5, 2}});
   for (const auto each : {2U, 3U, 4U}) {
     const auto left = -40 + 12 * static_cast<std::int32_t>(each);
-    sim.order({2, each, Kind::clear, {left, core::surface(2, left) + 12}, Tile::air, {10, 14}});
+    sim.order({2, each, Kind::clear, {left, core::surface(2, left) + 12}, Tile::air, {10, 28}});
   }
   bool waited = false, tookOn = false;
   for (int i = 0; i < 40000; ++i) {
