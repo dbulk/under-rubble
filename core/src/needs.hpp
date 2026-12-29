@@ -65,9 +65,12 @@ struct NeedKind {
   /** Work takes longer from here on, up to so many percent longer at the most there can be */
   std::uint32_t slowsFrom;
   std::uint32_t slowest;
-  /** The best first, and of those that are as good, the one they'd sooner use up. The last can be done
-   * anywhere, so that nobody is ever without one. */
+  /** The best first, and of those that are as good, the one they'd sooner use up. If the last can be done
+   * anywhere, nobody is ever without one. If not, there has to be one that lies on the ground, which they go
+   * and look for. */
   std::span<const Way> ways;
+
+  [[nodiscard]] constexpr bool anywhere() const { return ways.back().where == Way::Where::anywhere; }
 };
 
 namespace ways {
@@ -84,9 +87,9 @@ inline constexpr auto sleep = std::to_array<Way>({
     {.name = "house", .where = Way::Where::indoors, .eases = 7, .downTo = 3000},
     {.name = "ground", .where = Way::Where::anywhere, .eases = 5, .downTo = 6000},
 });
-// First guesses too. Either takes about 8 seconds, and neither fills anyone up: they're hungry again in two
-// and a half minutes after fruit, and in just over one after grubs. Fruit is worth going about 25 tiles for,
-// so whoever is deep down eats what they brought, and then makes do with grubs. It's as good wherever it was.
+// First guesses too. It takes about 8 seconds, and doesn't fill anyone up: they're hungry again in two and a
+// half minutes. It's as good wherever it was. There's no food but this, so with none on them, in the chest or
+// in sight they go and look for some.
 inline constexpr auto food = std::to_array<Way>({
     {.name = "fruit",
      .where = Way::Where::lying,
@@ -107,7 +110,6 @@ inline constexpr auto food = std::to_array<Way>({
      .usedUp = true,
      .eases = 20,
      .downTo = 6000},
-    {.name = "grubs", .where = Way::Where::anywhere, .eases = 10, .downTo = 7500},
 });
 }
 
@@ -129,10 +131,10 @@ inline constexpr auto needs = std::to_array<NeedKind>({
 });
 
 static_assert(std::ranges::all_of(needs, [](const NeedKind& need) {
-  // So that seeing to it always helps, and there's always a way
+  // So that seeing to it always helps, and there's always a way, or one to look for
   return need.slowsFrom < need.most && need.presses <= need.most && !need.ways.empty() &&
          need.ways.size() <= std::numeric_limits<std::uint8_t>::max() &&
-         need.ways.back().where == Way::Where::anywhere &&
+         (need.anywhere() || std::ranges::contains(need.ways, Way::Where::lying, &Way::where)) &&
          std::ranges::all_of(
              need.ways,
              [&need](const Way& way) {
@@ -149,8 +151,10 @@ constexpr const NeedKind& kind(Need need) { return needs.at(static_cast<std::siz
 struct Level {
   std::uint32_t was = 0;
   std::uint64_t tick = 0;
+  /** The tick from which they look for a way to meet it again, as they could get to none */
+  std::uint64_t next = 0;
 
-  void fields(this auto& self, auto& visit) { visit(self.was, self.tick); }
+  void fields(this auto& self, auto& visit) { visit(self.was, self.tick, self.next); }
 };
 
 /** One for each need, in the same order */
@@ -164,6 +168,10 @@ struct Levels {
   }
   void set(Need need, std::uint32_t level, std::uint64_t now) {
     each.at(static_cast<std::size_t>(need)) = {.was = level, .tick = now};
+  }
+  void waitUntil(Need need, std::uint64_t tick) { each.at(static_cast<std::size_t>(need)).next = tick; }
+  [[nodiscard]] bool waits(Need need, std::uint64_t now) const {
+    return each.at(static_cast<std::size_t>(need)).next > now;
   }
   /** How many percent longer work takes them, for all of their needs together */
   [[nodiscard]] std::uint32_t slower(std::uint64_t now) const {

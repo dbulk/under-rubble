@@ -452,7 +452,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
   person.doing = Person::Doing::nothing;
 }
 
-void Sim::unload(Person& person) {
+void Sim::unload(Person& person, std::uint32_t number) {
   const bool rocky = std::ranges::any_of(person.carried.stacks(),
                                          [](const Stack& stack) { return core::kind(stack.what).rock; });
   // What they're gathering for the chest, whether they were told to or took it on for someone
@@ -522,7 +522,10 @@ void Sim::unload(Person& person) {
     hoard.giveTo(person.carried, Tile::torch, torchesToTake);
     if (!person.carried.has(Tile::torch)) hoard.giveTo(person.carried, Tile::coal, 1); // to make some
   }
-  if (person.jobs.size() > 1) pack(person); // and not if this was all they had to do
+  if (person.jobs.size() > 1) { // and not if this was all they had to do
+    makeRoomToPack(person, number);
+    pack(person);
+  }
   // What they took back out for a pickaxe isn't brought yet
   if (gathering != nullptr) gathering->left += person.carried.count(gathering->material);
 }
@@ -640,8 +643,7 @@ std::optional<Point> Sim::nearestTree(Point from) {
   return std::nullopt;
 }
 
-std::optional<Point> Sim::towardsTrees(Point from) {
-  if (const auto tree = nearestTree(from)) return tree;
+std::optional<Point> Sim::furtherOut(Point from) {
   // Always away from the chest, as it's around there that they've been cut, so nobody turns back halfway
   const auto way = from.x < home.x ? -1 : 1;
   for (auto away = lookAgain; away <= farthestTree; ++away) {
@@ -649,9 +651,14 @@ std::optional<Point> Sim::towardsTrees(Point from) {
     if (!World::holds(World::placeOf(x, from.y))) break;
     const auto foot = footIn(x);
     const Point ground{foot.x, foot.y + 1};
-    if (canDig(ground)) return ground; // or it's a pit
+    if (canDig(ground) && !blocked(world, foot)) return ground; // or it's a pit
   }
   return std::nullopt;
+}
+
+std::optional<Point> Sim::towardsTrees(Point from) {
+  const auto tree = nearestTree(from);
+  return tree ? tree : furtherOut(from);
 }
 
 bool Sim::isLooking(const Person& person) {
@@ -1037,7 +1044,7 @@ void Sim::next(Person& person) {
 
 void Sim::giveUp(Person& person) {
   if (needFor(person.jobs.front().kind)) { // there's no way there, and it won't wait
-    settle(person);
+    if (!settle(person)) goWithout(person);
     return;
   }
   if (auto& job = person.jobs.front();
@@ -1183,7 +1190,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     if (open || places || (kind == Job::Kind::pick && job.part == Job::Part::need)) return open;
   }
   person.making = true;
-  const bool goesUp = kind == Job::Kind::unload || kind == Job::Kind::gather || kind == Job::Kind::fetch;
+  const bool goesUp =
+      kind == Job::Kind::unload || kind == Job::Kind::gather || kind == Job::Kind::fetch || job.cannotWait();
   const auto left = stepsLeft(person.at, target);
   // With no way to mend the last time, there's hardly ever one a few steps on, and it takes long to look. So
   // they do when they set off, when something is wrong with the way they're on, and each time they've come a
@@ -1324,7 +1332,9 @@ void Sim::startDigging(Person& person, Point at) {
   const auto& job = person.jobs.front();
   const auto* thing = job.kind == Job::Kind::dig && at == job.at ? world.thingAt(at.x, at.y) : nullptr;
   const auto what = thing != nullptr ? thing->what : world.front(at.x, at.y);
-  if (!kept(what) || person.carried.hasRoom(givenBy(what)) || job.kind == Job::Kind::unload) {
+  // Someone hungry doesn't go by the chest first, or they might not get to eat for minutes
+  const bool lets = job.kind == Job::Kind::unload || job.cannotWait();
+  if (!kept(what) || person.carried.hasRoom(givenBy(what)) || lets) {
     if (kind(what).rock && person.carried.tool() == Tool::hands) {
       const bool near = nearBench(person.at);
       if (const auto spot = near ? std::nullopt : spotForBench(person)) {
@@ -1383,9 +1393,13 @@ void Sim::choose(Person& person, std::uint32_t number) {
   }
   attend(person, number);
   while (!person.jobs.empty()) {
-    if (needFor(person.jobs.front().kind)) {
+    if (const auto need = needFor(person.jobs.front().kind)) {
       if (!meet(person)) {
+        const auto& way = core::kind(*need).ways[person.jobs.front().way];
+        const bool had = person.levels.of(*need, ticks) < core::kind(*need).presses;
         drop(person);
+        if (had && way.usedUp && way.isPlace()) stockUp(person, number); // while they're where there's some
+        attend(person, number); // to look further, or for what else presses by now
         continue;
       }
       if (person.doing != Doing::nothing) return;
@@ -1438,6 +1452,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
     }
     if (gathers && !findTree(person)) {
       drop(person);
+      stockUp(person, number); // as there may be a slot for it only now, with a bench made of the wood
       continue;
     }
     const auto& job = person.jobs.front();
@@ -1505,7 +1520,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
       // They may build with the last of what they carry on the way, and shouldn't be left there
       pointless = person.carried.stacks().empty() && !person.making;
       if (!pointless && reaches(world, person.at, target)) {
-        unload(person);
+        unload(person, number);
         const bool needed = person.jobs.front().part == Job::Part::need;
         // Whoever has something to build leaves it to others
         if (const auto what = std::ranges::any_of(person.jobs, &Job::isGoal) ? std::nullopt : wanted()) {

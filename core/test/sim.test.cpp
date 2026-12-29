@@ -1686,7 +1686,7 @@ TEST_CASE("in a land with no trees they carry on by hand, and nobody is stuck") 
 }
 
 TEST_CASE("going for wood and making a pickaxe carry on from a save at any tick") {
-  Sim sim(2);
+  Sim sim(6);
   sim.order({1, 1, Kind::clear, {4, miner(sim).at.y + 45}, Tile::air, {10, 4}});
   bool gathered = false, crafted = false;
   for (int i = 0; i < 60; ++i) {

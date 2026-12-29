@@ -15,7 +15,7 @@ export interface Summary {
 }
 
 /** What someone is doing while they meet a need, by the way they do */
-const MEETING = { 'house-bed': 'Asleep in a bed, indoors', bed: 'Asleep in a bed, with no house', house: 'Asleep on a floor indoors', ground: 'Asleep on the ground', fruit: 'Eating fruit off the ground', 'chest-fruit': 'Eating fruit from the chest', 'bag-fruit': 'Eating fruit they brought', grubs: 'Eating grubs' } as const;
+const MEETING = { 'house-bed': 'Asleep in a bed, indoors', bed: 'Asleep in a bed, with no house', house: 'Asleep on a floor indoors', ground: 'Asleep on the ground', fruit: 'Eating fruit off the ground', 'chest-fruit': 'Eating fruit from the chest', 'bag-fruit': 'Eating fruit they brought' } as const;
 /** From this much of a need, as a percentage, it shows. It's where people start to get slower. */
 export const SHOWS = 50;
 
@@ -27,7 +27,7 @@ export function summary ({ doing, at, to, tool, needs }: Person, { path, jobs, c
   else if (tries > 0) note = `Looked ${tries} ${tries === 1 ? 'time' : 'times'} without getting closer`;
   else if (gaveUp) note = `Gave up on the ${gaveUp.goal} at ${gaveUp.x}, ${gaveUp.y}, at tick ${gaveUp.tick}: ${gaveUp.lacks === undefined ? 'got no further with it' : `couldn't get any ${gaveUp.lacks}`}`;
   return {
-    doing: doing === 'nothing' ? idle : doing === 'crafting' ? 'Crafting' : doing === 'sleeping' ? MEETING[first?.way ?? 'ground'] : doing === 'eating' ? MEETING[first?.way ?? 'grubs'] : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
+    doing: doing === 'nothing' ? idle : doing === 'crafting' ? 'Crafting' : doing === 'sleeping' ? MEETING[first?.way ?? 'ground'] : doing === 'eating' ? MEETING[first?.way ?? 'fruit'] : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
     facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ...(Object.entries(needs) as [Need, number][]).map(([need, much]) => [`${need[0].toUpperCase()}${need.slice(1)}`, `${much}%`] as const), ...slower === 0 ? [] : [['Works', `${slower}% slower`] as const], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
     note
   };

@@ -195,9 +195,9 @@ test('someone hungry is seen to eat', async () => {
   assert.ok(sim.person(1)!.needs.hunger >= 100);
   const [{ kind, way }] = sim.plan(1)!.jobs;
   assert.equal(kind, 'eat');
-  assert.ok(way === 'fruit' || way === 'grubs');
+  assert.equal(way, 'fruit');
   while (sim.person(1)!.doing === 'eating') sim.tick();
-  assert.equal(sim.person(1)!.needs.hunger, way === 'fruit' ? 66 : 83);
+  assert.equal(sim.person(1)!.needs.hunger, 66);
   sim.free();
 });
 

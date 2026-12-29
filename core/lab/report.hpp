@@ -78,15 +78,14 @@ public:
     /** Torches made to work by, and those put up */
     std::uint64_t torches = 0;
     std::uint64_t lights = 0;
-    // Fruit isn't in any of the rest. How many were planted and eaten, and how much hunger went, with those
-    // and with anything
+    // Fruit isn't in any of the rest. How many were planted and eaten
     std::uint64_t planted = 0;
     std::uint64_t eaten = 0;
     /** Of those, how many they had on them, and how many tiles down that was, from the chest, all told */
     std::uint64_t brought = 0;
     std::uint64_t broughtDown = 0;
-    std::uint64_t fedByFruit = 0;
-    std::uint64_t fed = 0;
+    /** Ticks that each of them was as hungry as anyone gets */
+    std::uint64_t famished = 0;
     /** How many percent longer work took each of them for their needs, added up over every tick */
     std::uint64_t slowed = 0;
     /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
@@ -162,16 +161,12 @@ public:
     for (const auto& [who, way, had] : eating) {
       const auto has = hunger(sim, *sim.person(who));
       if (has >= had) continue; // someone else had it first
-      const auto& how = core::kind(core::Need::hunger).ways[way];
-      const bool fruit = how.thing == core::Tile::fruit;
-      if (how.where == core::Way::Where::carried) {
+      if (core::kind(core::Need::hunger).ways[way].where == core::Way::Where::carried) {
         ++counts.brought;
         counts.broughtDown +=
             static_cast<std::uint64_t>(std::max(0, sim.person(who)->at.y - sim.chestAt().y));
       }
-      counts.fed += had - has;
-      counts.fedByFruit += fruit ? had - has : 0;
-      counts.eaten += fruit ? 1 : 0;
+      ++counts.eaten;
     }
     for (const auto& [who, had] : lighting) {
       const auto has = sim.person(who)->carried.count(core::Tile::torch);
@@ -198,6 +193,7 @@ public:
       auto& known = people[number - 1];
       const auto errand = errandOf(*person);
       counts.slowed += person->levels.slower(sim.now());
+      counts.famished += hunger(sim, *person) == core::kind(core::Need::hunger).most ? 1 : 0;
       known.began |= errand != Errand::nothing;
       if (known.began) ++counts.spent.at(index(errand)).at(index(person->doing));
       const bool trip = onTrip(*person);
@@ -330,8 +326,7 @@ inline void print(const Result& result) {
                counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
   std::println("tools {}\nbenches {}", counts.tools, counts.benches);
-  std::println("planted {}\neaten {}\nfed-by-fruit {}\nfed {}", counts.planted, counts.eaten,
-               counts.fedByFruit, counts.fed);
+  std::println("planted {}\neaten {}\nfamished {}", counts.planted, counts.eaten, counts.famished);
   std::println("brought {}\nbrought-down {}\nstored {}", counts.brought, counts.broughtDown, result.stored);
   std::println("slowed {}\ntrees {}\nlying {}", counts.slowed, result.trees, result.lying);
   std::println("hauled {}", result.hauled);
