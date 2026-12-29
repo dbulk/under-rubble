@@ -30,7 +30,7 @@ TEST_CASE("a report counts a trip home by an open way") {
   for (std::uint32_t i = 0; i < core::personSlots; ++i) sim.order({1, 1, Kind::give, {}, Tile::earth});
   sim.order({1, 1, Kind::dig, {6, top}});
   report::Watcher watcher;
-  while (sim.now() < 200) run(sim, watcher);
+  while (sim.now() < 2000) run(sim, watcher); // as they pick up food first
   REQUIRE(sim.person(1)->jobs.empty());
   const auto& counts = watcher.soFar();
   CHECK(counts.trips == 1);
@@ -41,7 +41,7 @@ TEST_CASE("a report counts a trip home by an open way") {
   CHECK(counts.dugHome == 0);
   CHECK(counts.lost == 0);
   CHECK(counts.placed == 0);
-  CHECK(sim.chest().total() == core::personSlots * core::mostInSlot);
+  CHECK(sim.chest().count(Tile::earth) == core::personSlots * core::mostInSlot);
 }
 
 TEST_CASE("a report accounts for every tile in a crowd, and for all of their time") {

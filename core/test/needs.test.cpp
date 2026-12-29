@@ -901,7 +901,7 @@ TEST_CASE("whoever cuts a tree with work still to do plants one, and keeps enoug
   const Point foot{x + 5, row};
   addTree(sim, foot);
   sim.land().set(foot.x, row + 1, Tile::earth, 99);
-  drop(sim, {foot.x + 6, row}, 5);
+  drop(sim, {foot.x + 6, row}, packs + 1);
   sim.order({sim.now() + 1, 1, Kind::dig, foot});
   sim.order({sim.now() + 1, 1, Kind::dig, {x + 30, row + 1}});
   sim.tick();
