@@ -31,6 +31,18 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 
 // What's loaded has to be something that could happen, as the rules count on it
 
+/** Whether a goal has a way in, and each of them is where one can be, and there once */
+bool possibleOpenings(const Job& goal) {
+  const auto [left, top] = goal.corner;
+  const auto [wide, tall] = goal.size;
+  return !goal.openings.empty() && std::ranges::all_of(goal.openings, [&](const Opening& each) {
+    const auto [x, y] = each.at;
+    if (std::ranges::count(goal.openings, each) != 1) return false;
+    if (each.what == Tile::door) return (x == left - 1 || x == left + wide) && y == top + tall - 1;
+    return each.what == Tile::hatch && x >= left && x < left + wide && (y == top - 1 || y == top + tall);
+  });
+}
+
 bool possible(const Job& job) {
   using Kind = Job::Kind;
   const bool takes =
@@ -46,8 +58,13 @@ bool possible(const Job& job) {
   if (job.kind != Kind::clear && !job.isGoal()) return true;
   // The order of these matters, as sums with a corner out of reach could overflow
   const auto [wide, tall] = job.size;
-  return World::holds(World::placeOf(job.corner.x, job.corner.y)) && wide >= 1 && wide <= longestSide &&
-         tall >= 1 && tall <= longestSide && (job.isGoal() ? fits(job.kind, job.size) : job.clears(job.at));
+  if (!World::holds(World::placeOf(job.corner.x, job.corner.y)) || wide < 1 || wide > longestSide ||
+      tall < 1 || tall > longestSide)
+    return false;
+  if (!job.isGoal()) return job.clears(job.at);
+  // Nothing else goes in the column with a hatch
+  const bool hatched = std::ranges::contains(job.openings, Tile::hatch, &Opening::what);
+  return fits(job.kind, {hatched ? wide - 1 : wide, tall}) && possibleOpenings(job);
 }
 
 bool possible(const Inventory& inventory) {

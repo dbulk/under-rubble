@@ -171,12 +171,12 @@ Refusal Sim::refusal(const Order& order) const {
   if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
     return Refusal::material;
   if (order.kind == Order::Kind::wall && !what.solid) return Refusal::material;
-  const auto goal = goalFor(order.kind);
-  if (goal && (!what.solid || what.digging == 0)) return Refusal::material;
+  const bool builds = !floorsOf(order.kind).empty();
+  if (builds && (!what.solid || what.digging == 0)) return Refusal::material;
   if (orderKinds.at(which).size) {
     const auto [wide, tall] = order.size;
     if (wide > longestSide || tall > longestSide) return Refusal::large;
-    if (wide < 1 || tall < 1 || (goal && !fits(*goal, order.size))) return Refusal::small;
+    if (wide < 1 || tall < 1 || (builds && !fits(order.kind, order.size))) return Refusal::small;
     // So that sums with it can't overflow
     if (!World::holds(World::placeOf(order.at.x, order.at.y))) return Refusal::far;
   }
@@ -190,25 +190,56 @@ Refusal Sim::refusalHere(const Order& order) {
     return kind(world.front(x, y)).solid ? Refusal::solid : Refusal::none;
   }
   if (const auto* who = person(order.person); who == nullptr || !who->alive()) return Refusal::person;
-  if (!goalFor(order.kind)) return Refusal::none;
+  if (floorsOf(order.kind).empty()) return Refusal::none;
   const bool overChest =
       home.x >= x - 1 && home.x <= x + order.size.wide && home.y >= y - 1 && home.y <= y + order.size.tall;
   return overChest ? Refusal::chest : Refusal::none;
 }
 
-Job Sim::goalAt(Job::Kind kind, Point corner, Size size, Tile material) {
-  Job job{.kind = kind, .at = corner, .material = material, .corner = corner, .size = size};
-  const auto open = [&](bool fromRight) {
-    job.fromRight = fromRight;
-    const auto [x, y] = job.door();
-    const auto out = fromRight ? x + 1 : x - 1;
+bool Sim::opensRight(Point corner, Size size) {
+  const auto isRight = [&](const Opening& each) { return each.at.x > corner.x; };
+  // The land may have changed since the others chose
+  for (const auto which : goalsAt(corner)) {
+    const auto& goal = shared[which].goal;
+    const auto door = std::ranges::find(goal.openings, Tile::door, &Opening::what);
+    if (goal.corner == corner && goal.size == size && door != goal.openings.end()) return isRight(*door);
+  }
+  const auto open = [&](bool right) {
+    const auto x = right ? corner.x + size.wide : corner.x - 1, y = corner.y + size.tall - 1;
+    const auto out = right ? x + 1 : x - 1;
     const auto* there = world.thingAt(x, y);
     if (there != nullptr && there->what == Tile::door) return 3;
     return (blocked(world, {out, y}) ? 0 : 1) + (blocked(world, {out, y - 1}) ? 0 : 1);
   };
   const auto toLeft = open(false);
-  job.fromRight = open(true) > toLeft;
-  return job;
+  return open(true) > toLeft;
+}
+
+std::vector<Job> Sim::partsAt(std::span<const Job::Kind> floors, Point corner, Size size, Tile material) {
+  std::vector<Job> parts;
+  const auto count = static_cast<std::int32_t>(floors.size());
+  auto under = corner.y + size.tall; // the row that each stands on
+  bool right = false;
+  for (std::int32_t floor = 0; floor < count; ++floor) {
+    const Size inside{size.wide, tallOf(floor, count, size.tall)};
+    const Point top{corner.x, under - inside.tall};
+    Job part{.kind = floors[static_cast<std::size_t>(floor)],
+             .at = top,
+             .material = material,
+             .corner = top,
+             .size = inside};
+    if (floor == 0) {
+      right = opensRight(top, inside);
+      part.openings.push_back({Tile::door, {right ? top.x + size.wide : top.x - 1, under - 1}});
+    }
+    // On the side away from the door
+    const auto across = right ? top.x : top.x + size.wide - 1;
+    if (floor > 0) part.openings.push_back({Tile::hatch, {across, under}});
+    if (floor + 1 < count) part.openings.push_back({Tile::hatch, {across, top.y - 1}});
+    parts.push_back(std::move(part));
+    under = top.y - 1;
+  }
+  return parts;
 }
 
 bool Sim::order(const Order& order) {
@@ -228,10 +259,8 @@ Sim::Preview Sim::preview(const Order& order) {
     if (order.person > 0 && order.person <= people.size() + static_cast<std::size_t>(joining))
       found.why = Refusal::none;
   }
-  if (const auto kind = goalFor(order.kind)) {
-    const auto goal = goalAt(*kind, order.at, order.size, order.material);
-    found.door = goal.door();
-    if (goal.kind == Job::Kind::house) found.hatch = goal.floor(0).hatch();
+  for (const auto& part : partsAt(floorsOf(order.kind), order.at, order.size, order.material)) {
+    for (const auto& [what, at] : part.openings) (what == Tile::door ? found.door : found.hatch) = at;
   }
   return found;
 }
@@ -319,8 +348,8 @@ void Sim::obey(const Order& order) {
   case Order::Kind::build:
   case Order::Kind::home:
   case Order::Kind::house:
-    if (const auto kind = goalFor(order.kind))
-      pursue(person, order.person, goalAt(*kind, order.at, order.size, order.material));
+    for (const auto& part : partsAt(floorsOf(order.kind), order.at, order.size, order.material))
+      pursue(person, order.person, part);
     break;
   case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
     person.jobs.push_back(
@@ -972,7 +1001,7 @@ void Sim::replant(Person& person, std::uint32_t number, Point cut) {
     for (std::int32_t away = 0; away <= plantingReach; ++away) {
       for (const auto x : {cut.x - away, cut.x + away}) {
         const auto foot = away == 0 ? cut : footIn(x);
-        const Job job{.kind = Job::Kind::place, .at = foot, .material = Tile::fruit};
+        Job job{.kind = Job::Kind::place, .at = foot, .material = Tile::fruit};
         // Not where they're about to dig, or to clear a room
         const Point under{foot.x, foot.y + 1}, over{foot.x, foot.y - 1};
         const bool wanted = std::ranges::any_of(person.jobs, [&](const Job& each) {
@@ -1288,7 +1317,7 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     // They may go through a room, and mend it after if they're building it, but they'd rather go around.
     // Until it has a door, that's only what someone put there.
     const bool built = takes > 0 && std::ranges::any_of(rooms, [&](const Job& each) {
-                         return each.keeps(at) && (world.changedBy(at.x, at.y) != 0 || hasDoor(each));
+                         return each.keeps(at) && (world.changedBy(at.x, at.y) != 0 || isDoor(wayIn(each)));
                        });
     const bool holding = takes > 0 && std::ranges::contains(footings, at);
     return built || holding ? takes + mending : takes;
@@ -1468,6 +1497,12 @@ void Sim::choose(Person& person, std::uint32_t number) {
           auto& each = shared[which];
           if (each.goal.isSame(goal)) each.from = ticks + tryAgain;
         }
+        // And on what they'd have got to through it
+        std::erase_if(person.jobs, [&, given = goal](const Job& job) {
+          const auto* below = job.isUnderway() ? partBelow(job) : nullptr;
+          while (below != nullptr && !below->goal.isSame(given)) below = partBelow(below->goal);
+          return below != nullptr;
+        });
         startOver(person);
       }
       continue;

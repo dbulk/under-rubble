@@ -50,7 +50,7 @@ constexpr std::span<const Care> caresOf(Role role) {
 constexpr bool seesTo(Role role, Job::Kind goal) {
   switch (role) {
   case Role::none: return false;
-  case Role::builder: return goal == Job::Kind::build || goal == Job::Kind::home || goal == Job::Kind::house;
+  case Role::builder: return goal == Job::Kind::build || goal == Job::Kind::home || goal == Job::Kind::hall;
   }
   return false;
 }

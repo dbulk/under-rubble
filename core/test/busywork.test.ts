@@ -25,7 +25,7 @@ for (const reopened of [false, true]) {
       const y = ground(sim, x) - 5;
       sim.order({ tick: sim.now() + 1, person: 2, kind: 'house', x, y, material: 'earth', size: { wide: 5, tall: 5 } });
       const whole = () => [y, y + 4].every(floor => sim.roomAt(x, floor) !== undefined);
-      const building = () => sim.plan(2)!.jobs.some(({ kind }) => kind === 'house');
+      const building = () => sim.plan(2)!.jobs.some(({ kind }) => kind === 'hall' || kind === 'home');
       run(2);
       while (building() && sim.now() < 10000) run(1);
       assert.ok(whole(), `seed ${seed}`);

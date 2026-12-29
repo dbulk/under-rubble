@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
 using core::Point;
 using core::Role;
@@ -142,8 +143,8 @@ TEST_CASE("a hole in a finished home is closed, and its door and its bed put bac
     auto sim = crowd(seed, 2, 1);
     until(sim, [&] { return sim.finished().size() == 2 && !builds(sim, 1); });
     const auto goal = sim.finished().front();
-    const auto door = goal.door();
-    const Point wall{goal.fromRight ? goal.corner.x - 1 : goal.corner.x + goal.size.wide, door.y - 1};
+    const auto door = goal.openings.front().at;
+    const Point wall{door.x > goal.corner.x ? goal.corner.x - 1 : goal.corner.x + goal.size.wide, door.y - 1};
     const Point roof{goal.corner.x + 1, goal.corner.y - 1};
     for (const auto at : {wall, roof}) {
       breakInto(sim, 2, at);
@@ -173,7 +174,7 @@ TEST_CASE("nobody mends a home unless they're a builder") {
   auto sim = crowd(1, 2, 1);
   until(sim, [&] { return sim.finished().size() == 2 && !builds(sim, 1); });
   setRole(sim, 1, Role::none);
-  breakInto(sim, 2, sim.finished().front().door());
+  breakInto(sim, 2, sim.finished().front().openings.front().at);
   run(sim, 3000);
   CHECK_FALSE(allWhole(sim));
 }
@@ -203,6 +204,94 @@ TEST_CASE("a new goal takes the place of one it can't be with, and not of one it
   CHECK(ask(Kind::home, {12, row}, {5, 3}) == 2);     // the same room, with more in it
   CHECK(ask(Kind::home, {12, row + 4}, {5, 3}) == 3); // whose roof is the other's floor
   CHECK(ask(Kind::home, {14, row + 1}, {5, 3}) == 1);
+}
+
+namespace {
+
+/** An order to make a house, and until it's done */
+void makeHouse(Sim& sim, Point corner, core::Size size) {
+  sim.order({sim.now() + 1, 1, Kind::house, corner, Tile::earth, size});
+  until(sim, [&] { return sim.finished().size() == 2 && !builds(sim, 1); });
+}
+
+}
+
+TEST_CASE("a house is two parts, which are joined at a hatch that both have") {
+  auto sim = crowd(1, 1, 0);
+  const core::Size size{5, 6};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  sim.order({sim.now() + 1, 1, Kind::house, corner, Tile::earth, size});
+  const auto [why, door, hatch] = sim.preview({sim.now() + 1, 1, Kind::house, corner, Tile::earth, size});
+  sim.tick();
+  REQUIRE(sim.goals().size() == 2);
+  const auto& lower = sim.goals().front().goal;
+  const auto& upper = sim.goals().back().goal;
+  CHECK(lower.kind == core::Job::Kind::hall);
+  CHECK(upper.kind == core::Job::Kind::home);
+  CHECK(upper.corner == corner);
+  CHECK(upper.size.tall == 2);
+  CHECK(lower.corner == Point{corner.x, corner.y + 3}); // with a row between them
+  CHECK(lower.size.tall == 3);
+  REQUIRE(door);
+  REQUIRE(hatch);
+  if (!door || !hatch) return;
+  CHECK(lower.openings == std::vector<core::Opening>{{Tile::door, *door}, {Tile::hatch, *hatch}});
+  CHECK(upper.openings == std::vector<core::Opening>{{Tile::hatch, *hatch}});
+  CHECK_FALSE(lower.clashes(upper));
+  // A room with no hatch in its roof shuts the one in the floor over it, so it takes the place of both
+  sim.order({sim.now() + 1, 1, Kind::build, lower.corner, Tile::earth, lower.size});
+  sim.tick();
+  CHECK(sim.goals().size() == 1);
+}
+
+TEST_CASE("a house with its door gone has a floor that's broken, and one that's still a home") {
+  auto sim = crowd(1, 2, 0);
+  const core::Size size{5, 5};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  makeHouse(sim, corner, size);
+  const auto door = sim.goals().front().goal.openings.front().at;
+  breakInto(sim, 2, door);
+  REQUIRE(sim.finished().size() == 1);
+  CHECK(sim.finished().front().kind == core::Job::Kind::home);
+  CHECK_FALSE(sim.goals().back().broken);
+  setRole(sim, 1, Role::builder);
+  until(sim, [&] { return allWhole(sim); });
+  CHECK(sim.goals().size() == 2);
+  CHECK(sim.land().thingAt(door.x, door.y) != nullptr);
+}
+
+TEST_CASE("a hatch that's lost breaks both floors, and is put back once") {
+  auto sim = crowd(1, 1, 0);
+  const core::Size size{5, 5};
+  const Point corner{12, core::surface(1, 12) - size.tall};
+  makeHouse(sim, corner, size);
+  const auto hatch = sim.goals().back().goal.openings.front().at;
+  sim.land().set(hatch.x, hatch.y, Tile::air, 1);
+  sim.tick();
+  for (const auto& each : sim.goals()) CHECK(each.broken);
+  CHECK(sim.finished().size() == 2); // as they can still be slept in
+  setRole(sim, 1, Role::builder);
+  until(sim, [&] { return allWhole(sim); });
+  CHECK(sim.land().front(hatch.x, hatch.y) == Tile::hatch);
+}
+
+TEST_CASE("builders finish a house that was left, from the bottom up") {
+  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 2, 0);
+    const core::Size size{4, 5};
+    const Point corner{12, core::surface(seed, 12) - size.tall};
+    sim.order({sim.now() + 1, 1, Kind::house, corner, Tile::earth, size});
+    sim.tick();
+    sim.order({sim.now() + 1, 1, Kind::stop, {}});
+    for (const auto each : {1U, 2U}) setRole(sim, each, Role::builder);
+    until(sim, [&] {
+      const auto& goals = sim.goals();
+      REQUIRE((goals[0].done() || !goals[1].done()));
+      return goals[0].done() && goals[1].done();
+    });
+    CHECK(sim.roomAt(corner).has_value());
+  }
 }
 
 TEST_CASE("a stone home with no stone in the chest is left until there's some, and an earth one made") {

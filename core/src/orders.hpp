@@ -45,8 +45,8 @@ struct Order {
    * out of the main chest. Build is a goal: a room of this size inside, with a floor, walls, a roof, a wall
    * behind and a door, made of whatever is there and the material for the rest, which they get for
    * themselves. Home is a goal made of that one: the same room, with a bed and a torch in it. Gather has
-   * them find a slotful of what's in the ground, or of wood, and bring it to the main chest. House is a
-   * goal of two floors within this size, a room under a home, with a hatch and a ladder between. Pick has
+   * them find a slotful of what's in the ground, or of wood, and bring it to the main chest. House is two
+   * goals, a floor each within this size, a room under a home, with a hatch and a ladder between. Pick has
    * them pick up everything that lies loose in a tile. Role sets what they do by themselves from then on,
    * until it's set again, and leaves their jobs as they are. Saves hold these: add to the end, and to
    * orderKinds below, which is all that the lab and saves need. */
