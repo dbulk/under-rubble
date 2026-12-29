@@ -58,6 +58,7 @@ void World::set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
   const auto was = chunk.front.get(at(x, y));
   if (was == tile) return;
   chunk.front.set(at(x, y), tile);
+  touched.push_back({x, y});
   chunk.changedBy.set(at(x, y), who);
   ++chunk.changes;
   if (bears(was) == bears(tile)) return;
@@ -68,6 +69,7 @@ void World::setBack(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who
   auto& chunk = find(placeOf(x, y));
   if (chunk.back.get(at(x, y)) == tile) return;
   chunk.back.set(at(x, y), tile);
+  touched.push_back({x, y});
   chunk.changedBy.set(at(x, y), who);
   ++chunk.changes;
 }
@@ -89,6 +91,7 @@ const Thing* World::thingAt(std::int32_t x, std::int32_t y) {
 void World::put(const Thing& thing) {
   auto& chunk = find(placeOf(thing.x, thing.y));
   chunk.things.push_back(thing);
+  touched.push_back({thing.x, thing.y});
   ++chunk.changes;
   list(thing);
 }
@@ -103,6 +106,7 @@ void World::take(std::int32_t x, std::int32_t y) {
   const auto* thing = thingAt(x, y);
   if (thing == nullptr) return;
   auto& chunk = find(placeOf(thing->x, thing->y));
+  touched.push_back({thing->x, thing->y});
   std::erase_if(byKind.at(static_cast<std::size_t>(thing->what)),
                 [x, y](const Thing& each) { return each.covers(x, y); });
   std::erase_if(chunk.things, [x, y](const Thing& each) { return each.covers(x, y); });

@@ -12,14 +12,6 @@
 
 namespace core {
 
-/** Which tile, with y going down */
-struct Point {
-  std::int32_t x = 0;
-  std::int32_t y = 0;
-  bool operator==(const Point&) const = default;
-  void fields(this auto& self, auto& visit) { visit(self.x, self.y); }
-};
-
 inline constexpr std::uint32_t walking = 3; // ticks a tile
 inline constexpr std::uint32_t falling = 1;
 inline constexpr std::uint32_t placing = 3; // ticks

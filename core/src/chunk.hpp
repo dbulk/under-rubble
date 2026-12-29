@@ -14,6 +14,14 @@
 
 namespace core {
 
+/** Which tile, with y going down */
+struct Point {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  bool operator==(const Point&) const = default;
+  void fields(this auto& self, auto& visit) { visit(self.x, self.y); }
+};
+
 inline constexpr std::int32_t chunkSize = 32;
 inline constexpr std::size_t chunkTiles = std::size_t{chunkSize} * chunkSize;
 

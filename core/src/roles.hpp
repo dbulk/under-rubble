@@ -45,6 +45,16 @@ constexpr std::span<const Care> caresOf(Role role) {
   return {};
 }
 
+/** Whether a role is to finish a goal of the society's that isn't as it should be, or to mend it. They do so
+ * before they start on anything new. */
+constexpr bool seesTo(Role role, Job::Kind goal) {
+  switch (role) {
+  case Role::none: return false;
+  case Role::builder: return goal == Job::Kind::build || goal == Job::Kind::home || goal == Job::Kind::house;
+  }
+  return false;
+}
+
 static_assert([] {
   for (std::uint8_t i = 0; i <= static_cast<std::uint8_t>(lastOf(Role{})); ++i) {
     const auto possible = [](const Care& care) {

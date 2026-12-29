@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace core {
@@ -119,12 +120,19 @@ public:
   }
   static constexpr Place placeOf(std::int32_t x, std::int32_t y) { return {x >> 5, y >> 5}; }
 
+  /** Where a tile, a wall behind or a thing has changed since the last time this was asked, some of it maybe
+   * more than once. A thing is only at its bottom left. */
+  [[nodiscard]] std::vector<Point> takeTouched() { return std::exchange(touched, {}); }
+
 private:
   std::uint64_t seed;
   std::unordered_map<Place, Chunk, Spread> chunks;
   /** What's in the chunks' own lists, by what it is, so that nobody has to go through them all to find one.
    * It can be worked out again, so it isn't hashed or saved. */
   std::array<std::vector<Thing>, kinds.size()> byKind;
+
+  /** It's emptied at the end of every tick, so it isn't hashed or saved */
+  std::vector<Point> touched;
 
   /** The last chunk found, as what's asked for next is nearly always in it too. Null once it may be gone. */
   Chunk* last = nullptr;
