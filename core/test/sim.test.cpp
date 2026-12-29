@@ -2328,7 +2328,7 @@ TEST_CASE(
   build(sim, corner, size, Tile::planks, 1, Kind::home);
   REQUIRE(furnished(sim, corner, size));
   REQUIRE(sim.finished().size() == 1);
-  const auto door = sim.finished().front().door();
+  const auto door = sim.finished().front().openings.front().at;
   const auto side = door.x < corner.x ? corner.x + size.wide : corner.x - 1; // the wall away from it
   const Point beyond{door.x < corner.x ? side + 6 : side - 6, corner.y + 1};
   const Point in{corner.x + 2, corner.y + 1};
@@ -2715,7 +2715,7 @@ TEST_CASE("alone they make a home of earth, which is done without a torch when t
       const core::Size size{5, 5};
       const Point corner{-9, core::surface(seed, -9) - size.tall};
       build(sim, corner, size, Tile::earth, 1, goal);
-      CHECK(sim.finished().size() == 1);
+      CHECK(sim.finished().size() == (goal == Kind::house ? 2 : 1)); // a goal for each floor
       CHECK(sim.land().all(Tile::bed).size() == 1);
       CHECK(sim.land().all(Tile::torch).empty());
       CHECK(miner(sim).gaveUp.tick == 0);

@@ -33,7 +33,7 @@ export function drawPreview (context: CanvasRenderingContext2D, { across, down, 
   const inside = box(x, y, wide, tall);
   const hasWalls = (ORDERS[kind] as readonly string[]).includes('material');
   context.save();
-  context.fillStyle = context.strokeStyle = told?.refused ? REFUSED : JOB_COLORS[kind as 'clear' | 'build' | 'home' | 'house'];
+  context.fillStyle = context.strokeStyle = told?.refused ? REFUSED : JOB_COLORS[kind === 'house' ? 'hall' : kind as 'clear' | 'build' | 'home'];
   context.lineWidth = Math.max(1, scale / 10);
   context.globalAlpha = 0.2;
   context.fillRect(...inside);

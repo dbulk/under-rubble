@@ -361,7 +361,7 @@ TEST_CASE("a bed in a house is better than one by itself, until it's no longer a
   CHECK(sim.person(1)->at == housed);
 
   // Without its door it's a bed like any other, which they notice
-  const auto door = sim.finished().front().door();
+  const auto door = sim.finished().front().openings.front().at;
   sim.order({sim.now() + 1, 0, Kind::join, {door.x, door.y}});
   sim.order({sim.now() + 2, 2, Kind::dig, door});
   until(sim, [&] { return sim.finished().empty(); });

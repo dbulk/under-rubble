@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -125,7 +126,8 @@ std::optional<Job> Sim::unfinished(const Person& person) {
   for (const auto which : unmet) {
     const auto& each = shared[which];
     if (ticks < each.from || !seesTo(person.role, each.goal.kind)) continue;
-    found.emplace_back(stepsLeft(person.at, each.goal.door()), &each.goal);
+    if (const auto* below = partBelow(each.goal); below != nullptr && !below->done()) continue;
+    found.emplace_back(stepsLeft(person.at, wayIn(each.goal)), &each.goal);
   }
   std::ranges::stable_sort(found, std::ranges::less{}, [](const auto& each) { return each.first; });
   if (found.empty()) return std::nullopt;
@@ -164,19 +166,15 @@ void Sim::takeOn(Person& person, std::uint32_t number) {
   for (const auto& [much, care] : wanted) {
     const auto corner = siteFor(care->size);
     if (!corner) continue;
-    pursue(person, number, goalAt(care->goal, *corner, care->size, care->material));
+    for (const auto& part : partsAt(std::span(&care->goal, 1), *corner, care->size, care->material))
+      pursue(person, number, part);
     return;
   }
 }
 
 void Sim::pursue(Person& person, std::uint32_t number, Job goal) {
   goal.left = UINT32_MAX;
-  // The land may have changed since the others chose a side for the door
   const auto near = goalsNear(goal);
-  const auto there = std::ranges::find_if(near, [&](auto each) {
-    return shared[each].goal.corner == goal.corner && shared[each].goal.size == goal.size;
-  });
-  if (there != near.end()) goal.fromRight = shared[*there].goal.fromRight;
   if (std::ranges::none_of(near, [&](auto each) { return shared[each].goal.isSame(goal); })) {
     if (std::ranges::any_of(near, [&](auto each) { return shared[each].goal.clashes(goal); })) {
       std::erase_if(shared, [&goal](const Shared& each) { return each.goal.clashes(goal); });

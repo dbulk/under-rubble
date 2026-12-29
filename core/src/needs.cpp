@@ -47,12 +47,6 @@ std::uint32_t packsOf(Tile what) {
   return most;
 }
 
-/** Each floor of what a goal made, as a goal of its own */
-std::vector<Job> floorsOf(const Job& goal) {
-  if (goal.kind != Job::Kind::house) return {goal};
-  return {goal.floor(0), goal.floor(1)};
-}
-
 }
 
 Levels Sim::arriving(std::uint32_t number) const {
@@ -204,13 +198,12 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
     case Way::Where::indoors:
       for (const auto& each : shared) {
         if (!each.done()) continue;
-        for (const auto& floor : floorsOf(each.goal)) {
-          for (auto x = floor.corner.x; x < floor.corner.x + floor.size.wide; ++x) {
-            const Point at{x, floor.corner.y + floor.size.tall - 1};
-            consider(at, [&] {
-              return !blocked(world, at) && stands(world, at) && world.thingAt(at.x, at.y) == nullptr;
-            });
-          }
+        const auto& [corner, size] = std::tie(each.goal.corner, each.goal.size);
+        for (auto x = corner.x; x < corner.x + size.wide; ++x) {
+          const Point at{x, corner.y + size.tall - 1};
+          consider(at, [&] {
+            return !blocked(world, at) && stands(world, at) && world.thingAt(at.x, at.y) == nullptr;
+          });
         }
       }
       break;

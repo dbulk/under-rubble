@@ -53,30 +53,15 @@ std::vector<Point> shellOf(const Job& job) {
 
 }
 
-Point Job::door() const {
-  return {fromRight ? corner.x + size.wide : corner.x - 1, corner.y + size.tall - 1};
-}
-
-Job Job::floor(std::int32_t up) const {
-  auto one = *this;
-  one.kind = Kind::build;
-  one.size.tall = tallOf(up, size.tall);
-  one.corner.y = up == 0 ? corner.y + size.tall - one.size.tall : corner.y;
-  one.at = one.corner;
-  one.above = up == 0;
-  one.below = up != 0;
-  return one;
-}
-
-std::optional<Point> Job::hatch() const {
-  if (!above) return std::nullopt;
-  return Point{fromRight ? corner.x : corner.x + size.wide - 1, corner.y - 1};
-}
-
 bool Job::doorway(Point tile) const {
-  const auto foot = door();
-  return isGoal() && !below && tile.x == foot.x && tile.y <= foot.y &&
-         tile.y > foot.y - core::kind(Tile::door).tall;
+  return std::ranges::any_of(openings, [tile](const Opening& each) {
+    return each.what == Tile::door && tile.x == each.at.x && tile.y <= each.at.y &&
+           tile.y > each.at.y - core::kind(Tile::door).tall;
+  });
+}
+
+bool Job::hatchway(Point tile) const {
+  return std::ranges::contains(openings, Opening{.what = Tile::hatch, .at = tile});
 }
 
 bool Job::covers(Point tile) const {
@@ -85,29 +70,55 @@ bool Job::covers(Point tile) const {
   return isGoal() && (inside || around(*this, tile));
 }
 
-bool Job::keeps(Point tile) const {
-  if (kind == Kind::house && floor(0).keeps(tile)) return true; // with what's between the floors
-  return isGoal() && around(*this, tile) && !doorway(tile);
-}
+bool Job::keeps(Point tile) const { return isGoal() && around(*this, tile) && !doorway(tile); }
 
 bool Job::clashes(const Job& other) const {
-  if (corner == other.corner && size == other.size)
-    return fromRight != other.fromRight || (kind == Kind::house) != (other.kind == Kind::house);
+  if (corner == other.corner && size == other.size) return openings != other.openings;
   const bool within = corner.x <= other.corner.x + other.size.wide &&
                       other.corner.x <= corner.x + size.wide &&
                       corner.y <= other.corner.y + other.size.tall && other.corner.y <= corner.y + size.tall;
-  // Two may share a wall, but not one with a door in it
-  const auto shuts = [](const Job& one, const Job& door) {
-    const auto [x, y] = door.door();
-    return one.keeps({x, y}) || one.keeps({x, y - 1});
+  // Two may share a wall, but not one with an opening in it that only one of them has
+  const auto shuts = [](const Job& one, const Job& open) {
+    return std::ranges::any_of(open.openings, [&one](const Opening& each) {
+      const auto tall = isThing(each.what) ? core::kind(each.what).tall : 1;
+      for (auto up = 0; up < tall; ++up) {
+        const Point tile{each.at.x, each.at.y - up};
+        if (one.keeps(tile) && !one.hatchway(tile)) return true;
+      }
+      return false;
+    });
   };
   return within || shuts(*this, other) || shuts(other, *this);
 }
 
-bool Sim::hasDoor(const Job& job) {
-  const auto at = job.door();
+bool Sim::isDoor(Point at) {
   const auto* thing = world.thingAt(at.x, at.y);
   return thing != nullptr && thing->what == Tile::door && Point{thing->x, thing->y} == at;
+}
+
+bool Sim::hasDoors(const Job& goal) {
+  return std::ranges::all_of(
+      goal.openings, [this](const Opening& each) { return each.what != Tile::door || isDoor(each.at); });
+}
+
+const Shared* Sim::partBelow(const Job& part) const {
+  if (std::ranges::contains(part.openings, Tile::door, &Opening::what)) return nullptr;
+  for (const auto& way : part.openings) {
+    if (way.at.y < part.corner.y) continue; // it's in the roof
+    for (const auto which : goalsAt(way.at)) {
+      const auto& goal = shared[which].goal;
+      if (goal.corner.y > way.at.y && std::ranges::contains(goal.openings, way)) return &shared[which];
+    }
+  }
+  return nullptr;
+}
+
+Point Sim::wayIn(const Job& goal) const {
+  const auto* part = &goal;
+  while (const auto* below = partBelow(*part)) part = &below->goal; // which ends, as each is further down
+  const auto door = std::ranges::find(part->openings, Tile::door, &Opening::what);
+  if (door != part->openings.end()) return door->at;
+  return std::ranges::max(part->openings, {}, [](const Opening& each) { return each.at.y; }).at;
 }
 
 std::optional<Room> Sim::roomAt(Point at) {
@@ -252,7 +263,7 @@ std::vector<Point> Sim::strayLadders(const Job& goal, std::uint32_t by) {
   }
   if (found.empty()) return found;
   const auto out = [&](bool ladders) {
-    return search.find(world, goal.door(), home, [&](Point at) { return reaches(world, at, home); }, ladders);
+    return search.find(world, wayIn(goal), home, [&](Point at) { return reaches(world, at, home); }, ladders);
   };
   if (out(false)) return found;
   const auto way = out(true);
@@ -269,8 +280,7 @@ std::vector<Point> Sim::strayLadders(const Job& goal, std::uint32_t by) {
   return found;
 }
 
-void Sim::addLack(const Job& whole, const Want& want, Lack& lack) {
-  const auto goal = whole.kind == Job::Kind::house ? whole.floor(want.floor) : whole;
+void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
   using Kind = Job::Kind;
   using What = Want::What;
   const auto [left, top] = goal.corner;
@@ -301,18 +311,21 @@ void Sim::addLack(const Job& whole, const Want& want, Lack& lack) {
       const Point beside{std::clamp(at.x, left, right), at.y}, over{at.x, std::clamp(at.y, top, bottom)};
       return beside.x != at.x && over.y != at.y && blocked(world, beside) && blocked(world, over);
     };
-    const auto isHatch = [&](Point at) {
-      const auto across = goal.fromRight ? left : right;
-      return at.x == across && ((goal.above && at.y == top - 1) || (goal.below && at.y == bottom + 1));
-    };
     for (const auto at : shellOf(goal)) {
-      if (isHatch(at)) {
+      if (goal.hatchway(at)) {
         if (world.front(at.x, at.y) != Tile::hatch) add(put(at, Tile::hatch));
       } else if (!blocked(world, at) && !closedOff(at))
         add(put(at, goal.material));
     }
     break;
   }
+  case What::doored:
+    for (const auto& [what, foot] : goal.openings) {
+      if (what != Tile::door || isDoor(foot)) continue;
+      const auto lower = put(foot, Tile::door), upper = put({foot.x, foot.y - 1}, Tile::door);
+      add(lower.kind == Kind::place && upper.kind == Kind::dig ? upper : lower);
+    }
+    break;
   case What::open:
     eachInside([&](Point at) {
       if (inTheWay(at) && core::kind(world.front(at.x, at.y)).digging > 0) add({.kind = Kind::dig, .at = at});
@@ -329,8 +342,9 @@ void Sim::addLack(const Job& whole, const Want& want, Lack& lack) {
     });
     break;
   case What::laddered:
-    if (const auto wayUp = goal.hatch()) {
-      for (Point at{wayUp->x, bottom}; at.y >= top; --at.y) {
+    for (const auto& [what, wayUp] : goal.openings) {
+      if (what != Tile::hatch || wayUp.y > top) continue;
+      for (Point at{wayUp.x, bottom}; at.y >= top; --at.y) {
         if (world.front(at.x, at.y) != Tile::ladder) add(put(at, Tile::ladder));
       }
     }
@@ -347,13 +361,6 @@ void Sim::addLack(const Job& whole, const Want& want, Lack& lack) {
     });
     break;
   case What::has: {
-    if (want.thing == Tile::door) {
-      if (goal.below || hasDoor(goal)) break; // as they come up by the hatch
-      const auto foot = goal.door();
-      const auto lower = put(foot, Tile::door), upper = put({foot.x, foot.y - 1}, Tile::door);
-      add(lower.kind == Kind::place && upper.kind == Kind::dig ? upper : lower);
-      break;
-    }
     // Any spot will do, from the top, so that a torch goes up on the wall
     bool there = false;
     std::vector<Job> spots;
@@ -374,9 +381,7 @@ void Sim::addLack(const Job& whole, const Want& want, Lack& lack) {
                     .material = goal.material,
                     .corner = goal.corner,
                     .size = goal.size,
-                    .fromRight = goal.fromRight,
-                    .above = goal.above,
-                    .below = goal.below};
+                    .openings = goal.openings};
     if (!achieved(inner)) add(inner);
     break;
   }
@@ -395,6 +400,17 @@ bool Sim::achieved(const Job& goal) {
 Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
   auto& goal = person.jobs.front();
   if (goal.left != 0) {
+    // They'd only have to break into it, or climb up from outside, with nothing under it that they can use
+    if (const auto* below = goal.part == Job::Part::work ? partBelow(goal) : nullptr; below != nullptr) {
+      auto first = below->goal;
+      const bool known = below->done() && !below->broken;
+      if (!achieved(first)) {
+        first.part = Job::Part::step;
+        first.left = UINT32_MAX;
+        return {.what = Next::What::step, .step = first};
+      }
+      if (!known) remember(first); // as it may be they who have just mended it
+    }
     const auto next = towards(person, number);
     if (goal.part == Job::Part::step || next.what != Next::What::done) return next;
     remember(goal);
@@ -404,7 +420,7 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
 }
 
 void Sim::remember(const Job& goal) {
-  if (!hasDoor(goal)) return;
+  if (!hasDoors(goal)) return;
   const auto near = goalsNear(goal);
   const auto same = std::ranges::find_if(near, [&](auto each) { return shared[each].goal.isSame(goal); });
   auto which = static_cast<std::uint32_t>(shared.size());
@@ -481,7 +497,7 @@ void Sim::inspect() {
     for (const auto which : goalsAt(at)) {
       auto& each = shared[which];
       if (!each.done() || !each.goal.covers(at)) continue;
-      if (!hasDoor(each.goal)) {
+      if (!hasDoors(each.goal)) {
         each.goal.left = UINT32_MAX;
         each.broken = false;
       } else if (!each.broken) {
@@ -518,9 +534,19 @@ Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {
   std::vector<Job> ladders;
   for (const auto at : strayLadders(goal, number))
     ladders.push_back({.kind = Job::Kind::dig, .at = at, .part = Job::Part::step});
+  // Those in the parts below first, as without the ones outside they may not get back in
+  const auto isBelow = [&](const Job& ladder) {
+    for (const auto* below = partBelow(goal); below != nullptr; below = partBelow(below->goal)) {
+      if (below->goal.covers(ladder.at)) return true;
+    }
+    return false;
+  };
+  const auto outside = std::ranges::stable_partition(ladders, isBelow);
   // The furthest from the door first, as the others may be how they get there and back. It isn't worth making
   // a way to one.
-  const auto next = nearest(person, ladders, goal.door());
+  const auto door = wayIn(goal);
+  auto next = nearest(person, std::span(ladders.begin(), outside.begin()), door);
+  if (!next) next = nearest(person, std::span(outside), door);
   if (!next || ++goal.tries > mostTidying) return {.what = Next::What::done};
   return stepTo(person, *next);
 }
@@ -532,8 +558,9 @@ void Sim::pullUp(Person& person, std::uint32_t number, Point from) {
   if (goal == person.jobs.end() || person.at.x == from.x || climbs(world, from) ||
       world.front(top.x, top.y) != Tile::ladder)
     return;
-  const auto beyond = goal->fromRight ? goal->corner.x - 1 : goal->corner.x + goal->size.wide;
-  const bool behind = goal->fromRight ? from.x <= beyond : from.x >= beyond;
+  const bool fromRight = isFromRight(*goal);
+  const auto beyond = fromRight ? goal->corner.x - 1 : goal->corner.x + goal->size.wide;
+  const bool behind = fromRight ? from.x <= beyond : from.x >= beyond;
   if (!behind || std::abs(from.x - beyond) > surroundings || world.changedBy(top.x, top.y) != number) return;
   bool used = taken(from, number);
   for (auto y = top.y; climbs(world, {top.x, y}); ++y) used |= taken({top.x, y}, number);
@@ -640,8 +667,9 @@ Sim::Next Sim::towards(Person& person, std::uint32_t number) {
   // From inside they can get to all of it, with a ladder for what's high up
   if (!inside(person.at)) {
     std::optional<Point> entry;
+    const bool fromRight = isFromRight(goal);
     for (auto in = 0; in < wide; ++in) {
-      Point at{goal.fromRight ? right - in : left + in, bottom};
+      Point at{fromRight ? right - in : left + in, bottom};
       while (at.y > top && blocked(world, at)) --at.y;
       if (blocked(world, at)) continue;
       if (!entry) entry = at;

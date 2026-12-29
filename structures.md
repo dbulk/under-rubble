@@ -35,7 +35,7 @@ What Dave sees, and why, from the code:
 - [x] Too many on one house. Two shared each small home. Now it's one (#95).
 - [ ] Too far apart. Sites are at least 4 columns apart (`apart` in `core/src/roles.cpp`), on ground that's nearly level.
 - [ ] Never stacked. Builders only know a home of one floor on the ground. `house` has two, and is only ever ordered.
-- [ ] One door. A goal has one, on the side that `fromRight` says, and `above` and `below` are special cases for a hatch.
+- [ ] One door. A goal can list as many openings as it likes now, but nobody gives a building more than one door yet.
 - [ ] Sky bridges that are a mess and no way to get around. Probably what's placed to cross a gap or to climb, and left there. To be confirmed by watching a crowd.
 
 ## What a street looks like
@@ -58,7 +58,7 @@ The hatch on top is a way onto the roof, and where the next floor goes.
 
 Each is about one PR, and is judged by a picture of a town that a crowd built by itself, as well as by tests.
 
-1. **Parts and openings.** A goal lists its openings, in place of `fromRight`, `above` and `below`, and is mended a part at a time. Nothing looks different yet. Done when `build`, `home` and `house` are made of them and come out as before.
+1. **Parts and openings.** Done. Each goal is one part that lists its openings, and a house is two of them. See "Parts and openings" in [how it works](how-it-works.md).
 2. **Growing.** Builders add a part at an opening before they start somewhere new: a floor on a tower, or a tower beside a stairwell. Done when 30 people live in a few towers with a door and a hatch at every floor, and can get to every bed without digging.
 3. **The same for ways underground.** Shafts and tunnels are parts, dug by miners, with ladders. Done when a mine is a shaft with tunnels off it, mended like a house, and with no new code for how anyone chooses or mends.
 4. **No litter.** What's placed on the way somewhere is taken back, or becomes part of a structure if others use it. Done when a crowd's town has no bridges to nowhere.

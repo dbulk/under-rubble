@@ -26,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 33;
+inline constexpr std::uint32_t saveVersion = 34;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -34,6 +34,16 @@ template <typename Named> constexpr Named lastNamed() {
   while (!nameOf(static_cast<Named>(last + 1)).empty()) ++last;
   return static_cast<Named>(last);
 }
+
+/** Where a part of what people build meets another, or the land: a door in a side, by its bottom left, or a
+ * hatch in the floor or the roof. It belongs to the parts on both sides, and each lists it. */
+struct Opening {
+  Tile what = Tile::door;
+  Point at{};
+
+  void fields(this auto& self, auto& visit) { visit(self.what, self.at); }
+  bool operator==(const Opening&) const = default;
+};
 
 /** Something in a person's queue to do. They don't know who put it there. */
 struct Job {
@@ -50,7 +60,7 @@ struct Job {
    * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
-   * there until someone brings some. Build, home and house are goals, as in goals.hpp: they're never done
+   * there until someone brings some. Build, home and hall are goals, as in goals.hpp: they're never done
    * as they are, but by the steps they put in front of them. Pick is to pick up what lies loose in a tile, of
    * a material or of anything, as far as there's room for it. Sleep and eat are only ever for a need of their
    * own, as in needs.hpp, at a place they've chosen for it. */
@@ -67,7 +77,7 @@ struct Job {
     fetch,
     build,
     home,
-    house,
+    hall,
     sleep,
     eat,
     pick
@@ -82,16 +92,15 @@ struct Job {
    * and which one comes next is worked out only once it's done, or can't be. It can be a goal too. */
   enum class Part : std::uint8_t { work, need, back, step };
   Part part = Part::work;
-  /** What to clear, or the inside of what to build, from its top left. For a goal fromRight is whether the
-   * door is on that side, and for a clear it's which side they started from. They take it a row at a time
-   * from the top, there and back, so that they always have a floor and never have to climb. */
+  /** What to clear, or the inside of the part to build, from its top left. To clear, they take it a row at a
+   * time from the top, there and back, so that they always have a floor and never have to climb, and
+   * fromRight is which side they started from. */
   Point corner{};
   Size size{};
   bool fromRight = false;
-  /** For a goal that's one floor of a house, whether there's another above it or below. The way up is a hatch
-   * in the roof, over a ladder that stays, and a floor with one below has no door. */
-  bool above = false;
-  bool below = false;
+  /** For a goal, the ways into the part and out of it, at least one. Under a hatch in the roof there's a
+   * ladder that stays. */
+  std::vector<Opening> openings{};
   /** Whether they're going over it again, for holes in the floor that they had nothing to fill with the first
    * time. They only do so once, so that it always ends. */
   bool again = false;
@@ -110,19 +119,18 @@ struct Job {
     if (self.kind == Kind::clear) visit(self.corner, self.size, self.fromRight, self.again);
     if (self.finds() || self.kind == Kind::fetch) visit(self.left, self.tries);
     if (self.kind == Kind::pick) visit(self.left);
-    if (self.isGoal())
-      visit(self.corner, self.size, self.fromRight, self.above, self.below, self.left, self.tries);
+    if (self.isGoal()) visit(self.corner, self.size, self.openings, self.left, self.tries);
     if (needFor(self.kind)) visit(self.way);
   }
 
   [[nodiscard]] bool isGoal() const {
-    return kind == Kind::build || kind == Kind::home || kind == Kind::house;
+    return kind == Kind::build || kind == Kind::home || kind == Kind::hall;
   }
   /** Whether it's the same goal as another, whoever is on it and however far they've got */
   [[nodiscard]] bool isSame(const Job& other) const {
     return isGoal() && kind == other.kind && corner == other.corner && size == other.size;
   }
-  /** Whether two goals can't both be so, as one's walls are in the other's way */
+  /** Whether two goals can't both be so, as one's walls are in the other's way, or shut an opening of it */
   [[nodiscard]] bool clashes(const Job& other) const;
   /** Whether it's a goal that they were told of or took on, and not one that's done or given up on */
   [[nodiscard]] bool isUnderway() const { return isGoal() && part == Part::work && left != 0; }
@@ -136,13 +144,9 @@ struct Job {
   [[nodiscard]] bool clears(Point tile) const;
   /** Whether it needs something on them to put somewhere */
   [[nodiscard]] bool places() const { return kind == Kind::place || kind == Kind::wall; }
-  /** Where the door goes in what they're to build, by its bottom left, and whether a tile is in the way in */
-  [[nodiscard]] Point door() const;
+  /** Whether a tile is where a door goes in what they're to build, and the same for a hatch */
   [[nodiscard]] bool doorway(Point tile) const;
-  /** One floor of a house, from 0 at the bottom, as a goal of its own. The lower gets any odd tile. */
-  [[nodiscard]] Job floor(std::int32_t up) const;
-  /** Where the hatch goes in the roof, on the side away from the door, if there's a floor above */
-  [[nodiscard]] std::optional<Point> hatch() const;
+  [[nodiscard]] bool hatchway(Point tile) const;
   /** Whether a tile is in what they're to build, walls and all, or only in its floor, walls or roof */
   [[nodiscard]] bool covers(Point tile) const;
   [[nodiscard]] bool keeps(Point tile) const;
@@ -177,7 +181,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::fetch: return "fetch";
   case Job::Kind::build: return "build";
   case Job::Kind::home: return "home";
-  case Job::Kind::house: return "house";
+  case Job::Kind::hall: return "hall";
   case Job::Kind::sleep: return "sleep";
   case Job::Kind::eat: return "eat";
   case Job::Kind::pick: return "pick";
@@ -339,10 +343,12 @@ struct Room {
 };
 
 /** A goal that belongs to the society, and not to whoever is on it, from when anyone first takes it on. It's
- * done once its left is 0. */
+ * done once its left is 0. Each is one part, which is whole or broken by itself, and those that share an
+ * opening are joined there. */
 struct Shared {
   Job goal{};
-  /** Whether it was done, and something it needs isn't so any more. Without its door it isn't done at all. */
+  /** Whether it was done, and something it needs isn't so any more. Without a door of its own it isn't done
+   * at all. */
   bool broken = false;
   /** The tick from which anyone may take it on again by themselves, as someone has given up on it */
   std::uint64_t from = 0;
@@ -494,9 +500,12 @@ private:
   [[nodiscard]] Refusal refusal(const Order& order) const;
   /** The same for what depends on the world */
   Refusal refusalHere(const Order& order);
-  /** The job for a goal somewhere, with its door on the side that's open. It goes by the land alone, so that
-   * everyone who's told to build it agrees. */
-  Job goalAt(Job::Kind kind, Point corner, Size size, Tile material);
+  /** The parts of something to build, one on another in a size, from the goal for each floor from the bottom
+   * up. There's a hatch between each two, and a door at the bottom, on the side that others chose for one
+   * here already, or else on the one that's open. So everyone who's told to build it agrees. */
+  std::vector<Job> partsAt(std::span<const Job::Kind> floors, Point corner, Size size, Tile material);
+  /** Whether the door goes on the right */
+  bool opensRight(Point corner, Size size);
   /** Whether something planted that was loaded could be there */
   bool possible(const Plant& plant);
   /** The same for fruit still to come. What it's on may have been built over since. */
@@ -639,8 +648,17 @@ private:
   /** Whether something could be placed somewhere, if anyone had it, and the same for a wall behind */
   bool hasSpot(Tile what, Point at);
   bool hasWallSpot(Point at);
-  /** Whether the door is in, of what a job is to build */
-  bool hasDoor(const Job& job);
+  /** Whether there's a door with its bottom left here, and whether a goal has all of its own */
+  bool isDoor(Point at);
+  bool hasDoors(const Job& goal);
+  /** The part that a goal is got to through, by a hatch in its floor, if it has no door and the society has
+   * one there */
+  [[nodiscard]] const Shared* partBelow(const Job& part) const;
+  /** Where to go in from outside to get to a goal: its own door, or that of the parts below. With neither
+   * it's the hatch in its floor. */
+  [[nodiscard]] Point wayIn(const Job& goal) const;
+  /** Whether that's to the right of it */
+  [[nodiscard]] bool isFromRight(const Job& goal) const { return wayIn(goal).x > goal.corner.x; }
   /** What to do next towards someone's first job, which is a goal */
   struct Next {
     /** Wait is for others who are on the rest of it, and stuck is when there's no more they can do */
