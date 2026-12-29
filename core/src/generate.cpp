@@ -209,6 +209,7 @@ private:
       const auto tree = high - tallFrom(rolled << 32);
       for (auto y = tree; y < high; ++y) grow(column, y, Tile::trunk);
       for (const auto& leaf : crown) grow(column + leaf.across, tree + leaf.down, Tile::leaves);
+      grow(column + fruiting.across, tree + fruiting.down, Tile::fruit);
     }
   }
 

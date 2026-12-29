@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Order, type OrderKind, type Person, type Point, type Room } from './core.ts';
+import { CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Need, type Order, type OrderKind, type Person, type Point, type Room } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
@@ -18,6 +18,7 @@ const SPEEDS = [1, 2, 5, 20, Infinity]; // times
 const GLIDE = 250; // ms or so for the view to catch up with someone it follows
 const BRIEFLY = 4000; // ms
 const STILL = 4; // pixels the pointer can move and still be clicking
+const NEED_COLORS: Readonly<Record<Need, string>> = { tiredness: 'rgb(40 50 120 / 0.6)', hunger: 'rgb(170 30 30 / 0.6)' };
 
 const canvas = document.querySelector('canvas')!;
 const message = document.querySelector<HTMLOutputElement>('#message')!;
@@ -255,10 +256,11 @@ function frame (time: number): void {
       return;
     }
     context.fillRect(...box(x, y, 1));
-    const worst = Math.min(100, Math.max(...Object.values(person.needs)));
+    const [need, much] = (Object.entries(person.needs) as [Need, number][]).reduce((most, each) => each[1] > most[1] ? each : most);
+    const worst = Math.min(100, much);
     if (worst >= SHOWS) { // darker from the bottom up, all the way when they have to see to it
       const high = 0.7 * (worst - SHOWS) / (100 - SHOWS);
-      context.fillStyle = 'rgb(40 50 120 / 0.6)';
+      context.fillStyle = NEED_COLORS[need];
       context.fillRect(across(x), down(y + 1 - high), across(x + 1) - across(x), down(y + 1) - down(y + 1 - high));
     }
     if (person.tool === 'hands') return;
@@ -307,8 +309,10 @@ function frame (time: number): void {
 
 function resting (): string {
   const asleep = crowd.people.filter(({ doing }) => doing === 'sleeping').length;
+  const eating = crowd.people.filter(({ doing }) => doing === 'eating').length;
   const tired = crowd.people.filter(({ doing, needs }) => doing !== 'sleeping' && needs.tiredness >= SHOWS).length;
-  return `${tired ? `, ${tired} tired` : ''}${asleep ? `, ${asleep} asleep` : ''}`;
+  const hungry = crowd.people.filter(({ doing, needs }) => doing !== 'eating' && needs.hunger >= SHOWS).length;
+  return `${tired ? `, ${tired} tired` : ''}${asleep ? `, ${asleep} asleep` : ''}${hungry ? `, ${hungry} hungry` : ''}${eating ? `, ${eating} eating` : ''}`;
 }
 
 const some = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;

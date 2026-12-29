@@ -17,7 +17,7 @@
 namespace core {
 
 /** Saves hold these, as a place in a list: add to the end */
-enum class Need : std::uint8_t { tiredness };
+enum class Need : std::uint8_t { tiredness, hunger };
 
 /** One way of meeting a need */
 struct Way {
@@ -26,6 +26,8 @@ struct Way {
     thing,
     /** On the floor of a home, or anything else that was finished as a goal. Each takes a tile of it. */
     indoors,
+    /** At the foot of a tree with fruit on it, which is for one of them */
+    tree,
     /** Wherever they are */
     anywhere
   };
@@ -34,6 +36,9 @@ struct Way {
   /** For thing, and whether it only counts in a home, or anything else that was finished as a goal */
   Tile thing = Tile::air;
   bool housed = false;
+  /** Whether it's gone once someone has had it. They have all of it at once, and nothing if they stop before
+   * the end, and then it's still there. */
+  bool usedUp = false;
   /** How much of the need goes in each tick of it */
   std::uint32_t eases;
   /** How much is left at best */
@@ -68,6 +73,12 @@ inline constexpr auto sleep = std::to_array<Way>({
     {.name = "house", .where = Way::Where::indoors, .eases = 7, .downTo = 3000},
     {.name = "ground", .where = Way::Where::anywhere, .eases = 5, .downTo = 6000},
 });
+// First guesses too. Fruit takes about 15 seconds and grubs over 20, and neither fills anyone up. Fruit is
+// worth going about 50 tiles for, so whoever is deep down makes do with grubs.
+inline constexpr auto food = std::to_array<Way>({
+    {.name = "fruit", .where = Way::Where::tree, .usedUp = true, .eases = 20, .downTo = 3000},
+    {.name = "grubs", .where = Way::Where::anywhere, .eases = 10, .downTo = 4500},
+});
 }
 
 /** Every need, in the order of their numbers. NEEDS in src/core.ts has to say the same, which
@@ -79,6 +90,12 @@ inline constexpr auto needs = std::to_array<NeedKind>({
      .slowsFrom = 6000,
      .slowest = 150,
      .ways = ways::sleep},
+    {.name = "hunger",
+     .presses = 9000,
+     .most = 18'000,
+     .slowsFrom = 4500,
+     .slowest = 150,
+     .ways = ways::food},
 });
 
 static_assert(std::ranges::all_of(needs, [](const NeedKind& need) {

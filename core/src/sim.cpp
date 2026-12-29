@@ -30,7 +30,6 @@ constexpr std::uint32_t woodForBench = woodInBench + woodInTool; // and a pickax
 constexpr std::int32_t byChest = 3; // tiles around it that nobody gathers, or it would end up in a pit
 constexpr std::uint32_t fewestToGather = 5; // even for the last one, as they may build with some on the way
 constexpr std::uint32_t emptyTrips = 20;    // to the chest, before they stop looking for something
-constexpr std::int32_t farthestTree = 128;  // columns away, that they can see one from
 constexpr std::int32_t lookAgain = 32;      // columns to walk with none in sight, before they look again
 constexpr std::int32_t arrived = 4;         // steps from where they were going to look
 constexpr std::int32_t groundMoves = 8;     // rows up or down, to look for one in
@@ -254,6 +253,7 @@ void Sim::tick() {
     choose(person, number);
   }
   growTrees();
+  bearFruit();
   if (ticks % remembering == 0) world.forget();
 }
 
@@ -389,8 +389,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
     } else {
       person.carried.make(near);
     }
-  } else if (person.doing == Person::Doing::sleeping) {
-    ease(person);
+  } else if (person.doing == Person::Doing::sleeping || person.doing == Person::Doing::eating) {
+    ease(person, number);
   } else {
     const auto dug = world.front(person.to.x, person.to.y);
     if (dug == Tile::sapling && person.jobs.front().kind == Job::Kind::gather) {
@@ -600,7 +600,11 @@ bool Sim::wantsWood(const Person& person) const {
 
 Point Sim::footIn(std::int32_t x) {
   Point foot{x, surface(world.from(), x) - 1};
-  if (world.front(foot.x, foot.y) == Tile::trunk) return foot;
+  if (world.front(foot.x, foot.y) == Tile::trunk) {
+    // One that was planted where the ground had been dug down starts lower
+    while (world.front(foot.x, foot.y + 1) == Tile::trunk) ++foot.y;
+    return foot;
+  }
   // The ground may have been dug or built up since
   const auto high = foot.y - groundMoves, low = foot.y + groundMoves;
   while (foot.y > high && core::kind(world.front(foot.x, foot.y)).solid) --foot.y;
@@ -760,14 +764,16 @@ void Sim::fell(Person& person, std::uint32_t number, Point cut) {
     world.set(cut.x, top, Tile::air, number);
     person.carried.add(Tile::trunk, 1);
   }
-  bool leafy = false;
+  bool crowned = false;
   for (const auto& leaf : crown) {
     const Point at{cut.x + leaf.across, top + leaf.down};
-    if (world.front(at.x, at.y) != Tile::leaves) continue;
+    if (!leafy(world.front(at.x, at.y))) continue;
     world.set(at.x, at.y, Tile::air, number);
-    leafy = true;
+    crowned = true;
   }
-  if (leafy)
+  const Point fruit{cut.x + fruiting.across, top + fruiting.down};
+  std::erase_if(bearing, [fruit](const auto& each) { return each.second.at == fruit; });
+  if (crowned)
     person.carried.add(Tile::sapling,
                        saplingsFrom(world.from(), cut.x, top, static_cast<std::uint32_t>(ticks)));
 }
@@ -818,6 +824,20 @@ void Sim::growTrees() {
       if (world.front(at.x, at.y) == Tile::air && vacant(at))
         world.set(at.x, at.y, Tile::leaves, plant.planter);
     }
+    bearLater({x + fruiting.across, top + fruiting.down}, plant.planter);
+  }
+}
+
+void Sim::bearLater(Point at, std::uint32_t by) {
+  const auto due = ticks + fruitIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
+  bearing.emplace(due, Plant{.tick = due, .at = at, .planter = by});
+}
+
+void Sim::bearFruit() {
+  while (!bearing.empty() && bearing.begin()->first <= ticks) {
+    const auto [tick, at, by] = bearing.begin()->second;
+    bearing.erase(bearing.begin());
+    if (world.front(at.x, at.y) == Tile::leaves) world.set(at.x, at.y, Tile::fruit, by); // or it's built over
   }
 }
 

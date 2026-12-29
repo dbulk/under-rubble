@@ -67,7 +67,9 @@ bool busyWithJob(const Person& person) {
     return true;
   if (person.jobs.empty()) return false;
   const auto& job = person.jobs.front();
-  if (person.doing == Doing::sleeping) return needFor(job.kind).has_value();
+  const auto need = needFor(job.kind);
+  if (person.doing == Doing::sleeping || person.doing == Doing::eating)
+    return need && doingFor(*need) == person.doing;
   if (job.kind == Job::Kind::make || job.isGoal()) return false; // they take neither
   const bool places = job.places();
   if (person.doing == Doing::digging) return !places;
@@ -173,6 +175,11 @@ bool Sim::possible(const Plant& plant) {
          person(plant.planter) != nullptr;
 }
 
+bool Sim::possibleFruit(const Plant& plant) const {
+  return plant.tick > ticks && World::holds(World::placeOf(plant.at.x, plant.at.y)) &&
+         person(plant.planter) != nullptr;
+}
+
 std::vector<std::uint8_t> Sim::saveStart() const {
   Writer writer;
   Put put(writer);
@@ -218,6 +225,8 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
                            [&sim](const auto& each) { return sim.refusal(each.second) == Refusal::none; }))
     return std::nullopt;
   if (!std::ranges::all_of(sim.plants, [&sim](const auto& each) { return sim.possible(each.second); }))
+    return std::nullopt;
+  if (!std::ranges::all_of(sim.bearing, [&sim](const auto& each) { return sim.possibleFruit(each.second); }))
     return std::nullopt;
   if (!std::ranges::all_of(sim.made, [](const Job& goal) { return goal.isGoal() && core::possible(goal); }))
     return std::nullopt;

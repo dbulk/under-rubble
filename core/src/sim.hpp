@@ -23,7 +23,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 26;
+inline constexpr std::uint32_t saveVersion = 27;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -48,8 +48,8 @@ struct Job {
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
    * there until someone brings some. Build, home and house are goals, as in goals.hpp: they're never done
-   * as they are, but by the steps they put in front of them. Sleep is only ever for a need of their own, as
-   * in needs.hpp, at a place they've chosen for it. */
+   * as they are, but by the steps they put in front of them. Sleep and eat are only ever for a need of their
+   * own, as in needs.hpp, at a place they've chosen for it. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -64,7 +64,8 @@ struct Job {
     build,
     home,
     house,
-    sleep
+    sleep,
+    eat
   };
   Kind kind;
   Point at;
@@ -105,7 +106,7 @@ struct Job {
     if (self.finds() || self.kind == Kind::fetch) visit(self.left, self.tries);
     if (self.isGoal())
       visit(self.corner, self.size, self.fromRight, self.above, self.below, self.left, self.tries);
-    if (self.kind == Kind::sleep) visit(self.way);
+    if (needFor(self.kind)) visit(self.way);
   }
 
   [[nodiscard]] bool isGoal() const {
@@ -161,6 +162,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::home: return "home";
   case Job::Kind::house: return "house";
   case Job::Kind::sleep: return "sleep";
+  case Job::Kind::eat: return "eat";
   }
   return {};
 }
@@ -171,6 +173,7 @@ constexpr Job::Part lastOf(Job::Part) { return Job::Part::step; }
 constexpr Job::Kind actionFor(Need need) {
   switch (need) {
   case Need::tiredness: return Job::Kind::sleep;
+  case Need::hunger: return Job::Kind::eat;
   }
   return {};
 }
@@ -195,12 +198,13 @@ void giveUpGoal(std::deque<Job>& jobs);
  * goal */
 [[nodiscard]] bool inOrder(const std::deque<Job>& jobs);
 
-/** A sapling in the ground. Nothing happens to it until the tick it grows. */
+/** A sapling in the ground, or the leaves of a tree where there will be fruit. Nothing happens to it until
+ * the tick it grows. */
 struct Plant {
   /** When it becomes a tree, or tries to */
   std::uint64_t tick = 0;
   Point at{};
-  /** The number of whoever planted it, whose tree it is too */
+  /** The number of whoever planted it, whose tree it is too, or of whoever last picked the fruit */
   std::uint32_t planter = 0;
 
   void fields(this auto& self, auto& visit) { visit(self.tick, self.at, self.planter); }
@@ -222,7 +226,7 @@ struct GaveUp {
 };
 
 struct Person {
-  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping };
+  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping, eating };
   /** The tile they're in, or are moving out of */
   Point at;
   Doing doing = Doing::nothing;
@@ -282,10 +286,19 @@ constexpr std::string_view nameOf(Person::Doing doing) {
   case Person::Doing::placing: return "placing";
   case Person::Doing::crafting: return "crafting";
   case Person::Doing::sleeping: return "sleeping";
+  case Person::Doing::eating: return "eating";
   }
   return {};
 }
 constexpr Person::Doing lastOf(Person::Doing) { return lastNamed<Person::Doing>(); }
+/** What someone is doing while they meet a need */
+constexpr Person::Doing doingFor(Need need) {
+  switch (need) {
+  case Need::tiredness: return Person::Doing::sleeping;
+  case Need::hunger: return Person::Doing::eating;
+  }
+  return {};
+}
 
 /** Somewhere closed in: solid tiles, doors or hatches all around, a wall behind all of it, and a door or a
  * hatch to get in by.
@@ -341,6 +354,8 @@ public:
 
   /** The foot of the tree in a column, if there's one on the ground */
   std::optional<Point> treeIn(std::int32_t x);
+  /** Where the fruit is on the tree with its foot here, if there is any */
+  std::optional<Point> fruitOn(Point foot);
 
   /** The room that a tile is in, if it's in one. A tile of a door or a hatch is in none. */
   std::optional<Room> roomAt(Point at);
@@ -382,14 +397,15 @@ private:
   Search search;
   std::multimap<std::uint64_t, Order> orders; // which keeps those for one tick as they came
   std::multimap<std::uint64_t, Plant> plants;
-  std::vector<Job> made; // in the order they were done
+  std::multimap<std::uint64_t, Plant> bearing; // where there will be fruit
+  std::vector<Job> made;                       // in the order they were done
   /** Who last chose each place to meet a need at, by its x and y. They may be done with it, which isTaken()
    * looks into. It goes by their jobs, so it isn't hashed or saved. */
   std::map<std::pair<std::int32_t, std::int32_t>, std::uint32_t> keptFor;
 
   /** All but the land, and what's worked out from the rest */
   void fields(this auto& self, auto& visit) {
-    visit(self.ticks, self.people, self.hoard, self.orders, self.plants, self.made);
+    visit(self.ticks, self.people, self.hoard, self.orders, self.plants, self.bearing, self.made);
   }
   /** Whether an order makes sense, and is for a tick still to come, or why not. It goes by the order alone.
    */
@@ -401,15 +417,16 @@ private:
   Job goalOf(const Order& order);
   /** Whether a sapling that was loaded could be there */
   bool possible(const Plant& plant);
+  /** The same for fruit still to come. What it's on may have been built over since. */
+  [[nodiscard]] bool possibleFruit(const Plant& plant) const;
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);
   // Needs, which are all in needs.cpp
   /** How much of each need someone has when they join */
   [[nodiscard]] Levels arriving(std::uint32_t number) const;
-  /** The worst of the needs that someone should see to now, if there are any, or early, of those that slow
-   * them down already */
-  [[nodiscard]] std::optional<Need> worst(const Person& person, bool early) const;
+  /** The needs that someone should see to now, or early, those that slow them down already, worst first */
+  [[nodiscard]] std::vector<Need> pressing(const Person& person, bool early) const;
   /** Has someone put off what they're doing to see to a need, if one presses and they aren't already. Early
    * is for when they're between two things, and may be passing a better way to than they'd have later. */
   void attend(Person& person, std::uint32_t number, bool early = false);
@@ -432,7 +449,9 @@ private:
   /** Goes on with that job, if they're where it's to be done. False once they've had all it can give. */
   bool meet(Person& person);
   /** What they've had from it since they began */
-  void ease(Person& person) const;
+  void ease(Person& person, std::uint32_t number);
+  /** Takes away what someone has just had, for a way that's used up */
+  void useUp(const Way& way, Point at, std::uint32_t number);
   /** Done with the tile they were digging, or it can't be done, which for a room leaves the rest of it */
   void next(Person& person);
   /** When their first job can't be done. If it was a need, what it was for goes too. */
@@ -563,6 +582,10 @@ private:
   bool canGrow(Point at);
   /** Makes trees of the saplings whose time has come. One with something in its way tries again later. */
   void growTrees();
+  /** Has fruit come where there are only leaves now, after a while */
+  void bearLater(Point at, std::uint32_t by);
+  /** Puts fruit on the trees whose time has come */
+  void bearFruit();
   /** Takes a sapling that's no longer there off the list */
   void uproot(Point at);
   /** Has someone who has just cut a tree plant another in its place, or near it if they can't there or have
