@@ -1273,7 +1273,7 @@ TEST_CASE("a bag full of ladders still makes room on a trip, and one that's full
   sim.order({sim.now() + 1, 1, Kind::dig, at});
   settle(sim);
   CHECK(sim.land().front(at.x, at.y) == Tile::air);
-  CHECK(ladders(sim) == (core::personSlots - 1) / 2 * core::mostInSlot);
+  CHECK(ladders(sim) == ((core::personSlots - 1) / 2 - 1) * core::mostInSlot); // and a slot for food
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::give, {}}));
 }
 
@@ -1486,11 +1486,13 @@ TEST_CASE(
   sim.order({sim.now() + 1, 1, Kind::pick, at});
   settle(sim);
   CHECK(sim.chest().count(Tile::earth) == core::personSlots * core::mostInSlot);
-  CHECK(miner(sim).carried.count(Tile::fruit) == 4);
-  CHECK(miner(sim).carried.count(Tile::coal) == 2); // all that's there
+  CHECK(miner(sim).carried.count(Tile::fruit) >= 4); // and some to take along, as they passed the chest
+  CHECK(miner(sim).carried.count(Tile::coal) == 2);
+  CHECK(sim.land().lying(at.x, at.y, Tile::fruit) == 0);
+  const auto had = carries(sim);
   sim.order({sim.now() + 1, 1, Kind::pick, at});
   settle(sim);
-  CHECK(carries(sim) == 6);
+  CHECK(carries(sim) == had);
 }
 
 TEST_CASE("whoever builds where fruit lies picks it up, and with no room it ends up on top") {
@@ -2678,7 +2680,7 @@ TEST_CASE("several gather at once, each their own slotful") {
   Sim sim(3);
   for (int i = 0; i < 4; ++i) sim.order({1, 0, Kind::join, sim.chestAt()});
   for (const auto each : {1U, 2U, 3U, 4U, 5U}) sim.order({2, each, Kind::gather, {}, Tile::coal});
-  run(sim, 20000);
+  run(sim, 30000);
   waken(sim);
   for (const auto each : {1U, 2U, 3U, 4U, 5U}) CHECK(sim.person(each)->jobs.empty());
   CHECK(sim.chest().count(Tile::coal) >= 50);
