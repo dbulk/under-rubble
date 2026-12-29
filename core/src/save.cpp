@@ -2,9 +2,9 @@
 // whenever any of it changes.
 //
 // It starts with a mark, the two versions, the seed and the tick, then has the people, what's in the
-// chest, the orders waiting, the saplings, the goals that are done, how many chunks changed and each of
-// those, and ends with a checksum of everything before it. One in parts is the same, cut before each chunk,
-// without the checksum.
+// chest, the orders waiting, what's planted and where fruit grows, the goals that are done, how many chunks
+// changed and each of those, and ends with a checksum of everything before it. One in parts is the same, cut
+// before each chunk, without the checksum.
 #include "bytes.hpp"
 #include "fields.hpp"
 #include "generate.hpp"
@@ -35,7 +35,7 @@ bool possible(const Job& job) {
   using Kind = Job::Kind;
   const bool takes =
       job.places() || job.kind == Kind::make || job.kind == Kind::fetch || job.isGoal() || job.finds();
-  if (takes != (job.material != Tile::air)) return false;
+  if (job.kind != Kind::pick && takes != (job.material != Tile::air)) return false;
   if (job.kind == Kind::make && recipeFor(job.material) == nullptr) return false;
   if (job.part == Job::Part::back && job.kind != Kind::walk) return false;
   if (const auto need = needFor(job.kind))
@@ -117,8 +117,17 @@ bool possible(const Chunk& chunk) {
   return true;
 }
 
-/** Whether each thing is where it says, over empty tiles and no other thing */
+/** Whether each thing is where it says, over empty tiles and no other thing, and each pile lies on something,
+ * with no other of the same */
 bool possible(World& world, Place place) {
+  const auto& piles = world.chunk(place).piles;
+  for (const auto& pile : piles) {
+    const auto [what, x, y, count] = pile;
+    const auto same = [&](const Pile& each) { return each.what == what && each.x == x && each.y == y; };
+    if (count == 0 || what == Tile::air || what == Tile::sapling) return false;
+    if (World::placeOf(x, y) != place || std::ranges::count_if(piles, same) != 1) return false;
+    if (bears(world.front(x, y)) || !bears(world.front(x, y + 1))) return false;
+  }
   for (const auto& thing : world.chunk(place).things) {
     if (!isThing(thing.what) || World::placeOf(thing.x, thing.y) != place) return false;
   }

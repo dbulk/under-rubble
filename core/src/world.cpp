@@ -3,8 +3,10 @@
 #include "fields.hpp"
 #include "generate.hpp"
 #include "random.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -26,10 +28,13 @@ Chunk make(std::uint64_t seed, Place place) {
     return {.front = Layer<Tile>(bedrock), .back = Layer<Tile>(bedrock), .water = {}, .changedBy = {}};
   }
   const auto land = generate(seed, place.x * chunkSize, place.y * chunkSize, chunkSize, chunkSize);
-  return {.front = Layer<Tile>(std::span(land.front).first<chunkTiles>()),
-          .back = Layer<Tile>(std::span(land.back).first<chunkTiles>()),
-          .water = {},
-          .changedBy = {}};
+  Chunk chunk{.front = Layer<Tile>(std::span(land.front).first<chunkTiles>()),
+              .back = Layer<Tile>(std::span(land.back).first<chunkTiles>()),
+              .water = {},
+              .changedBy = {}};
+  for (const auto& [x, y] : land.fallen)
+    chunk.piles.push_back({.what = Tile::fruit, .x = x, .y = y, .count = mostUnder});
+  return chunk;
 }
 
 }
@@ -50,10 +55,13 @@ Chunk& World::lookUp(Place place) {
 
 void World::set(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
   auto& chunk = find(placeOf(x, y));
-  if (chunk.front.get(at(x, y)) == tile) return;
+  const auto was = chunk.front.get(at(x, y));
+  if (was == tile) return;
   chunk.front.set(at(x, y), tile);
   chunk.changedBy.set(at(x, y), who);
   ++chunk.changes;
+  if (bears(was) == bears(tile)) return;
+  dislodge(x, bears(tile) ? y : y - 1);
 }
 
 void World::setBack(std::int32_t x, std::int32_t y, Tile tile, std::uint32_t who) {
@@ -99,6 +107,61 @@ void World::take(std::int32_t x, std::int32_t y) {
                 [x, y](const Thing& each) { return each.covers(x, y); });
   std::erase_if(chunk.things, [x, y](const Thing& each) { return each.covers(x, y); });
   ++chunk.changes;
+}
+
+std::uint32_t World::lying(std::int32_t x, std::int32_t y, Tile what) {
+  for (const auto& pile : find(placeOf(x, y)).piles) {
+    if (pile.x == x && pile.y == y && pile.what == what) return pile.count;
+  }
+  return 0;
+}
+
+std::int32_t World::rowUnder(std::int32_t x, std::int32_t y) {
+  while (!bears(front(x, y + 1))) ++y;
+  return y;
+}
+
+std::int32_t World::let(std::int32_t x, std::int32_t y, Tile what, std::uint32_t count) {
+  while (bears(front(x, y))) --y;
+  const auto row = rowUnder(x, y);
+  if (count == 0) return row;
+  auto& chunk = find(placeOf(x, row));
+  ++chunk.changes;
+  for (auto& pile : chunk.piles) {
+    if (pile.x != x || pile.y != row || pile.what != what) continue;
+    pile.count += count;
+    return row;
+  }
+  chunk.piles.push_back({.what = what, .x = x, .y = row, .count = count});
+  return row;
+}
+
+std::uint32_t World::pickUp(std::int32_t x, std::int32_t y, Tile what, std::uint32_t most) {
+  const auto taken = std::min(most, lying(x, y, what));
+  if (taken == 0) return 0;
+  auto& chunk = find(placeOf(x, y));
+  ++chunk.changes;
+  for (auto& pile : chunk.piles) {
+    if (pile.x == x && pile.y == y && pile.what == what) pile.count -= taken;
+  }
+  std::erase_if(chunk.piles, [](const Pile& pile) { return pile.count == 0; });
+  return taken;
+}
+
+void World::dislodge(std::int32_t x, std::int32_t y) {
+  auto& chunk = find(placeOf(x, y));
+  const auto here = [x, y](const Pile& pile) { return pile.x == x && pile.y == y; };
+  if (std::ranges::none_of(chunk.piles, here)) return;
+  std::vector<Pile> loose;
+  std::ranges::copy_if(chunk.piles, std::back_inserter(loose), here);
+  std::erase_if(chunk.piles, here);
+  ++chunk.changes;
+  for (const auto& pile : loose) let(x, y, pile.what, pile.count);
+}
+
+std::vector<Pile> World::piles(Place place) const {
+  const auto found = chunks.find(place);
+  return found != chunks.end() ? found->second.piles : make(seed, place).piles;
 }
 
 std::span<const Thing> World::things(Place place) const {

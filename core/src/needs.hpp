@@ -26,14 +26,15 @@ struct Way {
     thing,
     /** On the floor of a home, or anything else that was finished as a goal. Each takes a tile of it. */
     indoors,
-    /** At the foot of a tree with fruit on it, which is for one of them */
-    tree,
+    /** Where some of a thing lies on the ground, each of which is for one of them */
+    lying,
     /** Wherever they are */
     anywhere
   };
   std::string_view name;
   Where where;
-  /** For thing, and whether it only counts in a home, or anything else that was finished as a goal */
+  /** For thing and lying, and whether it only counts in a home, or anything else that was finished as a goal
+   */
   Tile thing = Tile::air;
   bool housed = false;
   /** Whether it's gone once someone has had it. They have all of it at once, and nothing if they stop before
@@ -73,11 +74,17 @@ inline constexpr auto sleep = std::to_array<Way>({
     {.name = "house", .where = Way::Where::indoors, .eases = 7, .downTo = 3000},
     {.name = "ground", .where = Way::Where::anywhere, .eases = 5, .downTo = 6000},
 });
-// First guesses too. Fruit takes about 15 seconds and grubs over 20, and neither fills anyone up. Fruit is
-// worth going about 50 tiles for, so whoever is deep down makes do with grubs.
+// First guesses too. Either takes about 8 seconds, and neither fills anyone up: they're hungry again in two
+// and a half minutes after fruit, and in just over one after grubs. Fruit is worth going about 25 tiles for,
+// so whoever is deep down makes do with grubs.
 inline constexpr auto food = std::to_array<Way>({
-    {.name = "fruit", .where = Way::Where::tree, .usedUp = true, .eases = 20, .downTo = 3000},
-    {.name = "grubs", .where = Way::Where::anywhere, .eases = 10, .downTo = 4500},
+    {.name = "fruit",
+     .where = Way::Where::lying,
+     .thing = Tile::fruit,
+     .usedUp = true,
+     .eases = 20,
+     .downTo = 6000},
+    {.name = "grubs", .where = Way::Where::anywhere, .eases = 10, .downTo = 7500},
 });
 }
 
@@ -107,7 +114,8 @@ static_assert(std::ranges::all_of(needs, [](const NeedKind& need) {
              need.ways,
              [&need](const Way& way) {
                return way.eases > 0 && way.downTo < need.presses &&
-                      (way.where == Way::Where::thing) == isThing(way.thing);
+                      (way.where == Way::Where::thing) == isThing(way.thing) &&
+                      (way.where == Way::Where::lying) == (way.thing != Tile::air && !isThing(way.thing));
              });
 }));
 

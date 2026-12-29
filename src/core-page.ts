@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Need, type Order, type OrderKind, type Person, type Point, type Room } from './core.ts';
+import { CARRIED, CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Need, type Order, type OrderKind, type Person, type Pile, type Point, type Room } from './core.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
 import { readScenario, writeScenario, type Scenario } from './scenario.ts';
@@ -10,7 +10,7 @@ import { MinerPanel } from './miner-panel.ts';
 import { SHOWS, drawPlan } from './plan.ts';
 import { REFUSED, drawPreview, whyNot } from './preview.ts';
 import { ChestPanel } from './slots.ts';
-import { covers, drawThing, isOpen } from './things.ts';
+import { covers, drawPile, drawThing, isOpen } from './things.ts';
 import { TILE_COLORS, colorOf } from './tile-colors.ts';
 
 const [SMALLEST, LARGEST] = [2, 64]; // pixels a tile
@@ -234,6 +234,9 @@ function frame (time: number): void {
   for (const { things } of chunks.values()) {
     for (const thing of things) drawThing(context, across, down, thing, thing.what === 'door' && isOpen(thing, crowd.people));
   }
+  for (const { piles } of chunks.values()) {
+    for (const pile of piles) drawPile(context, across, down, pile);
+  }
   if (crowd.chest) {
     const { at, holding } = crowd.chest;
     context.fillStyle = holding > 0 ? '#e0803a' : '#8a5a34';
@@ -301,10 +304,14 @@ function frame (time: number): void {
   const tick = news?.tick ?? 0;
   say(tickText, `Tick ${tick}${scenario && tick < scenario.ticks ? ` of ${scenario.ticks}` : ''}`);
   say(nearText, `Miners around here: ${crowd.people.length}${resting()}`);
-  say(pointerText, `Pointer: ${over ? `${over.x}, ${over.y}` : '-'}${room ? `, in ${describeRoom(room)}` : ''}`);
+  say(pointerText, `Pointer: ${over ? `${over.x}, ${over.y}${pilesAt(over).map(({ what, count }) => `, ${count} ${what}`).join('')}` : '-'}${room ? `, in ${describeRoom(room)}` : ''}`);
   say(hashText, hash ? `${hash.value} at tick ${hash.tick}` : '');
   if (about) minerPanel.show(about);
   if (news) chestPanel.show(news.chest);
+}
+
+function pilesAt ({ x, y }: Point): Pile[] {
+  return chunks.get(keyOf(Math.floor(x / CHUNK), Math.floor(y / CHUNK)))?.piles.filter(pile => pile.x === x && pile.y === y) ?? [];
 }
 
 function resting (): string {
@@ -380,9 +387,9 @@ const order = (kind: OrderKind, { x, y }: Point): void => {
 
 const orderForm = new OrderForm(document.querySelector<HTMLElement>('#orders')!, ORDERS, wanted => {
   ask({ type: 'order', person: chosen, ...wanted });
-}, { gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS, house: SOLIDS }, {
+}, { give: CARRIED, place: CARRIED, gather: GATHERED, make: RECIPES, wall: SOLIDS, build: SOLIDS, home: SOLIDS, house: SOLIDS }, {
   build: { build: 'room', home: 'home', house: 'house' },
-  steps: { walk: 'walk', dig: 'dig', place: 'place', wall: 'wall', make: 'make', fetch: 'fetch', unload: 'unload' },
+  steps: { walk: 'walk', dig: 'dig', pick: 'pick up', place: 'place', wall: 'wall', make: 'make', fetch: 'fetch', unload: 'unload' },
   test: { give: 'give', join: 'join' }
 });
 
@@ -408,7 +415,7 @@ function click (place: Point): void {
   const chunk = chunks.get(keyOf(chunkX, chunkY));
   if (chunk === undefined) return; // it isn't there to be seen yet
   const open = chunk.front[(y - chunkY * CHUNK) * CHUNK + x - chunkX * CHUNK] === 0;
-  order(open ? 'walk' : 'dig', place);
+  order(pilesAt({ x, y }).length > 0 ? 'pick' : open ? 'walk' : 'dig', place);
 }
 
 canvas.addEventListener('wheel', event => {

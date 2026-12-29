@@ -15,7 +15,7 @@ enum class Purpose : std::uint8_t {
   iron,
   trees,
   starts,
-  saplings,
+  falling, // how much fruit comes down with a tree
   growing,
   needs,
   fruit

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CHUNK, DOING, JOBS, NEEDS, ORDERS, REFUSALS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
+import { CARRIED, CHUNK, DOING, JOBS, NEEDS, ORDERS, REFUSALS, RECIPES, THINGS, TILES, TOOLS, labLine, loadCore, readCrowd, type Material, type OrderKind } from '../../src/core.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = () => loadCore(read('../build/wasm/core.wasm'));
@@ -197,7 +197,25 @@ test('someone hungry is seen to eat', async () => {
   assert.equal(kind, 'eat');
   assert.ok(way === 'fruit' || way === 'grubs');
   while (sim.person(1)!.doing === 'eating') sim.tick();
-  assert.equal(sim.person(1)!.needs.hunger, way === 'fruit' ? 33 : 50);
+  assert.equal(sim.person(1)!.needs.hunger, way === 'fruit' ? 66 : 83);
+  sim.free();
+});
+
+test('fruit on the ground can be seen and picked up, and nobody can be given a sapling', async () => {
+  const sim = (await core()).start(1n);
+  const { x, y } = sim.person(1)!.at;
+  const chunks = [-1, 0, 1].flatMap(down => [-1, 0, 1].map(across => [Math.floor(x / CHUNK) + across, Math.floor(y / CHUNK) + down] as const));
+  const seen = () => chunks.flatMap(place => sim.piles(...place));
+  const near = seen().reduce((a, b) => Math.abs(a.x - x) <= Math.abs(b.x - x) ? a : b);
+  assert.deepEqual([near.what, near.count], ['fruit', 2]);
+  const { front } = sim.look(Math.floor(near.x / CHUNK), Math.floor(near.y / CHUNK));
+  assert.equal(TILES[front[(near.y & 31) * CHUNK + (near.x & 31)]], 'air'); // as it isn't a tile
+  assert.ok(sim.order({ tick: 1, person: 1, kind: 'pick', x: near.x, y: near.y }));
+  sim.tick(200);
+  assert.deepEqual(sim.carried(1)!.stacks, [{ material: 'fruit', count: 2 }]);
+  assert.ok(!seen().some(pile => pile.x === near.x && pile.y === near.y));
+  assert.equal(sim.preview({ tick: sim.now() + 1, person: 1, kind: 'give', x: 0, y: 0, material: 'sapling' }).refused, 'material');
+  for (const material of CARRIED) assert.ok(sim.order({ tick: sim.now() + 1, person: 1, kind: 'give', x: 0, y: 0, material }), material);
   sim.free();
 });
 

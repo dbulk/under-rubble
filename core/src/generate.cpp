@@ -210,7 +210,16 @@ private:
       for (auto y = tree; y < high; ++y) grow(column, y, Tile::trunk);
       for (const auto& leaf : crown) grow(column + leaf.across, tree + leaf.down, Tile::leaves);
       grow(column + fruiting.across, tree + fruiting.down, Tile::fruit);
+      drop(column + fruiting.across, tree + fruiting.down);
     }
+  }
+
+  /** Puts fruit on the ground under where it grows, if that's in the rectangle. There's always a crust to lie
+   * on. */
+  void drop(std::int32_t column, std::int32_t from) {
+    const auto y = groundAt(column) - 1;
+    if (column < 0 || column >= wide || y < top || y >= top + tall || from > y) return;
+    land.fallen.push_back({left + column, y});
   }
 
   /** Puts part of a tree somewhere, if it's in the rectangle and above the ground */

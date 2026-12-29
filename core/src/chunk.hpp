@@ -91,6 +91,17 @@ struct Thing {
   }
 };
 
+/** Things that lie loose on the ground, such as fruit that fell. What's in the tile stays, so anyone can walk
+ * through it, and there's one for each kind of thing in a tile. */
+struct Pile {
+  Tile what;
+  std::int32_t x;
+  std::int32_t y;
+  std::uint32_t count;
+
+  void fields(this auto& self, auto& visit) { visit(self.what, self.x, self.y, self.count); }
+};
+
 struct Chunk {
   Layer<Tile> front;
   /** The wall behind, or air for open sky */
@@ -101,14 +112,17 @@ struct Chunk {
   Layer<std::uint32_t> changedBy;
   /** Those with their bottom left here, in the order they came */
   std::vector<Thing> things{};
-  /** How many times a tile or a thing has been changed. At 0 the chunk can be thrown away, and made again. */
+  /** In the order they came to be */
+  std::vector<Pile> piles{};
+  /** How many times a tile, a thing or a pile has been changed. At 0 the chunk can be thrown away, and made
+   * again. */
   std::uint32_t changes = 0;
   /** Whether it has been asked for since World::forget() last went through them. Not saved or hashed, as it
    * makes no difference to the land. */
   bool used = false;
 
   void fields(this auto& self, auto& visit) {
-    visit(self.changes, self.things);
+    visit(self.changes, self.things, self.piles);
     self.layers(visit);
   }
   /** What its land is, however it came to be */

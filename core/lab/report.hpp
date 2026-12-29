@@ -26,10 +26,14 @@ enum class Errand : std::uint8_t { nothing, work, home, back, wood, rest };
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
   // Making a pickaxe or planting is part of what they were about, which is behind it and its way back
-  const auto& first = person.jobs.front();
-  const bool plants = first.kind == core::Job::Kind::place && first.part == core::Job::Part::need;
-  const bool aside = (first.kind == core::Job::Kind::craft || plants) && person.jobs.size() > 2;
-  const auto& job = person.jobs.at(aside ? 2 : 0);
+  std::size_t aside = 0;
+  for (; aside + 2 < person.jobs.size(); aside += 2) {
+    const auto& each = person.jobs.at(aside);
+    const bool plants = (each.kind == core::Job::Kind::place || each.kind == core::Job::Kind::pick) &&
+                        each.part == core::Job::Part::need;
+    if (each.kind != core::Job::Kind::craft && !plants) break;
+  }
+  const auto& job = person.jobs.at(aside);
   if (core::needFor(job.kind)) return Errand::rest;
   if (job.part == core::Job::Part::back) return Errand::back;
   if (job.kind == core::Job::Kind::gather) return Errand::wood;
@@ -72,9 +76,14 @@ public:
     /** Torches made to work by, and those put up */
     std::uint64_t torches = 0;
     std::uint64_t lights = 0;
-    /** Saplings that came with a tree or with the earth they were in, and that there was room for */
-    std::uint64_t saplings = 0;
+    // Fruit isn't in any of the rest. How many were planted and eaten, and how much hunger went, with those
+    // and with anything
     std::uint64_t planted = 0;
+    std::uint64_t eaten = 0;
+    std::uint64_t fedByFruit = 0;
+    std::uint64_t fed = 0;
+    /** How many percent longer work took each of them for their needs, added up over every tick */
+    std::uint64_t slowed = 0;
     /** Trips home that are over, those that got there, and those of them with nothing to dig or place */
     std::uint64_t trips = 0;
     std::uint64_t arrived = 0;
@@ -90,6 +99,7 @@ public:
     done.clear();
     makers.clear();
     lighting.clear();
+    eating.clear();
     for (std::uint32_t number = 1; const auto* person = sim.person(number); ++number) {
       if (number > people.size()) people.emplace_back();
       auto& known = people[number - 1];
@@ -101,58 +111,56 @@ public:
         lighting.push_back({.who = number, .had = person->carried.count(core::Tile::torch)});
       if (person->doing == Doing::crafting && !follows && person->end == sim.now() + 1)
         makers.push_back({.who = number, .benches = person->carried.count(core::Tile::bench)});
+      if (person->doing == Doing::eating && person->end == sim.now() + 1)
+        eating.push_back({.who = number, .way = person->jobs.front().way, .had = hunger(sim, *person)});
       const bool changes = person->doing == Doing::digging || person->doing == Doing::placing;
       if (!changes || person->end != sim.now() + 1) continue;
       const auto what = sim.land().front(person->to.x, person->to.y);
       // Cutting a tree brings down all of it that's above
-      std::uint32_t tiles = core::kept(what) || person->doing == Doing::placing ? 1 : 0;
+      const bool plants = person->doing == Doing::digging
+                              ? what == core::Tile::sapling
+                              : person->jobs.front().material == core::Tile::fruit;
+      std::uint32_t tiles = !plants && (core::kept(what) || person->doing == Doing::placing) ? 1 : 0;
       while (what == core::Tile::trunk &&
              sim.land().front(person->to.x, person->to.y - static_cast<std::int32_t>(tiles)) == what)
         ++tiles;
       auto bag = person->carried;
       const auto lost = bag.add(what, tiles);
-      std::uint32_t saplings = 0;
-      if (what == core::Tile::trunk && person->doing == Doing::digging) {
-        const auto [x, foot] = person->to;
-        const auto top = foot - static_cast<std::int32_t>(tiles) + 1;
-        const bool leafy = std::ranges::any_of(core::crown, [&](const core::Leaf& leaf) {
-          return core::leafy(sim.land().front(x + leaf.across, top + leaf.down));
-        });
-        if (leafy) {
-          saplings = core::saplingsFrom(sim.land().from(), x, top, static_cast<std::uint32_t>(sim.now() + 1));
-          saplings -= bag.add(core::Tile::sapling, saplings);
-        }
-      }
-      const core::Point over{person->to.x, person->to.y - 1};
-      if (person->doing == Doing::digging && core::kind(what).solid &&
-          sim.land().front(over.x, over.y) == core::Tile::sapling)
-        saplings = 1 - bag.add(core::Tile::sapling, 1);
       done.push_back({.who = number,
                       .at = person->to,
                       .was = what,
                       .digging = person->doing == Doing::digging,
                       .tiles = tiles,
-                      .lost = lost,
-                      .saplings = saplings});
+                      .lost = lost});
     }
   }
 
   void after(core::Sim& sim) {
     std::vector<core::Point> changed;
-    for (const auto& [who, at, was, digging, tiles, lost, saplings] : done) {
+    for (const auto& [who, at, was, digging, tiles, lost] : done) {
       if (digging && tiles == 0) continue; // it was gone already, and someone may be planting there
       // Someone else may have got there first, or it couldn't be done any more
       if (sim.land().front(at.x, at.y) == was || std::ranges::contains(changed, at)) continue;
       changed.push_back(at);
+      if (!digging && sim.land().front(at.x, at.y) == core::Tile::sapling) {
+        ++counts.planted;
+        continue;
+      }
       auto& known = people[who - 1];
       const bool home = known.errand == Errand::home;
       (digging ? counts.dug : counts.placed) += digging ? tiles : 1;
       if (digging) counts.lost += lost;
-      counts.saplings += saplings;
-      if (!digging && sim.land().front(at.x, at.y) == core::Tile::sapling) ++counts.planted;
       if (!home) continue;
       (digging ? counts.dugHome : counts.placedHome) += digging ? tiles : 1;
       (digging ? known.dug : known.placed) += digging ? tiles : 1;
+    }
+    for (const auto& [who, way, had] : eating) {
+      const auto has = hunger(sim, *sim.person(who));
+      if (has >= had) continue; // someone else had it first
+      const bool fruit = core::kind(core::Need::hunger).ways[way].thing == core::Tile::fruit;
+      counts.fed += had - has;
+      counts.fedByFruit += fruit ? had - has : 0;
+      counts.eaten += fruit ? 1 : 0;
     }
     for (const auto& [who, had] : lighting) {
       const auto has = sim.person(who)->carried.count(core::Tile::torch);
@@ -178,6 +186,7 @@ public:
       if (number > people.size()) people.emplace_back();
       auto& known = people[number - 1];
       const auto errand = errandOf(*person);
+      counts.slowed += person->levels.slower(sim.now());
       known.began |= errand != Errand::nothing;
       if (known.began) ++counts.spent.at(index(errand)).at(index(person->doing));
       const bool trip = onTrip(*person);
@@ -217,8 +226,6 @@ private:
     /** How many come out, and how many of those they've no room for */
     std::uint32_t tiles;
     std::uint32_t lost;
-    /** How many come with it that they've room for */
-    std::uint32_t saplings;
   };
   std::vector<Known> people;
   std::vector<Done> done;
@@ -234,8 +241,18 @@ private:
     std::uint32_t had;
   };
   std::vector<Lighter> lighting;
+  /** Who finishes eating in this tick, what, and how hungry they were */
+  struct Eater {
+    std::uint32_t who;
+    std::uint8_t way;
+    std::uint32_t had;
+  };
+  std::vector<Eater> eating;
   Counts counts;
 
+  static std::uint32_t hunger(const core::Sim& sim, const core::Person& person) {
+    return person.levels.of(core::Need::hunger, sim.now());
+  }
   template <typename Kind> static std::size_t index(Kind kind) { return static_cast<std::size_t>(kind); }
 };
 
@@ -246,6 +263,8 @@ struct Result {
   std::uint64_t hauled = 0;
   /** How many trees are standing at the end, near enough to the chest to go to */
   std::uint64_t trees = 0;
+  /** And how many fruit lie on the ground there */
+  std::uint64_t lying = 0;
   std::uint64_t hash = 0;
 };
 
@@ -272,6 +291,13 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
   constexpr std::int32_t near = 160;
   for (auto x = sim.chestAt().x - near; x <= sim.chestAt().x + near; ++x)
     result.trees += sim.treeIn(x) ? 1 : 0;
+  const auto first = core::World::placeOf(sim.chestAt().x - near, sim.chestAt().y - near);
+  const auto last = core::World::placeOf(sim.chestAt().x + near, sim.chestAt().y + near);
+  for (auto y = first.y; y <= last.y; ++y) {
+    for (auto x = first.x; x <= last.x; ++x) {
+      for (const auto& pile : sim.land().chunk({x, y}).piles) result.lying += pile.count;
+    }
+  }
   return result;
 }
 
@@ -290,8 +316,10 @@ inline void print(const Result& result) {
   std::println("trips {}\narrived {}\nopen {}\nmended {}", counts.trips, counts.arrived, counts.open,
                counts.mended);
   std::println("dug-on-trips {}\nplaced-on-trips {}", counts.dugOnTrips, counts.placedOnTrips);
-  std::println("tools {}\nbenches {}\nsaplings {}", counts.tools, counts.benches, counts.saplings);
-  std::println("planted {}\ntrees {}", counts.planted, result.trees);
+  std::println("tools {}\nbenches {}", counts.tools, counts.benches);
+  std::println("planted {}\neaten {}\nfed-by-fruit {}\nfed {}", counts.planted, counts.eaten,
+               counts.fedByFruit, counts.fed);
+  std::println("slowed {}\ntrees {}\nlying {}", counts.slowed, result.trees, result.lying);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made
   const auto each = std::span(result.milliseconds).subspan(1);
