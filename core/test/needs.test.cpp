@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -487,6 +488,10 @@ Point addTree(Sim& sim, Point foot) {
   return {ripe.x, sim.land().rowUnder(ripe.x, ripe.y)};
 }
 
+std::uint32_t bagged(const Sim& sim, std::uint32_t number = 1) {
+  return sim.person(number)->carried.count(Tile::fruit);
+}
+
 std::uint32_t lying(Sim& sim, Point at) { return sim.land().lying(at.x, at.y, Tile::fruit); }
 
 void drop(Sim& sim, Point at, std::uint32_t count = 1) {
@@ -529,30 +534,118 @@ TEST_CASE("fruit that's still in the tree is out of reach") {
   const Point foot{sim.chestAt().x + 3, row};
   addTree(sim, foot);
   until(sim, [&] { return eating(sim); });
-  CHECK(meal(sim) == "grubs");
+  CHECK(std::abs(sim.person(1)->at.x - foot.x) > 200); // so they've gone to look for some
   CHECK(sim.fruitOn(foot));
 }
 
-TEST_CASE("with no fruit near they find grubs where they are, and are hungry again sooner") {
-  Sim sim(1), better(1);
+TEST_CASE("with none in sight they go and look, further from the chest each time, and eat only where there's "
+          "some") {
+  Sim sim(1);
   treeless(sim);
-  const auto row = treeless(better);
-  drop(better, {better.chestAt().x + 12, row});
-  drop(sim, {sim.chestAt().x + 58, row}); // which isn't worth it
-  const auto at = sim.person(1)->at;
-  std::uint64_t again = 0;
-  for (auto* each : {&sim, &better}) {
-    until(*each, [&] { return eating(*each); });
-    until(*each, [&] { return !eating(*each); });
-    const auto ate = each->now();
-    until(*each, [&] { return hungry(*each) >= food.presses; });
-    if (each == &sim) {
-      CHECK(each->person(1)->at == at);
-      again = each->now() - ate;
-    } else {
-      CHECK(each->now() - ate > again + 1000);
+  until(sim, [&] { return hungry(sim) >= food.presses; });
+  std::vector<std::int32_t> places;
+  for (int i = 0; i < 6000 && !eating(sim); ++i) {
+    sim.tick();
+    const auto& jobs = sim.person(1)->jobs;
+    REQUIRE(!jobs.empty());
+    REQUIRE(jobs.front().kind == core::Job::Kind::eat);
+    const auto far = std::abs(jobs.front().at.x - sim.chestAt().x);
+    if (places.empty() || places.back() != far) places.push_back(far);
+  }
+  REQUIRE(eating(sim));
+  CHECK(places.size() > 3);
+  CHECK(std::ranges::is_sorted(places));
+  CHECK(places.back() > 300); // as there's none any nearer
+  CHECK(lying(sim, sim.person(1)->at) >= 1);
+}
+
+TEST_CASE("a hungry crowd whose woods are gone finds others, and then gets on with its work") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  constexpr std::uint32_t crowd = 12;
+  for (std::uint32_t i = 1; i < crowd; ++i) join(sim, {x + static_cast<std::int32_t>(i), row});
+  sim.tick();
+  const auto roomOf = [&](std::uint32_t number) {
+    return Point{x + 4 * static_cast<std::int32_t>(number), row + 1};
+  };
+  for (std::uint32_t number = 1; number <= crowd; ++number)
+    sim.order({sim.now() + 1, number, Kind::clear, roomOf(number), Tile::air, {3, 60}});
+  std::vector<std::uint32_t> meals(crowd + 1);
+  for (int i = 0; i < 60000; ++i) {
+    sim.tick();
+    for (std::uint32_t number = 1; number <= crowd; ++number) {
+      const auto what = meal(sim, number);
+      if (what.empty()) continue;
+      ++meals.at(number);
+      const auto there = what == "bag-fruit"     ? bagged(sim, number)
+                         : what == "chest-fruit" ? sim.chest().count(Tile::fruit)
+                                                 : lying(sim, sim.person(number)->at);
+      REQUIRE(there >= 1);
     }
   }
+  for (std::uint32_t number = 1; number <= crowd; ++number) {
+    CAPTURE(number);
+    CHECK(meals.at(number) > 0);
+    CHECK(sim.person(number)->jobs.size() <= 3); // only eating or the like, if anything
+  }
+  CHECK(sim.chest().total() > crowd * 3 * 60 / 2); // of all there was to dig
+}
+
+TEST_CASE("with no way to any food they work on, as slow as hunger makes them, and go once there is a way") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  drop(sim, {x + 20, row}, 3);
+  // Shut in, with something to dig
+  const auto wall = [&](Tile what) {
+    for (auto y = row - 5; y <= row + 5; ++y) {
+      for (auto at = x - 6; at <= x + 6; ++at) {
+        if (std::abs(at - x) == 6 || std::abs(y - row) == 5) sim.land().set(at, y, what, 99);
+      }
+    }
+  };
+  wall(Tile::bedrock);
+  until(sim, [&] { return hungry(sim) >= food.most; });
+  CHECK_FALSE(eating(sim));
+  CHECK(sim.person(1)->levels.slower(sim.now()) >= food.slowest);
+  CHECK(hungry(sim) == food.most);
+  sim.order({sim.now() + 1, 1, Kind::dig, {x + 3, row + 1}});
+  for (int i = 0; i < 3000; ++i) sim.tick();
+  CHECK(sim.land().front(x + 3, row + 1) == Tile::air);
+  CHECK(hungry(sim) == food.most);
+  auto again = Sim::load(sim.save()); // when they'll next look is kept too
+  REQUIRE(again.has_value());
+  wall(Tile::air);
+  for (auto at = x - 6; at <= x + 6; ++at) sim.land().set(at, row + 5, Tile::stone, 99);
+  for (const auto at : {x - 6, x + 6}) {
+    for (auto y = row + 1; y <= row + 5; ++y) sim.land().set(at, y, Tile::stone, 99);
+  }
+  until(sim, [&] { return eating(sim); });
+  CHECK(sim.person(1)->at == Point{x + 20, row});
+}
+
+TEST_CASE("someone hungry with a full bag digs their way to food, and doesn't go by the chest first") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  const Point at{x + 30, row};
+  drop(sim, at);
+  // Shut in under a roof, by walls that they can dig through
+  for (auto each = x + 12; each <= x + 18; ++each) sim.land().set(each, row - 3, Tile::stone, 99);
+  for (const auto each : {x + 12, x + 18}) {
+    for (auto y = row - 3; y <= row; ++y) sim.land().set(each, y, Tile::stone, 99);
+  }
+  join(sim, {x + 15, row});
+  sim.tick();
+  for (std::uint32_t i = 0; i < core::personSlots; ++i)
+    sim.order({sim.now() + 1, 2, Kind::give, {}, Tile::granite});
+  until(sim, [&] {
+    const auto& jobs = sim.person(2)->jobs;
+    REQUIRE((jobs.empty() || jobs.front().kind == core::Job::Kind::eat));
+    return eating(sim, 2);
+  });
+  CHECK(sim.chest().total() == 0);
 }
 
 TEST_CASE("each fruit is for one of them, and as many eat at a place as there are") {
@@ -577,7 +670,8 @@ TEST_CASE("each fruit is for one of them, and as many eat at a place as there ar
     }
     for (std::uint32_t number = 1; number <= 6; ++number) {
       const auto now = meal(sim, number);
-      meals += now == "fruit" && before.at(number) != "fruit" ? 1 : 0;
+      const bool here = std::ranges::contains(places, sim.person(number)->at); // and not further off, later
+      meals += here && now == "fruit" && before.at(number) != "fruit" ? 1 : 0;
       before.at(number) = now;
     }
   }
@@ -586,7 +680,7 @@ TEST_CASE("each fruit is for one of them, and as many eat at a place as there ar
   CHECK(lying(sim, places[0]) + lying(sim, places[1]) == 0);
 }
 
-TEST_CASE("fruit falls when the ground under it is dug away, and nobody keeps on going to where it was") {
+TEST_CASE("fruit falls when the ground under it is dug away, and they go to where it is by then") {
   for (const bool late : {false, true}) {
     CAPTURE(late);
     Sim sim(1);
@@ -601,7 +695,7 @@ TEST_CASE("fruit falls when the ground under it is dug away, and nobody keeps on
     CHECK(lying(sim, {at.x, row + 1}) == 1);
     for (int i = 0; i < 1000; ++i) sim.tick();
     CHECK(sim.person(1)->jobs.empty());
-    CHECK(lying(sim, {at.x, row + 1}) == (late ? 1 : 0));
+    CHECK(lying(sim, {at.x, row + 1}) == 0);
     CHECK(hungry(sim) < food.presses);
   }
 }
@@ -618,11 +712,14 @@ TEST_CASE("a meal that's cut short feeds nobody, and leaves the fruit") {
   CHECK(hungry(sim) > food.presses);
   CHECK(lying(sim, at) == 1);
   until(sim, [&] { return eating(sim); }); // from the start
-  // And when it goes they make do
+  // And when it goes they look for more
   sim.land().pickUp(at.x, at.y, Tile::fruit, 1);
-  until(sim, [&] { return meal(sim) != "fruit"; });
-  CHECK(meal(sim) == "grubs");
+  const Point other{at.x + 30, row};
+  drop(sim, other);
+  until(sim, [&] { return !eating(sim); });
   CHECK(hungry(sim) > food.presses);
+  until(sim, [&] { return eating(sim); });
+  CHECK(sim.person(1)->at == other);
 }
 
 TEST_CASE("whoever cuts a tree plants one of its fruit, but eats first if they're hungry") {
@@ -669,7 +766,7 @@ TEST_CASE("with two needs pressing they see to both, one after the other, and th
   Sim sim(1);
   const auto row = treeless(sim);
   const auto x = sim.chestAt().x;
-  drop(sim, {x + 10, row});
+  drop(sim, {x + 10, row}, 50);
   // Hunger comes to press while they sleep, as nobody gets up for that
   int together = 0;
   bool ate = false;
@@ -757,10 +854,6 @@ TEST_CASE("eating, and fruit that's still to come, carry on from a save at any t
 
 namespace {
 
-std::uint32_t bagged(const Sim& sim, std::uint32_t number = 1) {
-  return sim.person(number)->carried.count(Tile::fruit);
-}
-
 /** How many they like to take along */
 constexpr std::uint32_t packs = std::ranges::max(food.ways, {}, &core::Way::packs).packs;
 
@@ -819,7 +912,7 @@ TEST_CASE("fruit in the chest is eaten there, by as many as there are fruit") {
   sim.tick();
   until(sim, [&] { return sim.person(1)->jobs.empty(); });
   std::uint32_t most = 0;
-  bool grubs = false;
+  bool looks = false;
   for (int i = 0; i < 40000; ++i) {
     std::uint32_t here = 0;
     for (std::uint32_t number = 1; number <= 6; ++number) {
@@ -827,16 +920,19 @@ TEST_CASE("fruit in the chest is eaten there, by as many as there are fruit") {
         ++here;
         CHECK(sim.person(number)->at == sim.chestAt());
       }
-      if (meal(sim, number) != "grubs") continue;
-      if (!grubs) CHECK(sim.chest().count(Tile::fruit) <= 6); // each left is another's
-      grubs = true;
+      const auto& jobs = sim.person(number)->jobs;
+      const bool elsewhere = !jobs.empty() && jobs.front().kind == core::Job::Kind::eat &&
+                             food.ways[jobs.front().way].name == "fruit";
+      if (!elsewhere) continue;
+      if (!looks) CHECK(sim.chest().count(Tile::fruit) <= 6); // each left is another's
+      looks = true;
     }
     REQUIRE(here <= sim.chest().count(Tile::fruit));
     most = std::max(most, here);
     sim.tick();
   }
   CHECK(most >= 1);
-  CHECK(grubs);
+  CHECK(looks);
   CHECK(sim.chest().count(Tile::fruit) == 0);
 }
 
@@ -854,6 +950,29 @@ TEST_CASE("they take food along from the chest when they've work to go to, and l
   until(sim, [&] { return sim.person(1)->jobs.empty(); });
   CHECK(bagged(sim) == packs);
   CHECK(sim.chest().count(Tile::fruit) == 2 * core::mostInSlot - packs);
+}
+
+TEST_CASE("food comes before torches and the like, when there's no slot to spare for all of it") {
+  for (const bool any : {true, false}) {
+    CAPTURE(any);
+    Sim sim(1);
+    const auto row = treeless(sim);
+    if (any) store(sim);
+    const auto give = [&](Tile what) { sim.order({sim.now() + 1, 1, Kind::give, {}, what}); };
+    for (const auto what : {Tile::trunk, Tile::bench, Tile::copper}) give(what);
+    sim.order({sim.now() + 1, 1, Kind::clear, {sim.chestAt().x + 6, row + 1}, Tile::air, {10, 3}});
+    until(sim, [&] {
+      return sim.person(1)->carried.tool() != core::Tool::hands && sim.person(1)->carried.has(Tile::bench);
+    });
+    for (const auto what : {Tile::torch, Tile::earth, Tile::copper, Tile::ladder}) give(what);
+    sim.tick();
+    REQUIRE(sim.person(1)->carried.emptySlots() == 0);
+    const auto before = sim.chest().count(Tile::copper);
+    until(sim, [&] { return sim.chest().count(Tile::copper) > before; });
+    CHECK(sim.person(1)->carried.has(Tile::bench));
+    CHECK((bagged(sim) > 0) == any);
+    CHECK(sim.person(1)->carried.has(Tile::torch) == !any);
+  }
 }
 
 TEST_CASE("they pick up what lies near the chest to take along, from one place to the next") {

@@ -72,7 +72,7 @@ export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
  * and the ways to, best first */
 export const NEEDS = {
   tiredness: { job: 'sleep', ways: ['house-bed', 'bed', 'house', 'ground'] },
-  hunger: { job: 'eat', ways: ['fruit', 'chest-fruit', 'bag-fruit', 'grubs'] }
+  hunger: { job: 'eat', ways: ['fruit', 'chest-fruit', 'bag-fruit'] }
 } as const satisfies Record<string, { readonly job: typeof JOBS[number], readonly ways: readonly string[] }>;
 export type Need = keyof typeof NEEDS;
 const NEED_NAMES = Object.keys(NEEDS) as Need[];

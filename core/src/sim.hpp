@@ -24,7 +24,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 29;
+inline constexpr std::uint32_t saveVersion = 30;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -117,6 +117,9 @@ struct Job {
     return kind == Kind::build || kind == Kind::home || kind == Kind::house;
   }
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
+  /** Whether it's to meet a need that can't be met just anywhere, such as hunger, so that they have to get
+   * there */
+  [[nodiscard]] bool cannotWait() const;
   /** Whether it's to gather a material for the chest, and not wood for themselves */
   [[nodiscard]] bool finds() const { return kind == Kind::gather && material != Tile::air; }
   /** Whether a tile is in what they're to clear */
@@ -187,6 +190,10 @@ constexpr std::optional<Need> needFor(Job::Kind kind) {
     if (actionFor(static_cast<Need>(i)) == kind) return static_cast<Need>(i);
   }
   return std::nullopt;
+}
+inline bool Job::cannotWait() const {
+  const auto need = needFor(kind);
+  return need && !core::kind(*need).anywhere();
 }
 
 /** Puts off the first job, for someone here to see to a need before it, and then come back. A need can be put
@@ -441,14 +448,23 @@ private:
     std::uint64_t worth = 0;
   };
   Choice wayFor(const Person& person, std::uint32_t number, Need need);
+  /** Where to go and look for a way to meet a need when none is in sight, as a job like any other for it, but
+   * at a place with nothing there yet. Nothing for one that's never lying about, or at the edge of the
+   * world. */
+  std::optional<Job> lookingFor(const Person& person, Need need);
   /** How much of a need would go in each tick wherever they are later, with what they carry or are about to
-   * pick up */
+   * pick up, and at least as much as it goes up */
   [[nodiscard]] static std::uint32_t easesLater(const Person& person, Need need);
   /** Where some of a thing lies that someone can see. On the ground that's as far as they see trees. */
   std::vector<Point> lyingInSight(const Person& person, std::uint32_t number, Tile what);
   /** How many of a thing someone likes to have on them for their needs. None if they've nothing to do, or
    * too few slots to spare. */
   [[nodiscard]] static std::uint32_t wantsToPack(const Person& person, Tile what);
+  /** Has someone at the chest leave some of the rest there, if they've no slot for that and there's some to
+   * take */
+  void makeRoomToPack(Person& person, std::uint32_t number);
+  /** Has someone take that along, from the chest if they're at it, and then from what lies near */
+  void stockUp(Person& person, std::uint32_t number);
   /** Has someone at the chest take that out of it, as far as there are any */
   void pack(Person& person);
   /** Has them put off what they're doing to pick up what they're still short of, if some lies near, with so
@@ -466,9 +482,13 @@ private:
   [[nodiscard]] bool keeps(std::uint32_t number, Point at) const;
   /** How many others a place is kept for */
   [[nodiscard]] std::uint32_t othersAt(Point at, std::uint32_t by) const;
-  /** Has someone whose first job is to meet a need do it right here, with what they carry if they can */
-  void settle(Person& person);
-  /** Goes on with that job, if they're where it's to be done. False once they've had all it can give. */
+  /** Has someone whose first job is to meet a need do it right here, with what they carry if they can. False
+   * if there's nothing here to do it with. */
+  bool settle(Person& person);
+  /** Has them leave that for now, and get on with the rest, slower */
+  void goWithout(Person& person);
+  /** Goes on with that job, if they're where it's to be done. False once they've had all it can give, or if
+   * there turns out to be nothing there. */
   bool meet(Person& person);
   /** What they've had from it since they began */
   void ease(Person& person, std::uint32_t number);
@@ -481,7 +501,7 @@ private:
   /** Puts what someone carries in the chest. If they're only there to make room they keep their ladders, and
    * in the middle of clearing something, a few tiles for its floor. If it's the last of what they were to
    * gather, they're done with that too. */
-  void unload(Person& person);
+  void unload(Person& person, std::uint32_t number);
   /** Whether something can be put in a tile, with nothing dug or taken down first */
   bool vacant(Point at);
   /** Whether there's what a thing needs around it to stay up: a floor under all of it, or for a torch, any
@@ -629,8 +649,10 @@ private:
   Point footIn(std::int32_t x);
   /** The foot of the nearest tree, if there's one not too far off */
   std::optional<Point> nearestTree(Point from);
-  /** The same, or with none in sight, some ground further from the chest to walk to and look again. Nothing
-   * only at the edge of the world. */
+  /** Some ground further from the chest than this, to walk to and look again from. Nothing only at the edge
+   * of the world. */
+  std::optional<Point> furtherOut(Point from);
+  /** The nearest tree, or with none in sight, some of that ground */
   std::optional<Point> towardsTrees(Point from);
   /** Whether someone gathering wood is still on their way to such ground */
   bool isLooking(const Person& person);

@@ -19,11 +19,12 @@ What the simulation does today, and how good it is at it: reference for whoever 
 - When a bed or a torch is where a ladder has to go to mend a roof, they take it down, and put it back after.
 - `gather` sends someone for a material in the ground, or wood, to bring 10 to the chest (`Sim::seek` in `core/src/sim.cpp`). They take the nearest they see, within their `sight`. With none in sight they dig down until they see some, or for earth go up to the surface. What counts is what's in the chest, so if they build with some on the way home, or take some out for a pickaxe, they go again. They leave alone what someone placed, what's part of a goal anyone is on, what holds up a tree or a thing, and what's within 3 tiles of the chest (`Sim::isLoose`). For stone or coal from the surface it mostly takes 1 to 2 minutes, and now and then 4 or 5.
 - **Needs at the chest.** Someone with something to build gets only what takes no pickaxe, wood and earth. For the rest they go to the chest and wait there, however long it takes, until it's brought or others finish without it. The page says what they're waiting for, and `stop` frees them. Dave settled this on 27 December 2026: builders shouldn't start on mining and pickaxes. There's no list of needs: it's worked out from who is waiting there (`Sim::wanted`). Whoever comes to unload with nothing to build themselves takes one on, brings 10, and goes back to their own job, unless enough is already coming. So no role is kept on a miner yet, which the miner role under Next changes. Builders still never mine. Someone who stands idle by the chest doesn't help, and a crew who are all building can all end up waiting. Of 144 homes of earth, stone or planks, 5 by 5, on the surface and deeper, with one or three building, three others digging and no coal in the chest, 142 got made. Stone ones take 2 to 3 times as long as earth.
-- **Needs** are a list (`core/src/needs.hpp`): how much of one presses, how much it slows work down, and the ways to meet it, each with how fast it eases and how far down it gets. How anyone sees to one is the same code for all (`core/src/needs.cpp`), and only the list and the kind of job, `sleep` or `eat`, know what it's about. How much there is of one is a level and the tick it was at. A way is one of a thing that only one can use, a tile of floor in a goal that's done, something lying on the ground, in the chest or in their bag, or wherever they are. Some are used up (`usedUp`), and are had all at once at the end or not at all. The last can always be had anywhere. With two needs pressing they see to the worse one first, and nobody stops one for the other. They weigh ways in time: how much of the need goes for each tick, with getting there and back. So a bed near by wins, and one very far away doesn't.
+- **Needs** are a list (`core/src/needs.hpp`): how much of one presses, how much it slows work down, and the ways to meet it, each with how fast it eases and how far down it gets. How anyone sees to one is the same code for all (`core/src/needs.cpp`), and only the list and the kind of job, `sleep` or `eat`, know what it's about. How much there is of one is a level and the tick it was at. A way is one of a thing that only one can use, a tile of floor in a goal that's done, something lying on the ground, in the chest or in their bag, or wherever they are. Some are used up (`usedUp`), and are had all at once at the end or not at all. Sleep has one that can always be had anywhere, the ground, and hunger has none, so people go and look (`Sim::lookingFor`). With two needs pressing they see to the worse one first, and nobody stops one for the other. They weigh ways in time: how much of the need goes for each tick, with getting there and back. So a bed near by wins, and one very far away doesn't.
 - **Sleep** is the first need. People press on for 10 minutes, work slower from 5 on, up to half as long again, and then put off what they're doing. Any way takes about a minute. A bed in a home leaves them rested, and a bed by itself, the floor of a home and the ground each leave them more tired than the one before. Nobody waits for a bed. Someone who's tired and has just unloaded takes one near by early, if it's better than what they'd get later (`attend`). Someone building gives up only the step they were on, and what they're waiting for at the chest is still brought. They sleep a second at a time, so they notice if the bed or the floor goes. A room put together by single orders doesn't count as a home, so a bed in it is only a bed by itself. Miners go around what a bed or a door stands on, as they do around homes: without that, most beds near the chest were soon gone.
-- **Hunger** is the second need, and took no change to how anyone chooses but one: at the chest they now consider every need that slows them, and not only the worst. People press on for 7 and a half minutes the first time. No meal fills them up: after fruit they're hungry again in two and a half minutes, and after grubs, which are found anywhere, in just over one. Either takes about 8 seconds. They're slowed from half as hungry as it takes to make them eat, so after the first few minutes everyone always is, a little. Fruit is worth going about 25 tiles for, so whoever is deep down eats what they brought, and then grubs. The numbers, and grubs themselves, are Claude's first guesses.
+- **Hunger** is the second need. People press on for 7 and a half minutes the first time. A meal doesn't fill them up: after fruit they're hungry again in two and a half minutes. It takes about 8 seconds. They're slowed from half as hungry as it takes to make them eat, so after the first few minutes everyone always is, a little. There's no food but fruit, and nobody can eat where there's none. At the chest they consider every need that slows them, and not only the worst, but go for food early only if it eases more hunger than they'd get on the way. The numbers are Claude's first guesses.
+- **Looking for food** is an `eat` job at a place with nothing there yet. With none on them, in the chest or lying within 128 columns, they go 32 columns further from the chest, as they do for wood (`Sim::furtherOut`), and choose again there, as does anyone who finds the fruit gone when they arrive. If they're more tired than hungry by then, they sleep first. On the way, what they've no room for is lost, as going by the chest first took minutes. If they can't get to any, they go on with their work, slower, and look again in 30 seconds (`Sim::goWithout`). Hunger stops getting worse 10 minutes after a meal, and nobody dies of it yet.
 - **Fruit** is one item, to eat or to plant, and there are no saplings to carry. It ripens in the crown of a tree, in the same place in each, where nobody can reach it, and falls. It's eaten off the ground, by as many at a time as there are fruit. With 2 on the ground (`mostUnder` in `core/src/trees.hpp`) the ripe one stays up, so a tree that nobody touches needs nothing done for it, and the generator makes them all like that. Once one is taken, the next falls and another ripens in its place, which takes 5 to 7 minutes in all (`Sim::stir`, `Sim::bearFruit`). So a tree feeds about half a person. It's as good from the ground, the chest or a bag.
-- **Food to take along.** Whoever leaves the chest with work to do takes up to 10 fruit (`packs` in `core/src/needs.hpp`), which Dave chose as a full slot's worth, from the chest first (`Sim::pack`), and then off the ground within 32 steps, from one place to the next (`Sim::packUp`). They do the same where they've cut a tree, once they have one to plant. They only go where there's an open way, and leave what others are on their way to eat. Fruit left over goes in the chest when they unload. They take none if it would leave fewer than 2 slots empty: with one, the earth they dug on the way down filled it, and they turned back at the first rock, for good. So someone carrying a bench and all that goes with it eats grubs. Over 10 seeds, 4 did about as well, but left more than twice as much on the ground near the chest.
+- **Food to take along.** Whoever leaves the chest with work to do takes up to 10 fruit (`packs` in `core/src/needs.hpp`), which Dave chose as a full slot's worth, from the chest first (`Sim::pack`), and then off the ground within 32 steps, from one place to the next (`Sim::packUp`). They do the same where they've cut a tree, once they have one to plant. They only go where there's an open way, and leave what others are on their way to eat. Fruit left over goes in the chest when they unload. They take none if it would leave fewer than 2 slots empty: with one, the earth they dug on the way down filled it, and they turned back at the first rock, for good. At the chest food comes before some of the rest: when there's some to take and no slot for it, they leave torches, coal, loose earth and then ladders there until there is (`Sim::makeRoomToPack`). They also take some along after a meal at the chest or off the ground. Over 10 seeds, 4 did about as well, but left more than twice as much on the ground near the chest.
 - **What lies on the ground** is a `Pile` (`core/src/chunk.hpp`): a place, and how many of what, listed by its chunk. It isn't a tile, so anyone walks through it. `World::let` drops some, which falls to whatever holds it up and joins what's there, and it falls again when that is dug. `pick` picks up all that's in a tile. Whoever builds where some lies picks it up, or with no room for it, leaves it on top. Only fruit does this for now, but nothing in it is about fruit.
 - **Beds pay off.** These figures are from before hunger. With 8 digging shafts by their beds for 40 minutes, over 24 seeds, those with beds out in the open kept about 5% more of what they dug and cleared about 8% more, and did better in 20 to 24 of them. With beds as good as those in a home it was 6 to 8% and nearly 10%. In the crowd below, 100 tiles down, beds on the surface (`npm run report -- --beds`) get 7% more to the chest. Of 320 homes and houses, half of them by people who started out tired, all got made. Since fruit is worth less, the ones with beds in the open keep about 4% more, over 48 seeds, and did better in 34 of them.
 - **Light** is about a place, and isn't a need. Dave went along with that on 28 December 2026, and chose only lit or dark for now. A tile is lit within 8 open tiles of a torch or open sky, and nothing keeps it: it's worked out when someone starts to work there (`isLit` in `core/src/light.cpp`). In the dark, work takes half as long again. Making a way doesn't, as nobody lights those, so it would only be a cost with nothing to choose.
@@ -41,49 +42,49 @@ What the simulation does today, and how good it is at it: reference for whoever 
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 28 December 2026, since they take fruit down with them, with no beds. Before that 23% of what they ate was fruit, and they dug 42163 tiles, with 16006 in the chest. Over 10 seeds they dig 3% more than before and get 2% less to the chest, as food takes up a slot. Before fruit fell and was worth less they dug 42863 tiles, with 16118 in the chest. Before hunger and the dark they dug 52664 tiles, with 19293 in the chest, and before they slept 61691, with 22207. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 28 December 2026, since grubs went and they look for food, with no beds. Before that they dug 44732 tiles, with 15520 in the chest, and going to sleep or for food took 0.1% of their time. Before they took fruit down with them 23% of what they ate was fruit, and they dug 42163 tiles, with 16006 in the chest. Over 10 seeds they dig 3% more than before and get 2% less to the chest, as food takes up a slot. Before fruit fell and was worth less they dug 42863 tiles, with 16118 in the chest. Before hunger and the dark they dug 52664 tiles, with 19293 in the chest, and before they slept 61691, with 22207. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
 
 ```
 20 miners, 20 minutes of play                 seed 1    seed 2    seed 3    seed 4       all
-time on trips to the chest and back            44.8%     41.5%     43.2%     42.7%     43.1%
-  going home                                   29.9%     32.2%     32.9%     33.8%     32.2%
-  coming back                                  14.9%      9.3%     10.3%      9.0%     10.9%
-time on trips for wood                          8.3%      7.9%      7.4%      6.2%      7.5%
-time working                                   27.0%     28.7%     29.0%     30.3%     28.7%
-time asleep                                    13.0%     13.6%     12.7%     13.2%     13.1%
-time eating                                     4.0%      4.8%      4.2%      4.3%      4.3%
-time going to sleep or eat, or for food         0.2%      0.1%      0.0%      0.0%      0.1%
-time with nothing to do                         2.8%      3.4%      3.5%      3.3%      3.2%
+time on trips to the chest and back            42.9%     36.2%     41.8%     39.2%     40.0%
+  going home                                   28.8%     26.0%     32.1%     30.2%     29.3%
+  coming back                                  14.1%     10.2%      9.7%      9.0%     10.7%
+time on trips for wood                          8.2%      7.8%      7.1%      6.2%      7.3%
+time working                                   25.4%     28.6%     26.3%     27.0%     26.8%
+time asleep                                    12.8%     13.6%     12.3%     12.6%     12.8%
+time eating                                     3.6%      3.8%      3.6%      3.4%      3.6%
+time going to sleep or eat, or for food         4.3%      6.2%      5.6%      8.5%      6.2%
+time with nothing to do                         2.9%      3.7%      3.4%      3.2%      3.3%
 
-of the time going home, digging                58.4%     65.5%     63.6%     65.0%     63.2%
-  moving                                       31.3%     25.0%     26.2%     24.9%     26.7%
-  placing                                       8.3%      7.4%      8.5%      7.7%      7.9%
+of the time going home, digging                61.2%     59.7%     64.5%     66.7%     63.2%
+  moving                                       29.2%     29.9%     25.1%     24.5%     27.0%
+  placing                                       7.4%      8.4%      8.2%      6.7%      7.6%
 
-trips home                                       165       132       108       134       539
-  by a way already open                         2.4%      0.0%      0.9%      0.7%      1.1%
-  by mending one, with 10 tiles or fewer        7.9%      6.8%      2.8%      6.0%      6.1%
+trips home                                       151       127       108       122       508
+  by a way already open                         2.6%      0.8%      0.9%      1.6%      1.6%
+  by mending one, with 10 tiles or fewer        9.3%      9.4%      4.6%      6.6%      7.7%
   given up on                                   0.0%      0.0%      0.0%      0.0%      0.0%
-tiles dug on each                               24.8      35.5      38.4      29.6      31.3
-tiles placed on each                            14.5      17.8      26.6      19.5      19.0
+tiles dug on each                               25.4      28.6      36.5      28.6      29.3
+tiles placed on each                            13.7      16.6      23.9      17.3      17.5
 
-tiles dug                                      11593     11756     10683     10700     44732
-  on the way home                              37.4%     43.4%     40.9%     40.6%     40.6%
-  lost                                         18.5%     20.6%     15.2%     17.1%     17.9%
-pickaxes made                                    106       101       116       126       449
-workbenches made                                  13        13        11         7        44
-fruit planted                                    111       111       121       100       443
-fruit eaten                                      103        87       103        96       389
-  that they had brought                        98.1%     97.7%    100.0%     94.8%     97.7%
-  tiles down they were with that                53.6      74.6      90.9      85.4      76.0
-  of all they ate                              90.3%     72.8%     89.0%     83.4%     83.8%
-trees within 160 tiles at the end                 12        19        16        17        64
-  fruit on the ground there                       48        54        32        46       180
+tiles dug                                      11261     10889     10738     10108     42996
+  on the way home                              36.9%     36.0%     40.7%     36.2%     37.4%
+  lost                                         20.2%     18.6%     17.2%     17.9%     18.5%
+pickaxes made                                    103        97       112       116       428
+workbenches made                                  13         8        12         9        42
+fruit planted                                    111        91       121       107       430
+fruit eaten                                      109       113       107       103       432
+  that they had brought                        84.4%     76.1%     86.0%     86.4%     83.1%
+  tiles down they were with that                57.1      76.3      89.1      76.9      74.8
+time as hungry as anyone gets                   0.0%      0.0%      1.2%      2.0%      0.8%
+trees within 160 tiles at the end                  9        16        12        18        55
+  fruit on the ground there                       34        16        28        23       101
   fruit in the chest                               0         0         0         0         0
-work slowed by being tired and hungry          51.3%     53.5%     51.2%     51.7%     51.9%
-tiles in the chest                              4263      4283      3313      3661     15520
+work slowed by being tired and hungry          52.9%     55.0%     56.8%     58.8%     55.9%
+tiles in the chest                              4070      3992      3269      3659     14990
 
-average tick, in ms                           0.0032    0.0026    0.0030    0.0028    0.0029
-worst tick, in ms                               0.41      0.26      0.42      0.25      0.42
+average tick, in ms                           0.0030    0.0028    0.0030    0.0027    0.0029
+worst tick, in ms                               0.38      0.26      0.41      0.56      0.56
 ```
 
 - **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it's another game. It's what to expect once they make them by themselves. All four seeds together, before and after they learned to mend:
@@ -98,6 +99,6 @@ worst tick, in ms                               0.41      0.26      0.42      0.
   | worst tick, in ms | 0.61 | 1.56 |
   | average tick for 1,000 miners, given 30 each | 0.16 | 0.19 |
 
-- **Crowds and their woods,** from six runs of an hour, before and after fruit was worth less. A crowd of 60 cuts nearly every tree within 15 minutes, and what each of them digs goes from about 350 tiles in the first quarter of an hour to 160 in the last. It did before too, as the way home gets longer. With people who only cut wood, and so live on the surface, work takes 60% longer from tiredness and hunger, where it was 50%. That's nearly the same for 5 of them as for 40, as whoever finds no fruit eats grubs. So being too many costs wood, but not yet much hunger.
-- **After an hour,** trips to the chest and back take 77% of the time with seed 1, from `npm run report -- --seeds 1 --minutes 60`.
+- **Crowds and their woods.** A crowd of 60 cuts nearly every tree within 15 minutes. Since grubs went, over an hour with three seeds, going for food takes 26% of their time, and for 6% of it they're as hungry as anyone gets, mostly on the way up from deep down. With 20 miners for 20 minutes it's 1%. In 12 worlds with no trees within 400 columns of the chest, a crew of 12 found others further out every time. Builders manage as before: 30 people who are each told to make a home of earth have 24 to 30 of them after 30 minutes.
+- **After an hour,** trips to the chest and back take 44% of the time with seed 1, and going for food 11%, from `npm run report -- --seeds 1 --minutes 60`.
 - **A tick for 1,000 miners** is 0.12 ms on average, natively, which the report prints too, and 0.32 in WebAssembly. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.
