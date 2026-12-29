@@ -2,13 +2,13 @@
 
 What to do next on Under Rubble, in order, and nothing else. This is the only task list for this game. Three files, each for one thing:
 
-- **`../plan-under-rubble.md`** is the design: what the game should be, what Dave has decided and what's still open. Read it first. It wins over anything here.
+- **[plan.md](plan.md)** is the design: what the game should be, what Dave has decided and what's still open. Read it first. It wins over anything here.
 - **This one** is tasks. Each says what to do and when it's done, and points to the plan for why.
 - **[how-it-works.md](how-it-works.md)** is what's built and how well it does. Look things up there when changing something. How to build and run is in the [README](README.md).
 
 ## What to do now
 
-- **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait. The plan says how this went wrong before.
+- **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait.
 - **And does it scale?** Nothing new may go through everyone, every goal or the whole world. Look near by, or keep a running total.
 - Start from `dev`, or from an open PR's branch if the item builds on it. `gh pr list` shows them.
 - An item is about one PR. If it's too big, do the first part, and leave the rest here.

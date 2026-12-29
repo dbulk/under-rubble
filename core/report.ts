@@ -10,7 +10,7 @@ import { CHUNK, TICKS_PER_SECOND, labOrder, loadCore, type Order, type Sim } fro
 import { draw, takeSnapshot, toPng, type Snapshot } from './picture.ts';
 
 const LADDERS_EVERY = 2 * 60 * TICKS_PER_SECOND; // ticks, for ten to each miner
-const BIG_CROWD = ['bench', '1', '4000', 'scatter:999:4096:1024']; // as in backlog.md, to compare with
+const BIG_CROWD = ['bench', '1', '4000', 'scatter:999:4096:1024']; // as in how-it-works.md, to compare with
 
 function fail (why: string): never {
   console.error(why);
