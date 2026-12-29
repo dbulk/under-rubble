@@ -64,6 +64,20 @@ public:
   /** Those with their bottom left in a chunk, without making it */
   [[nodiscard]] std::span<const Thing> things(Place place) const;
 
+  // Loose things always lie in a tile that doesn't bear them, on one that does. set() sees to that: they fall
+  // when what's under them goes, and are pushed up by what's put where they are.
+
+  /** How many of something lie in a tile */
+  [[nodiscard]] std::uint32_t lying(std::int32_t x, std::int32_t y, Tile what);
+  /** The row that something let go of in a tile comes to lie in */
+  [[nodiscard]] std::int32_t rowUnder(std::int32_t x, std::int32_t y);
+  /** Lets go of some in a tile, or over it if they'd lie on it, and says which row they come to lie in */
+  std::int32_t let(std::int32_t x, std::int32_t y, Tile what, std::uint32_t count);
+  /** Takes some of those in a tile, or as many as there are, and says how many that is */
+  std::uint32_t pickUp(std::int32_t x, std::int32_t y, Tile what, std::uint32_t most);
+  /** Copies a chunk's piles. One that isn't in memory is made and not kept, as for look(). */
+  [[nodiscard]] std::vector<Pile> piles(Place place) const;
+
   /** The chunk at a place, made now if it isn't there. It's only good until the next forget(). */
   const Chunk& chunk(Place place) { return find(place); }
 
@@ -124,6 +138,8 @@ private:
     return *last;
   }
   Chunk& lookUp(Place place);
+  /** Lets go of everything lying in a tile */
+  void dislodge(std::int32_t x, std::int32_t y);
   void list(const Thing& thing);
   static constexpr std::size_t at(std::int32_t x, std::int32_t y) {
     return static_cast<std::size_t>(y & (chunkSize - 1)) * chunkSize +

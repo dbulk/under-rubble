@@ -22,6 +22,7 @@ enum class Tile : std::uint8_t {
   ladder,
   bench,
   leaves,
+  /** A fruit that was planted. It's never carried: dug up, it's a fruit again. */
   sapling,
   planks,
   // Things, which are never in a tile. See Thing in chunk.hpp.
@@ -30,6 +31,7 @@ enum class Tile : std::uint8_t {
   torch,
   // Tiles again
   hatch,
+  /** As a tile it's a ripe one in the crown of a tree. It's also what people carry, eat and plant. */
   fruit
 };
 
@@ -81,9 +83,13 @@ constexpr bool isThing(Tile what) { return kind(what).wide > 0; }
 constexpr bool leafy(Tile tile) { return tile == Tile::leaves || tile == Tile::fruit; }
 /** Whether something can be put where this is, with nothing dug first. Leaves just make way. */
 constexpr bool empty(Tile tile) { return tile == Tile::air || leafy(tile); }
+/** Whether loose things can lie on it, and not in it. Anything else they fall through. */
+constexpr bool bears(Tile tile) { return kind(tile).solid || tile == Tile::hatch; }
 /** Whether it's in the ground from the start, and can be dug out of it */
 constexpr bool inGround(Tile what) { return what == Tile::earth || kind(what).rock; }
 /** Whether digging one gives anything to carry */
 constexpr bool kept(Tile tile) { return !empty(tile); }
+/** And what that is */
+constexpr Tile givenBy(Tile tile) { return tile == Tile::sapling ? Tile::fruit : tile; }
 
 }

@@ -59,7 +59,7 @@ TEST_CASE("a report accounts for every tile in a crowd, and for all of their tim
   std::uint32_t people = 0;
   while (const auto* person = sim.person(people + 1)) {
     ++people;
-    carried += person->carried.total();
+    carried += person->carried.total() - person->carried.count(Tile::fruit);
   }
   CHECK(people == 16);
   CHECK(counts.trips > 0);
@@ -70,9 +70,10 @@ TEST_CASE("a report accounts for every tile in a crowd, and for all of their tim
   CHECK(counts.lost > 0);
   CHECK(counts.placed > 0);
   CHECK(counts.tools > 0);
-  CHECK(counts.dug + counts.saplings + counts.torches - counts.lights - counts.lost - counts.placed -
-            counts.used ==
-        carried + sim.chest().total());
+  CHECK(counts.dug + counts.torches - counts.lights - counts.lost - counts.placed - counts.used ==
+        carried + sim.chest().total() - sim.chest().count(Tile::fruit));
+  CHECK(counts.planted > 0);
+  CHECK(counts.fed > counts.fedByFruit);
 
   std::uint64_t spent = 0;
   for (const auto& each : counts.spent) spent = std::accumulate(each.begin(), each.end(), spent);

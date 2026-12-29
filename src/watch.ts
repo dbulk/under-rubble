@@ -1,4 +1,4 @@
-import type { Point, Sim, Thing } from './core.ts';
+import type { Pile, Point, Sim, Thing } from './core.ts';
 
 /** A rectangle of chunks */
 export interface Area {
@@ -8,11 +8,12 @@ export interface Area {
   readonly tall: number
 }
 
-/** A copy of one chunk's tiles, row by row, and the things with their bottom left in it */
+/** A copy of one chunk's tiles, row by row, the things with their bottom left in it, and what lies loose there */
 export interface Piece extends Point {
   readonly front: Uint8Array<ArrayBuffer>
   readonly back: Uint8Array<ArrayBuffer>
   readonly things: readonly Thing[]
+  readonly piles: readonly Pile[]
 }
 
 export const keyOf = (x: number, y: number): string => `${x},${y}`;
@@ -61,7 +62,7 @@ export class Watch {
       if (this.sent.get(key) === changes) continue;
       const { front, back } = this.sim.look(x, y);
       this.sent.set(key, changes);
-      yield { x, y, front: new Uint8Array(front), back: new Uint8Array(back), things: this.sim.things(x, y) };
+      yield { x, y, front: new Uint8Array(front), back: new Uint8Array(back), things: this.sim.things(x, y), piles: this.sim.piles(x, y) };
     }
   }
 }

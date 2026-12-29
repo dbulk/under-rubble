@@ -20,6 +20,7 @@ interface Exports {
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
   sim_things (sim: number, x: number, y: number): number
+  sim_piles (sim: number, x: number, y: number): number
   sim_enclosed (sim: number, x: number, y: number): number
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
@@ -50,18 +51,20 @@ export const ORDERS = {
   build: ['person', 'tile', 'material', 'size'],
   home: ['person', 'tile', 'material', 'size'],
   gather: ['person', 'material'],
-  house: ['person', 'tile', 'material', 'size']
+  house: ['person', 'tile', 'material', 'size'],
+  pick: ['person', 'tile']
 } as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
-/** In the order of their numbers in core/src/tiles.hpp. Those in THINGS are never in a tile. */
+/** In the order of their numbers in core/src/tiles.hpp. Those in THINGS are never in a tile, and a sapling is a fruit that was
+ * planted, so nobody carries one. */
 export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch', 'hatch', 'fruit'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
 export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep', 'eat'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep', 'eat', 'pick'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 
@@ -84,6 +87,9 @@ export const SOLIDS = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'p
 /** What can be gathered */
 export const GATHERED = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk'] as const satisfies readonly Material[];
 
+/** What can be on someone, and so can be given and placed */
+export const CARRIED = TILES.filter(tile => tile !== 'air' && tile !== 'sapling');
+
 /** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
 export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch', 'hatch'] as const satisfies readonly Material[];
 
@@ -105,6 +111,12 @@ export const THINGS = {
 /** Something put in the world that isn't a tile, with x and y at the bottom left of what it takes up */
 export interface Thing extends Point {
   readonly what: keyof typeof THINGS
+}
+
+/** Things that lie loose in a tile */
+export interface Pile extends Point {
+  readonly what: Material
+  readonly count: number
 }
 
 /** Somewhere with walls all around and behind, and a door or a hatch */
@@ -167,7 +179,7 @@ export interface Person {
 /** Something in a person's queue to do */
 export interface Job extends Point {
   readonly kind: typeof JOBS[number]
-  /** What to place, make, fetch, gather or build with */
+  /** What to place, make, fetch, gather, pick up or build with */
   readonly material?: Material
   /** How much to clear or build, with x and y at its top left */
   readonly size?: Size
@@ -265,6 +277,8 @@ export interface Sim {
   look (x: number, y: number): { readonly front: Uint8Array, readonly back: Uint8Array }
   /** The things with their bottom left in a chunk */
   things (x: number, y: number): Thing[]
+  /** What lies loose in a chunk */
+  piles (x: number, y: number): Pile[]
   /** The room that a tile is in, if it's in one */
   roomAt (x: number, y: number): Room | undefined
   /** How many times a chunk or what's in it has been changed, to tell whether to look again */
@@ -317,6 +331,7 @@ const EACH_PERSON = PERSON_START + NEED_NAMES.length;
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
 const EACH_THING = 3;
+const EACH_PILE = 4;
 const ROOM_START = 5; // numbers, before the tiles
 
 /** As describe() in core/wasm/exports.cpp writes them */
@@ -423,6 +438,15 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
         return Array.from({ length: count }, (_, i) => {
           const [what, x, y] = numbers.subarray(1 + i * EACH_THING);
           return { what: TILES[what] as Thing['what'], x, y };
+        });
+      },
+      piles: (x, y) => {
+        const start = core.sim_piles(sim, x, y);
+        const [count] = new Int32Array(core.memory.buffer, start, 1);
+        const numbers = new Int32Array(core.memory.buffer, start, 1 + count * EACH_PILE);
+        return Array.from({ length: count }, (_, i) => {
+          const [what, x, y, many] = numbers.subarray(1 + i * EACH_PILE);
+          return { what: TILES[what] as Material, x, y, count: many };
         });
       },
       roomAt: (x, y) => {

@@ -32,8 +32,9 @@ struct Order {
    * behind and a door, made of whatever is there and the material for the rest, which they get for
    * themselves. Home is a goal made of that one: the same room, with a bed and a torch in it. Gather has
    * them find a slotful of what's in the ground, or of wood, and bring it to the main chest. House is a
-   * goal of two floors within this size, a room under a home, with a hatch and a ladder between. Saves hold
-   * these: add to the end, and to orderKinds below, which is all that the lab and saves need. */
+   * goal of two floors within this size, a room under a home, with a hatch and a ladder between. Pick has
+   * them pick up everything that lies loose in a tile. Saves hold these: add to the end, and to orderKinds
+   * below, which is all that the lab and saves need. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -49,7 +50,8 @@ struct Order {
     build,
     home,
     gather,
-    house
+    house,
+    pick
   };
   /** The tick it happens on */
   std::uint64_t tick;
@@ -159,6 +161,12 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
      .tile = true,
      .material = true,
      .size = true},
+    {.kind = Order::Kind::pick,
+     .name = "pick",
+     .person = true,
+     .tile = true,
+     .material = false,
+     .size = false},
 });
 static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);

@@ -34,9 +34,10 @@ constexpr std::int32_t lookAgain = 32;      // columns to walk with none in sigh
 constexpr std::int32_t arrived = 4;         // steps from where they were going to look
 constexpr std::int32_t groundMoves = 8;     // rows up or down, to look for one in
 constexpr std::int32_t plantingReach = 6;   // columns from the tree they cut
-constexpr std::uint32_t saplingsToTake = 2; // from the chest, when going for wood
+constexpr std::uint32_t fruitToTake = 2;    // from the chest, to plant when going for wood
+constexpr std::int32_t highestOver = 64;    // rows over what fell, to look for the tree it's from
 constexpr std::uint32_t torchesToTake = 4;  // from the chest, to work by
-constexpr std::uint32_t growAgain = 30 * ticksPerSecond;    // ticks until a sapling tries again
+constexpr std::uint32_t growAgain = 30 * ticksPerSecond;    // ticks until what was planted tries again
 constexpr std::uint32_t betweenWood = 120 * ticksPerSecond; // ticks between trips for it
 constexpr std::uint32_t remembering = 60 * ticksPerSecond;  // ticks between clearing out land nobody is near
 
@@ -158,7 +159,9 @@ Refusal Sim::refusal(const Order& order) const {
   if (order.tick <= ticks) return Refusal::late;
   if (which >= orderKinds.size()) return Refusal::unknown;
   if (static_cast<std::size_t>(order.material) >= kinds.size()) return Refusal::material;
-  if (orderKinds.at(which).material && order.material == Tile::air) return Refusal::material;
+  // Nobody carries a sapling, as it's a fruit until it's planted
+  if (orderKinds.at(which).material && (order.material == Tile::air || order.material == Tile::sapling))
+    return Refusal::material;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
   const auto& what = core::kind(order.material);
   if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
@@ -305,6 +308,7 @@ void Sim::obey(const Order& order) {
     person.jobs.push_back(
         {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
     break;
+  case Order::Kind::pick: person.jobs.push_back({Job::Kind::pick, order.at}); break;
   case Order::Kind::join: break; // seen to above
   }
 }
@@ -348,6 +352,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
                       !(solid && taken(at, number))
                 : canBuild(person, number, at, material) && !(solid && passThrough(at, number))) {
       person.carried.remove(material);
+      if (world.front(at.x, at.y) == Tile::fruit) world.let(at.x, at.y, Tile::fruit, 1);
+      if (bears(material)) takeUp(person, number, at); // or it would end up on top
       if (isThing(material)) {
         const Thing thing{.what = material, .x = at.x, .y = at.y, .by = number};
         for (auto y = at.y; thing.covers(at.x, y); --y) {
@@ -355,9 +361,9 @@ void Sim::finish(Person& person, std::uint32_t number) {
         }
         world.put(thing);
       } else {
-        world.set(at.x, at.y, material, number);
+        world.set(at.x, at.y, material == Tile::fruit ? Tile::sapling : material, number);
       }
-      if (material == Tile::sapling) {
+      if (material == Tile::fruit) {
         const auto lasting = growsIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
         plants.emplace(ticks + lasting, Plant{.tick = ticks + lasting, .at = at, .planter = number});
       }
@@ -370,7 +376,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
       if (ordered) {
         drop(person);
         // Any more they have go in too, if they thought of it themselves
-        if (job.part == Job::Part::need && material == Tile::sapling) replant(person, at);
+        if (job.part == Job::Part::need && material == Tile::fruit && person.carried.has(material))
+          replant(person, number, at);
       } else if (!person.path.empty() && person.path.back().how == How::rise) { // which that was
         person.path.pop_back();
       }
@@ -405,19 +412,21 @@ void Sim::finish(Person& person, std::uint32_t number) {
       return;
     }
     const bool hadNone = tilesToPlace(person) == 0;
-    if (kept(dug) && core::kind(dug).digging > 0)
+    if (kept(dug) && dug != Tile::sapling && core::kind(dug).digging > 0)
       person.carried.add(dug, 1); // if there's room, and nobody else got it first
+    const Point over{person.to.x, person.to.y - 1};
+    const bool lay = world.lying(over.x, over.y, Tile::fruit) > 0;
     world.set(person.to.x, person.to.y, Tile::air, number);
+    if (lay && core::kind(dug).solid) stir(over, number); // as it fell in
+    if (dug == Tile::fruit) world.let(person.to.x, person.to.y, Tile::fruit, 1);
     if (core::kind(dug).rock) person.carried.wear();
     if (dug == Tile::trunk) fell(person, number, person.to);
     if (dug == Tile::ladder) lower(person, number, person.to);
-    if (dug == Tile::sapling) uproot(person.to);
+    if (dug == Tile::sapling) unplant(person, person.to);
     // What was growing in it comes up with it
-    const Point over{person.to.x, person.to.y - 1};
     if (core::kind(dug).solid && world.front(over.x, over.y) == Tile::sapling) {
-      person.carried.add(Tile::sapling, 1);
       world.set(over.x, over.y, Tile::air, number);
-      uproot(over);
+      unplant(person, over);
     }
     // And whatever it held up comes down
     if (core::kind(dug).solid) {
@@ -437,7 +446,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
     } else if (hadNone && holeUnder(job)) {
       startOver(person); // as now they've something to fill it with
     }
-    if (dug == Tile::trunk) replant(person, person.to);
+    if (dug == Tile::trunk) replant(person, number, person.to);
   }
   person.doing = Person::Doing::nothing;
 }
@@ -765,17 +774,19 @@ void Sim::fell(Person& person, std::uint32_t number, Point cut) {
     person.carried.add(Tile::trunk, 1);
   }
   bool crowned = false;
+  std::uint32_t falls = 0;
   for (const auto& leaf : crown) {
     const Point at{cut.x + leaf.across, top + leaf.down};
     if (!leafy(world.front(at.x, at.y))) continue;
+    if (world.front(at.x, at.y) == Tile::fruit) ++falls;
     world.set(at.x, at.y, Tile::air, number);
     crowned = true;
   }
   const Point fruit{cut.x + fruiting.across, top + fruiting.down};
   std::erase_if(bearing, [fruit](const auto& each) { return each.second.at == fruit; });
-  if (crowned)
-    person.carried.add(Tile::sapling,
-                       saplingsFrom(world.from(), cut.x, top, static_cast<std::uint32_t>(ticks)));
+  if (crowned) falls += fallsFrom(world.from(), cut.x, top, static_cast<std::uint32_t>(ticks));
+  for (std::uint32_t i = 0; i < falls; ++i)
+    world.let(cut.x + (i % 2 == 0 ? fruiting.across : -fruiting.across), top, Tile::fruit, 1);
 }
 
 void Sim::lower(Person& person, std::uint32_t number, Point dug) {
@@ -829,7 +840,7 @@ void Sim::growTrees() {
 }
 
 void Sim::bearLater(Point at, std::uint32_t by) {
-  const auto due = ticks + fruitIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
+  const auto due = ticks + ripensIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
   bearing.emplace(due, Plant{.tick = due, .at = at, .planter = by});
 }
 
@@ -837,28 +848,83 @@ void Sim::bearFruit() {
   while (!bearing.empty() && bearing.begin()->first <= ticks) {
     const auto [tick, at, by] = bearing.begin()->second;
     bearing.erase(bearing.begin());
-    if (world.front(at.x, at.y) == Tile::leaves) world.set(at.x, at.y, Tile::fruit, by); // or it's built over
+    const auto there = world.front(at.x, at.y);
+    if (!leafy(there)) continue; // it's built over, say
+    if (there == Tile::leaves) world.set(at.x, at.y, Tile::fruit, by);
+    // Or it stays up there until someone takes some of those
+    if (world.lying(at.x, world.rowUnder(at.x, at.y), Tile::fruit) >= mostUnder) continue;
+    if (there == Tile::fruit) {
+      world.set(at.x, at.y, Tile::leaves, by);
+      world.let(at.x, at.y, Tile::fruit, 1);
+    }
+    bearLater(at, by);
   }
+}
+
+void Sim::stir(Point at, std::uint32_t by) {
+  for (auto y = at.y; y > at.y - highestOver && !bears(world.front(at.x, y)); --y) {
+    if (world.front(at.x, y) != Tile::fruit) continue;
+    const Point ripe{at.x, y};
+    const auto isIt = [ripe](const auto& each) { return each.second.at == ripe; };
+    if (std::ranges::none_of(bearing, isIt)) bearLater(ripe, by);
+    return;
+  }
+}
+
+void Sim::takeUp(Person& person, std::uint32_t number, Point at, Tile what, std::uint32_t most) {
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const auto each = static_cast<Tile>(i);
+    const auto here = what == Tile::air || what == each ? world.lying(at.x, at.y, each) : 0;
+    if (here == 0) continue;
+    const auto wanted = std::min(here, most);
+    world.pickUp(at.x, at.y, each, wanted - person.carried.add(each, wanted));
+    if (each == Tile::fruit) stir(at, number);
+  }
+}
+
+void Sim::unplant(Person& person, Point at) {
+  uproot(at);
+  world.let(at.x, at.y, Tile::fruit, person.carried.add(Tile::fruit, 1));
+}
+
+std::optional<Point> Sim::nearestLying(Point from, std::int32_t within, Tile what, std::uint32_t number) {
+  std::optional<Point> nearest;
+  const auto first = World::placeOf(from.x - within, from.y - within);
+  const auto last = World::placeOf(from.x + within, from.y + within);
+  for (auto y = first.y; y <= last.y; ++y) {
+    for (auto x = first.x; x <= last.x; ++x) {
+      for (const auto& pile : world.chunk({x, y}).piles) {
+        const Point at{pile.x, pile.y};
+        if (pile.what != what || std::abs(at.x - from.x) > within || std::abs(at.y - from.y) > within)
+          continue;
+        if (nearest && stepsLeft(from, at) >= stepsLeft(from, *nearest)) continue;
+        if (!isTaken(at, number, pile.count)) nearest = at;
+      }
+    }
+  }
+  return nearest;
 }
 
 void Sim::uproot(Point at) {
   std::erase_if(plants, [at](const auto& each) { return each.second.at == at; });
 }
 
-void Sim::replant(Person& person, Point cut) {
-  if (!person.carried.has(Tile::sapling)) return;
+void Sim::replant(Person& person, std::uint32_t number, Point cut) {
+  const bool has = person.carried.has(Tile::fruit);
+  const auto lying = has ? std::nullopt : nearestLying(cut, plantingReach, Tile::fruit, number);
+  if (!has && !lying) return;
   const auto spot = [&]() -> std::optional<Job> {
     for (std::int32_t away = 0; away <= plantingReach; ++away) {
       for (const auto x : {cut.x - away, cut.x + away}) {
         const auto foot = away == 0 ? cut : footIn(x);
-        const Job job{.kind = Job::Kind::place, .at = foot, .material = Tile::sapling};
+        const Job job{.kind = Job::Kind::place, .at = foot, .material = Tile::fruit};
         // Not where they're about to dig, or to clear a room
         const Point under{foot.x, foot.y + 1}, over{foot.x, foot.y - 1};
         const bool wanted = std::ranges::any_of(person.jobs, [&](const Job& each) {
           return each.covers(foot) || each.clears(foot) || each.clears(under) || each.clears(over) ||
                  (each.kind == Job::Kind::dig && (each.at == foot || each.at == under));
         });
-        if (!wanted && canPlace(person, job)) return job;
+        if (!wanted && hasSpot(job.material, foot)) return job;
       }
     }
     return std::nullopt;
@@ -869,6 +935,10 @@ void Sim::replant(Person& person, Point cut) {
   } else {
     putOff(person.jobs, *spot, person.at);
   }
+  // If it presses, they eat before either, and then there may be none left to plant
+  if (lying)
+    putOff(person.jobs, {.kind = Job::Kind::pick, .at = *lying, .material = Tile::fruit, .left = 1},
+           person.at);
   startOver(person);
 }
 
@@ -928,7 +998,7 @@ bool Sim::hasSpot(Tile what, Point at) {
     return holdsUp(what, at);
   }
   if (what == Tile::bench) return blocked(world, {x, y + 1});
-  if (what == Tile::sapling) return canGrow(at);
+  if (what == Tile::fruit) return canGrow(at);
   // A ladder can carry on from another
   if (what == Tile::ladder && (climbs(world, {x, y - 1}) || climbs(world, {x, y + 1}))) return true;
   return std::ranges::any_of(std::to_array<Point>({{x, y + 1}, {x - 1, y}, {x + 1, y}, {x, y - 1}}),
@@ -974,7 +1044,8 @@ void Sim::giveUp(Person& person) {
     return;
   }
   const auto kind = person.jobs.front().kind;
-  if (kind == Job::Kind::gather || kind == Job::Kind::place) { // they can do without, by hand or unplanted
+  // They can do without, by hand or unplanted
+  if (kind == Job::Kind::gather || kind == Job::Kind::place || kind == Job::Kind::pick) {
     drop(person);
     return;
   }
@@ -1245,7 +1316,7 @@ void Sim::startDigging(Person& person, Point at) {
   const auto& job = person.jobs.front();
   const auto* thing = job.kind == Job::Kind::dig && at == job.at ? world.thingAt(at.x, at.y) : nullptr;
   const auto what = thing != nullptr ? thing->what : world.front(at.x, at.y);
-  if (!kept(what) || person.carried.hasRoom(what) || job.kind == Job::Kind::unload) {
+  if (!kept(what) || person.carried.hasRoom(givenBy(what)) || job.kind == Job::Kind::unload) {
     if (kind(what).rock && person.carried.tool() == Tool::hands) {
       const bool near = nearBench(person.at);
       if (const auto spot = near ? std::nullopt : spotForBench(person)) {
@@ -1389,6 +1460,23 @@ void Sim::choose(Person& person, std::uint32_t number) {
         pointless = true;
       }
     }
+    if (kind == Job::Kind::pick) {
+      const auto isHere = [&](Tile what) { return world.lying(target.x, target.y, what) > 0; };
+      const auto here =
+          material != Tile::air ? isHere(material) : std::ranges::any_of(kinds, [&](const Kind& each) {
+            return isHere(static_cast<Tile>(&each - kinds.data()));
+          });
+      pointless = !here;
+      if (!pointless && reaches(world, person.at, target)) {
+        const auto before = person.carried.total();
+        takeUp(person, number, target, material, job.left);
+        if (person.carried.total() == before && job.part == Job::Part::work) { // there's no room for any
+          goUnload(person);
+          return;
+        }
+        pointless = true;
+      }
+    }
     if (kind == Job::Kind::unload) {
       // They may build with the last of what they carry on the way, and shouldn't be left there
       pointless = person.carried.stacks().empty() && !person.making;
@@ -1414,7 +1502,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
         if (const auto tree = needed && wantsWood(person) ? nearestTree(person.at) : std::nullopt) {
           person.nextWood = ticks + betweenWood;
           person.jobs.front() = {.kind = Job::Kind::gather, .at = *tree, .part = Job::Part::need};
-          hoard.giveTo(person.carried, Tile::sapling, saplingsToTake); // to plant where it was
+          hoard.giveTo(person.carried, Tile::fruit, fruitToTake); // to plant where it was
           startOver(person);
           continue;
         }

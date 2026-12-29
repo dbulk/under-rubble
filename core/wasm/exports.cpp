@@ -16,8 +16,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_enclosed, sim_preview or
-  // sim_changed
+  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_piles, sim_enclosed,
+  // sim_preview or sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -193,6 +193,17 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_things(Handle* handle, std::int32_t
     things.insert(things.end(), {static_cast<std::int32_t>(thing.what), thing.x, thing.y});
   }
   return things.data();
+}
+/** What lies loose in a chunk: how many piles, then for each what it is, where, and how many there are */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_piles(Handle* handle, std::int32_t x, std::int32_t y) {
+  const auto found = std::as_const(handle->sim).land().piles({x, y});
+  auto& piles = handle->crowd;
+  piles = {static_cast<std::int32_t>(found.size())};
+  for (const auto& [what, across, down, count] : found) {
+    piles.insert(piles.end(),
+                 {static_cast<std::int32_t>(what), across, down, static_cast<std::int32_t>(count)});
+  }
+  return piles.data();
 }
 /** The room a tile is in, or null if it's in none: how many doors, hatches, beds and torches it has and how
  * many tiles, then where each of those is */

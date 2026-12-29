@@ -64,6 +64,71 @@ TEST_CASE("every tree has its own crown, all of it above the ground") {
   CHECK(trees > 60);
 }
 
+TEST_CASE("fruit lies under every tree that has some, wherever the chunks meet") {
+  World world(4);
+  std::uint32_t ripe = 0, lying = 0;
+  for (std::int32_t x = -300; x < 300; ++x) {
+    const auto ground = core::surface(4, x);
+    for (auto y = ground - 12; y < ground; ++y) {
+      if (world.front(x, y) != Tile::fruit) continue;
+      ++ripe;
+      CHECK(world.lying(x, ground - 1, Tile::fruit) == core::mostUnder);
+      CHECK(world.rowUnder(x, y) == ground - 1);
+    }
+    lying += world.lying(x, ground - 1, Tile::fruit);
+  }
+  CHECK(ripe > 60);
+  CHECK(lying == ripe * core::mostUnder);
+}
+
+TEST_CASE("loose things fall when what's under them goes, pile up, and are never built in") {
+  World world(1);
+  const auto top = core::surface(1, 5);
+  const auto on = [&](std::int32_t y, Tile what) { return world.lying(5, y, what); };
+  world.pickUp(5, top - 1, Tile::fruit, 99); // if there's a tree
+  CHECK(world.let(5, top - 9, Tile::fruit, 2) == top - 1);
+  CHECK(world.let(5, top, Tile::fruit, 1) == top - 1); // let go of inside the ground, they're on it
+  CHECK(world.let(5, top - 1, Tile::coal, 4) == top - 1);
+  CHECK(on(top - 1, Tile::fruit) == 3);
+  CHECK(world.pickUp(5, top - 1, Tile::fruit, 1) == 1);
+  CHECK(world.pickUp(5, top - 1, Tile::iron, 1) == 0);
+  world.set(5, top, Tile::ladder, 1); // which they fall through
+  world.set(5, top + 1, Tile::air, 1);
+  CHECK(on(top - 1, Tile::fruit) == 0);
+  CHECK(on(top + 1, Tile::fruit) == 2);
+  CHECK(on(top + 1, Tile::coal) == 4);
+  world.set(5, top, Tile::hatch, 1); // and they lie on a hatch
+  CHECK(world.let(5, top - 3, Tile::fruit, 1) == top - 1);
+  world.set(5, top + 1, Tile::stone, 1); // up past the hatch, as there's no room between
+  CHECK(on(top + 1, Tile::coal) == 0);
+  CHECK(on(top - 1, Tile::fruit) == 3);
+  CHECK(on(top - 1, Tile::coal) == 4);
+  CHECK(world.pickUp(5, top - 1, Tile::fruit, 99) == 3);
+  CHECK(on(top - 1, Tile::fruit) == 0);
+}
+
+TEST_CASE("what lies loose is part of the land: it's hashed, kept, and seen without making it") {
+  World world(1), other(1);
+  std::int32_t x = 0;
+  while (world.lying(x, core::surface(1, x) - 1, Tile::fruit) == 0) ++x;
+  const auto y = core::surface(1, x) - 1;
+  const auto place = World::placeOf(x, y);
+  const auto untouched = world.hash();
+  const auto count = [&](const World& in) {
+    std::uint32_t sum = 0;
+    for (const auto& pile : in.piles(place)) sum += pile.x == x && pile.y == y ? pile.count : 0;
+    return sum;
+  };
+  CHECK(count(other) == core::mostUnder);
+  CHECK(other.held() == 0);
+  world.pickUp(x, y, Tile::fruit, 1);
+  CHECK(world.changes(place) == 1);
+  CHECK(world.hash() != untouched);
+  world.forget();
+  world.forget();
+  CHECK(count(world) == core::mostUnder - 1);
+}
+
 TEST_CASE("looking around changes nothing, and what's forgotten comes back the same") {
   World world(1);
   const auto untouched = world.hash();
@@ -83,15 +148,16 @@ TEST_CASE("looking around changes nothing, and what's forgotten comes back the s
 TEST_CASE("looking keeps nothing, and sees what's there, changed or not") {
   World world(1);
   std::array<Tile, 2 * core::chunkTiles> seen{};
-  const auto y = core::surface(1, 5);
-  const auto place = World::placeOf(5, y);
-  const auto at = static_cast<std::size_t>(y - place.y * core::chunkSize) * core::chunkSize + 5;
+  const auto y = core::surface(1, 8);
+  const auto place = World::placeOf(8, y);
+  const auto at = static_cast<std::size_t>(y - place.y * core::chunkSize) * core::chunkSize + 8;
   world.look(place, seen);
   CHECK(world.changes(place) == 0);
   CHECK(world.held() == 0);
-  CHECK(seen.at(at) == world.front(5, y));
-  CHECK(seen.at(core::chunkTiles + at) == world.back(5, y));
-  world.set(5, y, Tile::air, 1);
+  CHECK(seen.at(at) == world.front(8, y));
+  CHECK(seen.at(core::chunkTiles + at) == world.back(8, y));
+  REQUIRE(world.lying(8, y - 1, Tile::fruit) == 0); // which would fall, and be a change too
+  world.set(8, y, Tile::air, 1);
   CHECK(world.changes(place) == 1);
   world.look(place, seen);
   CHECK(seen.at(at) == Tile::air);

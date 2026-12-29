@@ -2,6 +2,7 @@
 
 #include "tiles.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -9,7 +10,7 @@
 namespace core {
 
 /** Goes in saves, as a new generator doesn't make the same land. Raise it whenever what it makes changes. */
-inline constexpr std::uint32_t generatorVersion = 3;
+inline constexpr std::uint32_t generatorVersion = 4;
 
 /** From here down there is only bedrock. 0 is the average height of the ground, and y goes down. */
 inline constexpr std::int32_t bottom = 4096;
@@ -19,6 +20,8 @@ struct Land {
   std::vector<Tile> front;
   /** The wall behind, or air for open sky */
   std::vector<Tile> back;
+  /** Where fruit lies under a tree, as x and y */
+  std::vector<std::array<std::int32_t, 2>> fallen;
 };
 
 /** The first row of ground in a column */

@@ -1,5 +1,5 @@
-/** Draws doors, beds and torches. For development only, like the rest of core.html. */
-import { THINGS, type Point, type Thing } from './core.ts';
+/** Draws doors, beds, torches and what lies loose. For development only, like the rest of core.html. */
+import { THINGS, type Pile, type Point, type Thing } from './core.ts';
 import { TILE_COLORS } from './tile-colors.ts';
 
 /** From a thing's top left, in tiles, with a color */
@@ -38,5 +38,22 @@ export function drawThing (context: CanvasRenderingContext2D, across: (x: number
     const [startX, startY] = [across(x + left), down(top + high)];
     context.fillStyle = color;
     context.fillRect(startX, startY, across(x + left + wide) - startX, down(top + high + tall) - startY);
+  }
+}
+
+const [A_ROW, ROWS] = [2, 2]; // in a pile, and any more than fill it aren't drawn
+
+/** Where each of a pile is drawn, from the bottom up, by its top left and how wide it is, in tiles */
+export function piled (count: number): (readonly [x: number, y: number, wide: number])[] {
+  const wide = 0.4;
+  return Array.from({ length: Math.min(count, A_ROW * ROWS) }, (_, i) =>
+    [0.05 + i % A_ROW * 0.5, 0.55 - Math.floor(i / A_ROW) * 0.5, wide]);
+}
+
+export function drawPile (context: CanvasRenderingContext2D, across: (x: number) => number, down: (y: number) => number, { what, x, y, count }: Pile): void {
+  context.fillStyle = `rgb(${TILE_COLORS[what].join(' ')})`;
+  for (const [left, top, wide] of piled(count)) {
+    const [startX, startY] = [across(x + left), down(y + top)];
+    context.fillRect(startX, startY, across(x + left + wide) - startX, down(y + top + wide) - startY);
   }
 }

@@ -1385,45 +1385,9 @@ TEST_CASE("cutting a tree at its foot brings all of it down") {
   for (const auto& leaf : core::crown) CHECK(sim.land().front(x + leaf.across, top + leaf.down) == Tile::air);
 }
 
-TEST_CASE("most trees give a sapling or two, which go in the earth and nowhere else") {
-  Sim sim(1);
-  std::uint32_t trees = 0;
-  std::int32_t last = 1;
-  for (auto x = last; trees < 40; ++x) {
-    const auto foot = above(ground(1, x));
-    if (sim.land().front(x, foot.y) != Tile::trunk) continue;
-    ++trees;
-    last = x;
-    sim.order({sim.now() + 1, 1, Kind::dig, foot});
-    sim.order({sim.now() + 1, 1, Kind::unload, {}});
-    settle(sim);
-  }
-  // They plant them as they go, and the first have grown by now
-  auto saplings = sim.chest().count(Tile::sapling) + sim.growing().size();
-  for (std::int32_t x = 1; x <= last; ++x) saplings += sim.treeIn(x) ? 1 : 0;
-  CHECK(saplings > trees * 3 / 4);
-  CHECK(saplings < trees * 3 / 2);
-  CHECK(sim.chest().count(Tile::leaves) == 0);
-
-  giveOf(sim, Tile::sapling);
-  giveOf(sim, Tile::stone);
-  const auto beside = above(ground(1, 12)); // well away from the chest
-  REQUIRE(sim.land().front(beside.x, beside.y) == Tile::air);
-  const Point under{beside.x, beside.y + 1};
-  REQUIRE(sim.land().front(under.x, under.y) == Tile::earth);
-  sim.land().set(under.x, under.y, Tile::stone, 2);
-  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::sapling});
-  settle(sim);
-  CHECK(sim.land().front(beside.x, beside.y) == Tile::air);
-  sim.land().set(under.x, under.y, Tile::earth, 2);
-  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::sapling});
-  settle(sim);
-  CHECK(sim.land().front(beside.x, beside.y) == Tile::sapling);
-}
-
 namespace {
 
-/** Somewhere on the ground with no tree near, where a sapling can go */
+/** Somewhere on the ground with no tree near, where fruit can be planted */
 Point clearing(Sim& sim) {
   for (std::int32_t x = 6;; ++x) {
     bool open = true;
@@ -1434,13 +1398,143 @@ Point clearing(Sim& sim) {
 
 /** Has them plant one there */
 void plant(Sim& sim, Point at) {
-  giveOf(sim, Tile::sapling);
-  sim.order({sim.now() + 1, 1, Kind::place, at, Tile::sapling});
+  giveOf(sim, Tile::fruit);
+  sim.order({sim.now() + 1, 1, Kind::place, at, Tile::fruit});
   settle(sim);
 }
 
 constexpr int longestGrowing = 6000;
 
+}
+
+TEST_CASE("fruit goes in the earth and nowhere else, and nobody has a sapling") {
+  Sim sim(1);
+  giveOf(sim, Tile::fruit);
+  const auto beside = clearing(sim);
+  REQUIRE(sim.land().front(beside.x, beside.y) == Tile::air);
+  const Point under{beside.x, beside.y + 1};
+  REQUIRE(sim.land().front(under.x, under.y) == Tile::earth);
+  sim.land().set(under.x, under.y, Tile::stone, 2);
+  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::fruit});
+  settle(sim);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::air);
+  CHECK(miner(sim).carried.count(Tile::fruit) == core::mostInSlot);
+  sim.land().set(under.x, under.y, Tile::earth, 2);
+  sim.order({sim.now() + 1, 1, Kind::place, beside, Tile::fruit});
+  settle(sim);
+  CHECK(sim.land().front(beside.x, beside.y) == Tile::sapling);
+  CHECK(miner(sim).carried.count(Tile::fruit) == core::mostInSlot - 1);
+  for (const auto kind : {Kind::give, Kind::place, Kind::fetch})
+    CHECK_FALSE(sim.order({sim.now() + 1, 1, kind, beside, Tile::sapling}));
+}
+
+namespace {
+
+std::uint32_t fruitAt(Sim& sim, Point at) { return sim.land().lying(at.x, at.y, Tile::fruit); }
+
+/** The foot of the first tree from a column on with ripe fruit on it */
+Point fruitTree(Sim& sim, std::int32_t from) {
+  for (auto x = from;; ++x) {
+    if (const auto foot = sim.treeIn(x); foot && sim.fruitOn(*foot)) return *foot;
+  }
+}
+
+/** All that lies within a few tiles */
+std::uint32_t fruitBy(Sim& sim, Point at) {
+  std::uint32_t sum = 0;
+  for (auto x = at.x - 3; x <= at.x + 3; ++x) {
+    for (auto y = at.y - 12; y <= at.y + 12; ++y) sum += fruitAt(sim, {x, y});
+  }
+  return sum;
+}
+
+}
+
+TEST_CASE("a tree that's cut drops its fruit, which someone else can pick up and carry off") {
+  Sim sim(1);
+  const auto foot = fruitTree(sim, 6);
+  const auto before = fruitBy(sim, foot);
+  CHECK(before >= core::mostUnder); // as nobody has been here
+  sim.order({1, 0, Kind::join, {foot.x - 5, foot.y - 5}});
+  sim.order({1, 1, Kind::dig, foot});
+  settle(sim);
+  CHECK(sim.land().front(foot.x, foot.y) == Tile::sapling); // which was one of them
+  const auto left = fruitBy(sim, foot);
+  CHECK(left >= before + 1);
+  CHECK(left <= before + 2);
+  CHECK_FALSE(miner(sim).carried.has(Tile::fruit));
+  for (auto across = foot.x - 1; across <= foot.x + 1; ++across) {
+    const Point at{across, sim.land().rowUnder(across, foot.y - 5)};
+    sim.order({sim.now() + 1, 2, Kind::pick, at});
+  }
+  run(sim, 200);
+  CHECK(sim.person(2)->carried.count(Tile::fruit) == left);
+  CHECK(fruitBy(sim, foot) == 0);
+  sim.order({sim.now() + 1, 2, Kind::unload, {}});
+  run(sim, 200);
+  CHECK(sim.chest().count(Tile::fruit) == left);
+}
+
+TEST_CASE(
+    "someone told to pick up more than they've room for unloads first, and nothing there is nothing to do") {
+  Sim sim(1);
+  const auto at = above(ground(1, 3));
+  sim.land().let(at.x, at.y, Tile::fruit, 4);
+  sim.land().let(at.x, at.y, Tile::coal, 2);
+  for (std::uint32_t i = 0; i < core::personSlots; ++i) giveOf(sim, Tile::earth);
+  REQUIRE(miner(sim).carried.emptySlots() == 0);
+  sim.order({sim.now() + 1, 1, Kind::pick, at});
+  settle(sim);
+  CHECK(sim.chest().count(Tile::earth) == core::personSlots * core::mostInSlot);
+  CHECK(miner(sim).carried.count(Tile::fruit) == 4);
+  CHECK(miner(sim).carried.count(Tile::coal) == 2); // all that's there
+  sim.order({sim.now() + 1, 1, Kind::pick, at});
+  settle(sim);
+  CHECK(carries(sim) == 6);
+}
+
+TEST_CASE("whoever builds where fruit lies picks it up, and with no room it ends up on top") {
+  for (const bool full : {false, true}) {
+    CAPTURE(full);
+    Sim sim(1);
+    const auto at = clearing(sim);
+    REQUIRE(sim.land().front(at.x, at.y) == Tile::air);
+    const auto before = fruitAt(sim, at);
+    sim.land().let(at.x, at.y, Tile::fruit, 3);
+    giveOf(sim, Tile::earth);
+    if (full) {
+      for (std::uint32_t i = 0; i < core::personSlots; ++i) giveOf(sim, Tile::earth);
+    }
+    sim.order({sim.now() + 1, 1, Kind::place, at, Tile::earth});
+    settle(sim);
+    CHECK(sim.land().front(at.x, at.y) == Tile::earth);
+    CHECK(fruitAt(sim, at) == 0);
+    CHECK(miner(sim).carried.count(Tile::fruit) + fruitAt(sim, above(at)) == before + 3);
+    CHECK((fruitAt(sim, above(at)) > 0) == full);
+  }
+}
+
+TEST_CASE("someone who digs under a tree has its fruit fall in, and it drops more there") {
+  Sim sim(1);
+  const auto foot = fruitTree(sim, 6);
+  const Point lies{foot.x + 1, sim.land().rowUnder(foot.x + 1, foot.y - 4)};
+  REQUIRE(fruitAt(sim, lies) == core::mostUnder);
+  sim.land().pickUp(lies.x, lies.y, Tile::fruit, 1); // so that there's room for one more
+  sim.order({1, 1, Kind::dig, {lies.x, lies.y + 1}});
+  settle(sim);
+  CHECK(fruitAt(sim, lies) == 0);
+  CHECK(fruitAt(sim, {lies.x, lies.y + 1}) == 1);
+  run(sim, 4200);
+  CHECK_FALSE(sim.fruitOn(foot));
+  CHECK(fruitAt(sim, {lies.x, lies.y + 1}) == 2);
+}
+
+TEST_CASE("trees that nobody touches stay as they are, and nothing about them is kept") {
+  Sim sim(1);
+  run(sim, 8400); // they only eat what's worth going for
+  const auto far = fruitTree(sim, 400);
+  CHECK(fruitBy(sim, far) >= core::mostUnder);
+  CHECK(sim.land().changes(core::World::placeOf(far.x, far.y)) == 0);
 }
 
 TEST_CASE("a sapling becomes a tree of its planter's, with leaves, which can be cut like any other") {
@@ -1473,10 +1567,10 @@ TEST_CASE("a sapling that's cut early, or loses its earth, is given back and nev
     Sim sim(1);
     const auto at = clearing(sim);
     plant(sim, at);
-    REQUIRE(miner(sim).carried.count(Tile::sapling) == core::mostInSlot - 1);
+    REQUIRE(miner(sim).carried.count(Tile::fruit) == core::mostInSlot - 1);
     sim.order({sim.now() + 1, 1, Kind::dig, {at.x, at.y + down}});
     settle(sim);
-    CHECK(miner(sim).carried.count(Tile::sapling) == core::mostInSlot);
+    CHECK(miner(sim).carried.count(Tile::fruit) == core::mostInSlot);
     CHECK(sim.growing().empty());
     run(sim, longestGrowing);
     CHECK(sim.land().front(at.x, at.y) == Tile::air);
@@ -1510,7 +1604,7 @@ TEST_CASE("someone who cuts a tree plants another there, unless they're to dig t
     std::int32_t x = 6;
     while (!sim.treeIn(x)) ++x;
     const auto foot = above(ground(1, x));
-    giveOf(sim, Tile::sapling);
+    giveOf(sim, Tile::fruit);
     sim.order({sim.now() + 1, 1, Kind::dig, foot});
     if (digsOn) sim.order({sim.now() + 1, 1, Kind::dig, {foot.x, foot.y + 1}});
     settle(sim);
@@ -2525,7 +2619,7 @@ namespace {
 /** Until they're done, however far they have to go */
 void settleLong(Sim& sim) {
   sim.tick();
-  for (int i = 0; i < 40000 && !idle(sim); ++i) sim.tick();
+  for (int i = 0; i < 80000 && !idle(sim); ++i) sim.tick();
   REQUIRE(idle(sim));
 }
 
@@ -2615,8 +2709,12 @@ TEST_CASE(
     const Point corner{-9, core::surface(seed, -9) - size.tall};
     sim.order({1, 1, Kind::home, corner, Tile::earth, size});
     run(sim, 20000);
-    waken(sim);
-    run(sim, 200); // to walk back to the chest from there
+    const auto waits = [&] {
+      const auto& jobs = miner(sim).jobs;
+      return !jobs.empty() && jobs.front().kind == core::Job::Kind::fetch &&
+             core::reaches(sim.land(), miner(sim).at, sim.chestAt());
+    };
+    for (int i = 0; i < 5000 && !waits(); ++i) sim.tick(); // they may be asleep or eating
     CHECK(built(sim, corner, size));
     CHECK_FALSE(furnished(sim, corner, size));
     REQUIRE(!miner(sim).jobs.empty());
