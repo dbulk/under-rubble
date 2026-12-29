@@ -24,7 +24,7 @@ constexpr std::uint32_t everyone = 1000;                     // how short they a
 constexpr std::uint32_t afterGivingUp = 60 * ticksPerSecond; // ticks, before they take on something else
 constexpr std::uint32_t enoughToShare = 14; // things missing from a goal, for each one more to join in
 constexpr std::int32_t roomToShare =
-    12; // tiles inside it, for each one more, or they'd be in each other's way
+    24; // tiles inside it, for each one more, or they'd be in each other's way
 constexpr std::int32_t clearOfChest = 6;    // columns, so that people can get to it
 constexpr std::int32_t apart = 4;           // columns between two sites, to get past
 constexpr std::int32_t furthestSite = 2048; // columns from the chest

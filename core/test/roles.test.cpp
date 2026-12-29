@@ -86,7 +86,7 @@ TEST_CASE("a few builders make beds for those with no role too, who build nothin
 TEST_CASE("a home that someone was told to make is the society's, so builders finish it before another") {
   auto sim = crowd(1, 3, 0);
   const Point corner{12, core::surface(1, 12) - 3};
-  sim.order({sim.now() + 1, 1, Kind::home, corner, Tile::earth, {5, 3}});
+  sim.order({sim.now() + 1, 1, Kind::home, corner, Tile::earth, {8, 3}});
   sim.tick();
   CHECK(sim.society().beds == 0);
   CHECK(sim.society().bedsComing == 1);
@@ -105,22 +105,16 @@ TEST_CASE("a home that someone was told to make is the society's, so builders fi
   CHECK(sim.finished().front().corner == corner);
 }
 
-TEST_CASE("two builders finish one home before either starts another") {
+TEST_CASE("each builder makes a small home alone, as two would be in each other's way") {
   for (std::uint64_t seed = 1; seed <= 8; ++seed) {
     CAPTURE(seed);
     auto sim = crowd(seed, 4, 2);
-    bool together = false;
     for (int i = 0; i < 30000 && sim.finished().size() < 4; ++i) {
       sim.tick();
-      std::uint32_t unfinished = 0;
-      for (const auto& each : sim.goals()) unfinished += each.done() ? 0 : 1;
-      together |= builds(sim, 1) && builds(sim, 2) && unfinished == 1;
-      // One may go on to the next when what's left of the last is only enough for the other
-      REQUIRE(unfinished <= 2);
+      if (!builds(sim, 1) || !builds(sim, 2)) continue;
+      REQUIRE(sim.person(1)->jobs.back().corner != sim.person(2)->jobs.back().corner);
     }
-    CHECK(together);
     CHECK(sim.finished().size() == 4);
-    CHECK(sim.society().beds >= 4);
   }
 }
 
