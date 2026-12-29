@@ -1,14 +1,15 @@
 # Backlog
 
-What to do next on Under Rubble, in order, and nothing else. This is the only task list for this game. Three files, each for one thing:
+What to do next on Under Rubble, in order, and nothing else. This is the only task list for this game. Three files, each for one thing, and `structures.md` until those are built:
 
-- **`../plan-under-rubble.md`** is the design: what the game should be, what Dave has decided and what's still open. Read it first. It wins over anything here.
+- **[plan.md](plan.md)** is the design: what the game should be, what Dave has decided and what's still open. Read it first. It wins over anything here.
 - **This one** is tasks. Each says what to do and when it's done, and points to the plan for why.
 - **[how-it-works.md](how-it-works.md)** is what's built and how well it does. Look things up there when changing something. How to build and run is in the [README](README.md).
 
 ## What to do now
 
-- **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait. The plan says how this went wrong before.
+- **Ask Dave, and don't pick for him.** He wants to be involved in the design. When something about how the game looks, plays or is put together isn't settled in the plan, ask as it comes up, before building it: say what the choice is, what each way would mean, and which you'd suggest. That goes for anything under "Still open", for a puzzle found halfway, and for when an item turns out to cost something it didn't say. A suggestion he hasn't answered isn't a decision. Details of the code that he'd never notice are Claude's to settle, and so is going ahead with what he has already agreed to.
+- **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait.
 - **And does it scale?** Nothing new may go through everyone, every goal or the whole world. Look near by, or keep a running total.
 - Start from `dev`, or from an open PR's branch if the item builds on it. `gh pr list` shows them.
 - An item is about one PR. If it's too big, do the first part, and leave the rest here.
@@ -19,30 +20,30 @@ What to do next on Under Rubble, in order, and nothing else. This is the only ta
 
 ## Next
 
-Food comes first, so that roles have something at stake. On 28 December 2026 Dave asked for more to do with food, no more grubs, and fruit that's worth less, so that food is a pressing need. The order is Claude's proposal from that.
+Building comes first, and then food, so that roles have something at stake. On 28 December 2026 Dave asked for more to do with food, no more grubs, and fruit that's worth less, so that food is a pressing need. The order is Claude's proposal from that.
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
-1. **Nobody goes through everyone.** Dave asked on 29 December 2026 for scale to be kept in mind always. What anyone does may cost what's near them, and never what's in the whole world: people, homes, beds or changed tiles. With 10,000 people who each make a home, a tick takes half a second, and most of that is `Sim::isLoose`, which goes through everyone's jobs for each tile that someone looks at. These still do it too:
-   - `Sim::nearestLoose`, `Sim::wanted` and `Sim::food` go through everyone. Miners who choose (5) replace `wanted`.
+1. **Structures.** Dave, 29 December 2026: builders improve before there are more roles, and houses and ways underground share one architecture. It takes several PRs, which are in [structures.md](structures.md), in order. Done when a crowd builds itself a town of a few towers that everyone can get around, a mine is made of the same parts, and that file is gone.
+2. **Nobody goes through everyone.** Dave asked on 29 December 2026 for scale to be kept in mind always. What anyone does may cost what's near them, and never what's in the whole world: people, homes, beds or changed tiles. With 10,000 people who each make a home, a tick takes half a second, and most of that is `Sim::isLoose`, which goes through everyone's jobs for each tile that someone looks at. These still do it too:
+   - `Sim::nearestLoose`, `Sim::wanted` and `Sim::food` go through everyone. Miners who choose (6) replace `wanted`.
    - `Sim::underway`, `Sim::society` and `Sim::unfinished` go through all who build. The society should keep running totals, as the plan says.
    - `Sim::wayFor` goes through every bed and every home for each person who's tired.
    - `Sim::inspect` looks at each changed tile. That's only against the goals in its chunk now, but it looks a whole goal over again when one tile in it changes, which won't do for a tall building.
    - `Sim::siteFor` looks at each column out from the chest, and no further than 2,048, which is room for about 400 homes.
    - Done when a tick with 10,000 people and as many homes takes about ten times as long as one with 1,000, and a test counts the work so that it stays so. How the time goes up matters here, and not how fast it is.
-2. **Values to balance in a file of their own,** and not spread over the C++, so that they're easy to find and change. Dave asked for this on 28 December 2026. It comes before crops, which add more of them. It takes the numbers that are a matter of taste: needs and the ways to meet them, how long tiles take to dig, pickaxes, recipes, what a bag holds and how trees grow. What the rules count on stays in the C++, such as the kinds of tile and their order.
+3. **Values to balance in a file of their own,** and not spread over the C++, so that they're easy to find and change. Dave asked for this on 28 December 2026. It comes before crops, which add more of them. It takes the numbers that are a matter of taste: needs and the ways to meet them, how long tiles take to dig, pickaxes, recipes, what a bag holds and how trees grow. What the rules count on stays in the C++, such as the kinds of tile and their order.
    - The core reads no files, so whoever starts a simulation passes the values in. Then the page and the lab can try others with no build. The checks that the compiler makes now, such as that every way to sleep helps, are made when they're read, with an error that says which value is wrong.
    - A run depends on them, so a save and a scenario have to say which they were made with, or they'd play back differently and not say why.
    - Done when changing how fast people tire in the file shows in `/core.html` without building the C++, and the same values still give the same hash in both builds.
-3. **Crops and farmers.** Crops are planted, grown and harvested, as trees are, and are a much better way to meet hunger than fruit. Farmers are the second role, and the test of whether roles are a system: a second entry, and no change to how anyone chooses. If it takes one, fix that first. Goals will have to want things that aren't about a room, such as a field. Done when a crowd too big for its woods goes hungry with too few farmers, and more of them fixes it.
-4. **Ways through a house, and fewer broken walls.** Dave asked for both on 28 December 2026. Houses tend to have a door on both sides, or a hatch above and below, wherever there's somewhere for it to lead, so that a house isn't in anyone's way. A goal has one door now, on the side that `fromRight` says. Then people go much further around before they dig through a wall. Now that's only 10 seconds (`mending` in `core/src/sim.cpp`). They still can when there's no other way, so that nobody is stuck. These can be two PRs, doors first. Done when a house between the chest and where people dig has a way in at both ends, a crowd passes through it by its doors, and a wall is only broken when going around would take minutes.
-5. **Miners who choose.** They bring what builders are waiting for, or else what the chest is shortest of, until told otherwise. Builders never mine, and people with no role stop bringing things. The page says when builders are waiting and nobody is mining. What's needed is a running total, in place of `Sim::wanted`, which goes through everyone. They also take the place of `src/busywork.ts`, which keeps the crowd digging in `/core.html` and `npm run report` until people find things to do by themselves. Done when stone homes get finished with a few miners, without telling anyone to gather, and don't with no miners, and the busywork is gone.
-6. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
-7. **Cooking, and then hunting.** Cooked food is better than raw. Cooking could use coal, which miners bring, and needs no animals, so it can come first. The core has no animals yet, so hunting is several PRs: break it up when it's next, once Dave has settled what there is to hunt and who does it.
-8. **Making things better.** Once everyone has a bed, builders improve what's there, and miners weigh fetching more now against a better way to it, such as a shaft with ladders. Both go by the time it would save. Done when the same people choose differently in two different worlds, and the page can say why.
+4. **Crops and farmers.** Crops are planted, grown and harvested, as trees are, and are a much better way to meet hunger than fruit. Farmers are the second role, and the test of whether roles are a system: a second entry, and no change to how anyone chooses. If it takes one, fix that first. Goals will have to want things that aren't about a room, such as a field. Done when a crowd too big for its woods goes hungry with too few farmers, and more of them fixes it.
+5. **Fewer broken walls.** Dave asked for it on 28 December 2026. People go much further around before they dig through a wall. Now that's only 10 seconds (`mending` in `core/src/sim.cpp`). They still can when there's no other way, so that nobody is stuck. Done when a wall is only broken when going around would take minutes.
+6. **Miners who choose.** They bring what builders are waiting for, or else what the chest is shortest of, until told otherwise. Builders never mine, and people with no role stop bringing things. The page says when builders are waiting and nobody is mining. What's needed is a running total, in place of `Sim::wanted`, which goes through everyone. They also take the place of `src/busywork.ts`, which keeps the crowd digging in `/core.html` and `npm run report` until people find things to do by themselves. Done when stone homes get finished with a few miners, without telling anyone to gather, and don't with no miners, and the busywork is gone.
+7. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
+8. **Cooking, and then hunting.** Cooked food is better than raw. Cooking could use coal, which miners bring, and needs no animals, so it can come first. The core has no animals yet, so hunting is several PRs: break it up when it's next, once Dave has settled what there is to hunt and who does it.
+9. **Making things better.** Once everyone has a bed, builders improve what's there, and miners weigh fetching more now against a better way to it, such as a shaft with ladders. Both go by the time it would save. Done when the same people choose differently in two different worlds, and the page can say why.
     - Dave settles what the first improvements are when this is near. Claude's suggestion is a place deep down with beds and a second chest, as trips to the chest take 40% of the crowd's time and a bed in a home is already the best sleep there is.
     - The shaft is a goal, so whoever digs it works out how many ladders it needs, and gets them with `obtain`. With no wood in reach they cut steps, so nobody is stuck for want of it.
-    - Taller buildings need each floor to be a goal of its own, inside the building's, or a tower with no front door would stop being anyone's home. How many can help should go by how many pieces can be worked on at once, and not by the room inside (`roomToShare` in `core/src/roles.cpp`).
 
 **Tools to try things with,** in `/core.html`, from Dave. Do one whenever it helps with an item above. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
 
@@ -64,7 +65,7 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 **Digging and places**
 
-3. **Digging with a plan.** A crowd left digging makes a mesh, with no places in it. Have them share main shafts with ladders, dig level tunnels off them, and turn off for ore they see. It builds on the shaft in 8 under Next. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
+3. **Digging with a plan.** A crowd left digging makes a mesh, with no places in it. Have them share main shafts with ladders, dig level tunnels off them, and turn off for ore they see. It builds on the shaft in 9 under Next. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
 4. **Rooms that are for something.** A room can be built and recognized, but nothing says what it's for. It could go by what's in it, such as a bed or a second chest. Done when miners can be told to make one, and others find and use it.
 
 **Living**
