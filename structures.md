@@ -66,6 +66,8 @@ Each is about one PR, and is judged by a picture of a town that a crowd built by
 
 ## Still open
 
-- How high is a tower before the next one starts? Suggested: when the climb costs more time than the walk to a new one, which needs no fixed number.
-- Who digs the shafts, miners or builders?
-- Does 4 take more work on finding ways, which Dave has said to leave alone?
+Ask Dave about each before the step that needs it.
+
+- For 2: how high is a tower before the next one starts? He was asked on 29 December 2026 and hasn't said. Suggested: when the climb costs more time than the walk to a new one, which needs no fixed number.
+- For 3: who digs the shafts, miners or builders?
+- For 4: does it take more work on finding ways, which Dave has said to leave alone?

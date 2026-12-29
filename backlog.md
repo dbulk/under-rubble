@@ -8,6 +8,7 @@ What to do next on Under Rubble, in order, and nothing else. This is the only ta
 
 ## What to do now
 
+- **Ask Dave, and don't pick for him.** He wants to be involved in the design. When something about how the game looks, plays or is put together isn't settled in the plan, ask as it comes up, before building it: say what the choice is, what each way would mean, and which you'd suggest. That goes for anything under "Still open", for a puzzle found halfway, and for when an item turns out to cost something it didn't say. A suggestion he hasn't answered isn't a decision. Details of the code that he'd never notice are Claude's to settle, and so is going ahead with what he has already agreed to.
 - **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait.
 - **And does it scale?** Nothing new may go through everyone, every goal or the whole world. Look near by, or keep a running total.
 - Start from `dev`, or from an open PR's branch if the item builds on it. `gh pr list` shows them.
