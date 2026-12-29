@@ -1,7 +1,7 @@
 import './browser.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bagRoom, bagSlots, bagTotal, ChestPanel, FoodPanel } from '../src/slots.ts';
+import { bagRoom, bagSlots, bagTotal, ChestPanel, FoodPanel, SocietyPanel } from '../src/slots.ts';
 
 const stacks = [{ material: 'earth', count: 10 }, { material: 'coal', count: 4 }, { material: 'earth', count: 7 }] as const;
 const words = (root: Element) => [...root.querySelectorAll('li')].map(slot => [...slot.querySelectorAll('span')].map(({ textContent }) => textContent.trim()).join(' ').trim());
@@ -41,6 +41,15 @@ test('the chest is listed by material, and not made again while it stays the sam
   const first = root.firstChild;
   panel.show([{ material: 'earth', count: 1234 }, { material: 'iron', count: 2 }]);
   assert.equal(root.firstChild, first);
+});
+
+test('it says how many there are, and how many beds for them', () => {
+  const root = document.createElement('div');
+  const panel = new SocietyPanel(root);
+  panel.show({ people: 10, beds: 1, bedsComing: 0 });
+  assert.equal(root.textContent, 'People101 bed');
+  panel.show({ people: 10, beds: 4, bedsComing: 3 });
+  assert.equal(root.textContent, 'People104 beds, 3 more being built');
 });
 
 test('it says how long the food will do, and marks it when that is not long', () => {

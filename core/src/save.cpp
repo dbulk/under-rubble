@@ -249,11 +249,16 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
     return std::nullopt;
   sim.presence = {};
   std::uint32_t number = 0;
+  sim.living = 0;
   for (auto& person : sim.people) {
     if (!core::possible(person, sim.ticks)) return std::nullopt;
     if (person.doing == Person::Doing::nothing) person.to = person.at;
     ++number;
-    if (person.alive()) sim.presence.enter(number, person.at);
+    if (person.alive()) {
+      sim.presence.enter(number, person.at);
+      ++sim.living;
+    }
+    if (std::ranges::any_of(person.jobs, &Job::isUnderway)) sim.building.insert(number);
     for (const auto& job : person.jobs) sim.claim(job, number);
   }
   return sim;

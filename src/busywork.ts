@@ -36,14 +36,15 @@ export class Busywork {
     }
   }
 
-  /** Orders more for anyone who has run out. Those who were there already, or joined since, aren't its to order. */
+  /** Orders more for anyone who has run out. Those with a role find things to do by themselves,
+   * and those who were there already, or joined since, aren't its to order. */
   give (): void {
     const tick = this.sim.now() + 1;
     for (let number = 2; number < 2 + this.count; number++) {
       const old = this.stairs.get(number);
       if (old !== undefined && tick < old.next) continue;
       const person = this.sim.person(number);
-      if (person === undefined || person.jobs > 0 || person.doing !== 'nothing') continue;
+      if (person === undefined || person.jobs > 0 || person.doing !== 'nothing' || person.role !== 'none') continue;
       const give = (kind: Order['kind'], x: number, y: number) => { this.order({ tick, person: number, kind, x, y }); };
 
       if ((old === undefined || !atBottom(person.at, old)) && byRoom(this.sim, person.at)) {

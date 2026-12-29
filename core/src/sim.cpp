@@ -162,6 +162,7 @@ Refusal Sim::refusal(const Order& order) const {
   // Nobody carries a sapling, as it's a fruit until it's planted
   if (orderKinds.at(which).material && (order.material == Tile::air || order.material == Tile::sapling))
     return Refusal::material;
+  if (order.role > lastOf(Role{})) return Refusal::role;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
   const auto& what = core::kind(order.material);
   if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
@@ -192,12 +193,8 @@ Refusal Sim::refusalHere(const Order& order) {
   return overChest ? Refusal::chest : Refusal::none;
 }
 
-Job Sim::goalOf(const Order& order) {
-  Job job{.kind = goalFor(order.kind).value_or(Job::Kind::build),
-          .at = order.at,
-          .material = order.material,
-          .corner = order.at,
-          .size = order.size};
+Job Sim::goalAt(Job::Kind kind, Point corner, Size size, Tile material) {
+  Job job{.kind = kind, .at = corner, .material = material, .corner = corner, .size = size};
   const auto open = [&](bool fromRight) {
     job.fromRight = fromRight;
     const auto [x, y] = job.door();
@@ -228,8 +225,8 @@ Sim::Preview Sim::preview(const Order& order) {
     if (order.person > 0 && order.person <= people.size() + static_cast<std::size_t>(joining))
       found.why = Refusal::none;
   }
-  if (goalFor(order.kind)) {
-    const auto goal = goalOf(order);
+  if (const auto kind = goalFor(order.kind)) {
+    const auto goal = goalAt(*kind, order.at, order.size, order.material);
     found.door = goal.door();
     if (goal.kind == Job::Kind::house) found.hatch = goal.floor(0).hatch();
   }
@@ -273,6 +270,7 @@ void Sim::obey(const Order& order) {
     joining.at = joining.to = order.at;
     joining.levels = arriving(static_cast<std::uint32_t>(people.size() + 1));
     people.push_back(std::move(joining));
+    ++living;
     presence.enter(static_cast<std::uint32_t>(people.size()), order.at);
     return;
   }
@@ -309,18 +307,23 @@ void Sim::obey(const Order& order) {
   case Order::Kind::fetch: person.jobs.push_back({Job::Kind::fetch, home, order.material}); break;
   case Order::Kind::build:
   case Order::Kind::home:
-  case Order::Kind::house: person.jobs.push_back(goalOf(order)); break;
+  case Order::Kind::house:
+    if (const auto kind = goalFor(order.kind))
+      pursue(person, order.person, goalAt(*kind, order.at, order.size, order.material));
+    break;
   case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
     person.jobs.push_back(
         {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
     break;
   case Order::Kind::pick: person.jobs.push_back({Job::Kind::pick, order.at}); break;
+  case Order::Kind::role: person.role = order.role; break;
   case Order::Kind::join: break; // seen to above
   }
 }
 
 void Sim::die(Person& person, std::uint32_t number) {
   presence.leave(number, person.at);
+  --living;
   person.jobs.clear(); // so that others see to what they were on, and nothing is kept for them
   startOver(person);
   // Where they fell, for anyone who comes by. Only their pickaxe goes with them, as it's no kind of tile.
@@ -1074,7 +1077,7 @@ void Sim::next(Person& person) {
 
 void Sim::giveUp(Person& person) {
   if (needFor(person.jobs.front().kind)) { // there's no way there, and it won't wait
-    if (!settle(person)) goWithout(person);
+    makeDo(person);
     return;
   }
   if (auto& job = person.jobs.front();
@@ -1422,6 +1425,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
     return;
   }
   attend(person, number);
+  if (person.jobs.empty()) beIdle(person, number);
   while (!person.jobs.empty()) {
     if (const auto need = needFor(person.jobs.front().kind)) {
       if (!meet(person)) {
@@ -1577,7 +1581,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
         }
         next(person);
         packUp(person, number); // while they're up here
-        attend(person, number, true);
+        attend(person, number, When::passing);
         continue;
       }
     }

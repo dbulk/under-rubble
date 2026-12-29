@@ -173,7 +173,9 @@ struct Levels {
                            std::min<std::uint64_t>(kind(need).top() - level.was, now - level.tick));
   }
   void set(Need need, std::uint32_t level, std::uint64_t now) {
-    each.at(static_cast<std::size_t>(need)) = {.was = level, .tick = now};
+    auto& mine = each.at(static_cast<std::size_t>(need));
+    mine.was = level;
+    mine.tick = now;
   }
   void waitUntil(Need need, std::uint64_t tick) { each.at(static_cast<std::size_t>(need)).next = tick; }
   [[nodiscard]] bool waits(Need need, std::uint64_t now) const {

@@ -134,7 +134,7 @@ std::optional<Room> Sim::roomAt(Point at) {
   return room;
 }
 
-std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what) {
+std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what, bool waits) {
   const auto step = [](Job job) {
     job.part = Job::Part::step;
     return job;
@@ -150,7 +150,7 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what) {
     std::optional<Job> first;
     for (const auto& part : recipe->from) {
       if (bag.count(part.what) >= part.needs) continue;
-      const auto job = obtain(person, part.what);
+      const auto job = obtain(person, part.what, waits);
       if (!job) return job; // so there's no use in getting the rest
       if (!first) first = *job;
       // They leave the rest for others who may be waiting for it
@@ -160,6 +160,7 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what) {
     return first ? *first : step(unload); // as all that's missing is room for it
   }
   if (what != Tile::trunk && !inGround(what)) return std::unexpected(what);
+  if (core::kind(what).rock && !waits) return std::unexpected(what); // as there's none in the chest
   if (!bag.hasRoom(what)) return step(unload);
   if (core::kind(what).rock) return step({.kind = Job::Kind::fetch, .at = home, .material = what});
   if (what == Tile::earth)
@@ -517,7 +518,7 @@ Sim::Next Sim::towards(Person& person, std::uint32_t number) {
   }
 
   const auto get = [&](Tile what) {
-    const auto job = obtain(person, what);
+    const auto job = obtain(person, what, now->needed);
     return job ? step(*job) : Next{.what = noMore, .lacks = job.error()};
   };
   if (next->kind != Kind::dig && !person.carried.has(next->material)) return get(next->material);

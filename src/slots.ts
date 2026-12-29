@@ -1,5 +1,5 @@
 /** Draws what's in a bag or the chest as slots. For development only, like the rest of core.html. */
-import { TICKS_PER_SECOND, type Carried, type Food, type Material, type Stack } from './core.ts';
+import { TICKS_PER_SECOND, type Carried, type Food, type Material, type Society, type Stack } from './core.ts';
 import { TILE_COLORS } from './tile-colors.ts';
 
 const SPACE = '\u00a0'; // so that an empty slot is as tall as the rest
@@ -73,6 +73,24 @@ export class FoodPanel {
     const [where, when, who] = lines.map(line => text('p', line));
     when.classList.toggle('soon', soon);
     this.root.replaceChildren(heading('Food', (stored + carried + lying).toLocaleString('en')), when, where, who);
+  }
+}
+
+/** Shows how many there are, and whether each has a bed */
+export class SocietyPanel {
+  private readonly root: HTMLElement;
+  private shown = '';
+
+  constructor (root: HTMLElement) {
+    this.root = root;
+  }
+
+  show ({ people, beds, bedsComing }: Society): void {
+    const line = `${beds} ${beds === 1 ? 'bed' : 'beds'}${bedsComing === 0 ? '' : `, ${bedsComing} more being built`}`;
+    const now = JSON.stringify([people, line]);
+    if (now === this.shown) return; // so that it can be selected
+    this.shown = now;
+    this.root.replaceChildren(heading('People', people.toLocaleString('en')), text('p', line));
   }
 }
 

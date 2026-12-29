@@ -19,7 +19,7 @@ const MEETING = { 'house-bed': 'Asleep in a bed, indoors', bed: 'Asleep in a bed
 /** From this much of a need, as a percentage, it shows. It's where people start to get slower. */
 export const SHOWS = 50;
 
-export function summary ({ doing, at, to, tool, needs }: Person, { path, jobs, closest, tries, waited, sight, slower, gaveUp }: Plan): Summary {
+export function summary ({ doing, at, to, tool, role, needs }: Person, { path, jobs, closest, tries, waited, sight, slower, gaveUp }: Plan): Summary {
   if (doing === 'dead') return { doing: 'Starved', facts: [['At', `${at.x}, ${at.y}`]], note: undefined };
   const [first] = jobs;
   const idle = first?.kind === 'fetch' && first.material !== undefined ? `Waiting for ${first.material}` : 'Doing nothing'; // as fetching what's there takes no time
@@ -29,7 +29,7 @@ export function summary ({ doing, at, to, tool, needs }: Person, { path, jobs, c
   else if (gaveUp) note = `Gave up on the ${gaveUp.goal} at ${gaveUp.x}, ${gaveUp.y}, at tick ${gaveUp.tick}: ${gaveUp.lacks === undefined ? 'got no further with it' : `couldn't get any ${gaveUp.lacks}`}`;
   return {
     doing: doing === 'nothing' ? idle : doing === 'crafting' ? 'Crafting' : doing === 'sleeping' ? MEETING[first?.way ?? 'ground'] : doing === 'eating' ? MEETING[first?.way ?? 'fruit'] : `${doing[0].toUpperCase()}${doing.slice(1)} ${to.x}, ${to.y}`,
-    facts: [['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ...(Object.entries(needs) as [Need, number][]).map(([need, much]) => [`${need[0].toUpperCase()}${need.slice(1)}`, `${much}%`] as const), ...slower === 0 ? [] : [['Works', `${slower}% slower`] as const], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
+    facts: [['Role', role], ['At', `${at.x}, ${at.y}`], ['Digs with', tool === 'hands' ? 'bare hands' : `${tool} pickaxe`], ...(Object.entries(needs) as [Need, number][]).map(([need, much]) => [`${need[0].toUpperCase()}${need.slice(1)}`, `${much}%`] as const), ...slower === 0 ? [] : [['Works', `${slower}% slower`] as const], ['Steps planned', String(path.length)], ['Sees', `${sight} tiles`], ...closest === undefined ? [] : [['Got within about', `${closest} steps`] as const]],
     note
   };
 }

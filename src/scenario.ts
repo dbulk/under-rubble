@@ -1,6 +1,6 @@
 /** A run of the simulation, kept as a file: everything it takes to play it again, and what it should come to */
 import { Ajv } from 'ajv';
-import { LONGEST_SIDE, ORDERS, TILES, type Order, type OrderKind } from './core.ts';
+import { LONGEST_SIDE, ORDERS, ROLES, TILES, type Order, type OrderKind } from './core.ts';
 
 export interface Scenario {
   /** Any 64 bits, which are too many for a number in JSON, so in digits */
@@ -44,7 +44,8 @@ export const SCHEMA = {
           x: { ...tile, default: 0 },
           y: { ...tile, default: 0 },
           material: { enum: TILES.filter(name => name !== 'air') },
-          size: { type: 'object', required: ['wide', 'tall'], additionalProperties: false, properties: { wide: side, tall: side } }
+          size: { type: 'object', required: ['wide', 'tall'], additionalProperties: false, properties: { wide: side, tall: side } },
+          role: { enum: ROLES }
         },
         // The parts a kind doesn't use can be left out
         allOf: kinds.map(kind => ({

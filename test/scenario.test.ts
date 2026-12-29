@@ -28,7 +28,7 @@ test('one written by hand can leave out the hash, and what a kind of order has n
 });
 
 test('every kind of order needs the parts it uses', () => {
-  const parts = { person: { person: 1 }, tile: { x: 1, y: 2 }, material: { material: 'coal' }, size: { size: { wide: 3, tall: 1 } } };
+  const parts = { person: { person: 1 }, tile: { x: 1, y: 2 }, material: { material: 'coal' }, size: { size: { wide: 3, tall: 1 } }, role: { role: 'builder' } };
   for (const kind of Object.keys(ORDERS) as OrderKind[]) {
     const withOnly = (used: readonly (keyof typeof parts)[]) =>
       JSON.stringify({ ...run, orders: [Object.assign({ tick: 1, kind }, ...used.map(part => parts[part]))] });

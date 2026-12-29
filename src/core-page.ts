@@ -9,7 +9,7 @@ import { lightIn } from './light.ts';
 import { MinerPanel } from './miner-panel.ts';
 import { SHOWS, drawPlan } from './plan.ts';
 import { REFUSED, drawPreview, whyNot } from './preview.ts';
-import { ChestPanel, FoodPanel } from './slots.ts';
+import { ChestPanel, FoodPanel, SocietyPanel } from './slots.ts';
 import { covers, drawPile, drawThing, isOpen } from './things.ts';
 import { TILE_COLORS, colorOf } from './tile-colors.ts';
 
@@ -28,6 +28,7 @@ const nearText = document.querySelector<HTMLOutputElement>('#near')!;
 const hashText = document.querySelector<HTMLOutputElement>('#hash')!;
 const minerPanel = new MinerPanel(document.querySelector<HTMLElement>('#miner')!);
 const chestPanel = new ChestPanel(document.querySelector<HTMLElement>('#chest')!);
+const societyPanel = new SocietyPanel(document.querySelector<HTMLElement>('#society')!);
 const foodPanel = new FoodPanel(document.querySelector<HTMLElement>('#food')!);
 const chosenInput = document.querySelector<HTMLInputElement>('#chosen')!;
 const followButton = document.querySelector<HTMLButtonElement>('#follow')!;
@@ -126,6 +127,7 @@ function hear (data: Reply): void {
   crowd = readCrowd(data.crowd);
   for (const order of data.orders) orders.push(order); // which can be too many to spread
   hash = data.hash ?? hash;
+  if (data.society) societyPanel.show(data.society);
   if (data.food) {
     foodPanel.show(data.food);
     if (data.food.people === 0 && alive) tell('Everyone has died, and the colony with them. Start again from the Run menu.');

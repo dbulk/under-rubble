@@ -38,7 +38,8 @@ struct Want {
   /** Whether it waits until everything before it in the list is so. The rest are seen to together, whichever
    * is nearest first. */
   bool then = false;
-  /** Whether the goal can't do without it. If not, they try, but what the goal is part of goes on anyway. */
+  /** Whether the goal can't do without it. If not, they try, but wait for nobody to bring what it takes, and
+   * what the goal is part of goes on anyway. */
   bool needed = true;
   /** For a house, which floor it's about, from 0 at the bottom */
   std::int32_t floor = 0;
@@ -56,11 +57,11 @@ inline constexpr auto build =
 inline constexpr auto home =
     std::to_array<Want>({{.what = Want::What::goal, .goal = Job::Kind::build},
                          {.what = Want::What::has, .thing = Tile::bed, .then = true},
-                         {.what = Want::What::has, .thing = Tile::torch, .then = true}});
-inline constexpr auto house =
-    std::to_array<Want>({{.what = Want::What::goal, .goal = Job::Kind::build, .floor = 0},
-                         {.what = Want::What::goal, .goal = Job::Kind::home, .then = true, .floor = 1},
-                         {.what = Want::What::has, .thing = Tile::torch, .then = true, .floor = 0}});
+                         {.what = Want::What::has, .thing = Tile::torch, .then = true, .needed = false}});
+inline constexpr auto house = std::to_array<Want>(
+    {{.what = Want::What::goal, .goal = Job::Kind::build, .floor = 0},
+     {.what = Want::What::goal, .goal = Job::Kind::home, .then = true, .floor = 1},
+     {.what = Want::What::has, .thing = Tile::torch, .then = true, .needed = false, .floor = 0}});
 }
 
 /** Nothing for a job that isn't a goal */
@@ -71,6 +72,14 @@ constexpr std::span<const Want> wantsOf(Job::Kind kind) {
   case Job::Kind::house: return goals::house;
   default: return {};
   }
+}
+
+/** Whether there's one of a thing in what a goal makes, once it's done */
+constexpr bool provides(Job::Kind goal, Tile thing) {
+  return std::ranges::any_of(wantsOf(goal), [thing](const Want& want) {
+    return want.what == Want::What::goal ? provides(want.goal, thing)
+                                         : want.what == Want::What::has && want.thing == thing;
+  });
 }
 
 /** The goal that a kind of order gives, if it does */

@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Stack } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Society, type Stack } from './core.ts';
 import { Busywork } from './busywork.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
@@ -42,6 +42,8 @@ export interface News {
   readonly chest: readonly Stack[]
   /** Worked out once a second of the world's time, and first when it opens */
   readonly food?: Food
+  /** At the same times */
+  readonly society?: Society
   /** The one the mouse is in */
   readonly room: Room | undefined
   /** What would come of the order being aimed, which is in it too */
@@ -179,7 +181,7 @@ function turn (step = false): void {
     const crowd = watch.crowd();
     const food = sim.now() - foodAt >= TICKS_PER_SECOND ? sim.food() : undefined;
     if (food) foodAt = sim.now();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), food, room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), food, society: food && sim.society(), room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
@@ -253,8 +255,8 @@ async function handle (request: Request): Promise<void> {
   switch (request.type) {
     case 'watch': watch.move(request.area); break;
     case 'order': {
-      const { person, kind, x, y, material, size } = request;
-      const order = { person, kind, x, y, material, size };
+      const { person, kind, x, y, material, size, role } = request;
+      const order = { person, kind, x, y, material, size, role };
       const tick = sim.now() + 1;
       const { refused } = sim.preview({ ...order, tick });
       if (refused !== undefined) {

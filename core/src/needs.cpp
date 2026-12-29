@@ -108,14 +108,17 @@ std::vector<Need> Sim::pressing(const Person& person, bool early) {
   return found;
 }
 
-void Sim::attend(Person& person, std::uint32_t number, bool early) {
+void Sim::attend(Person& person, std::uint32_t number, When when) {
+  const bool early = when != When::pressed;
   const auto all = pressing(person, early);
   if (all.empty()) return;
   // One at a time, or they'd go back and forth
   if (std::ranges::any_of(person.jobs, [](const Job& job) { return needFor(job.kind).has_value(); })) return;
   std::optional<Job> found;
   for (const auto need : all) {
-    if (!early && person.levels.waits(need, ticks)) continue;
+    // What's used up goes further the more they need it, and there's nothing they'd have to break off for it
+    if (when == When::idle && std::ranges::any_of(kind(need).ways, &Way::usedUp)) continue;
+    if (when != When::passing && person.levels.waits(need, ticks)) continue;
     const auto [job, worth] = wayFor(person, number, need);
     if (worth == 0 && !early) {
       found = lookingFor(person, need);
@@ -433,9 +436,10 @@ bool Sim::settle(Person& person) {
   return true;
 }
 
-void Sim::goWithout(Person& person) {
+void Sim::makeDo(Person& person) {
   if (const auto need = needFor(person.jobs.front().kind))
-    person.levels.waitUntil(*need, ticks + beforeLooking);
+    person.levels.waitUntil(*need, ticks + beforeLooking); // or someone idle would only try again
+  if (settle(person)) return;
   person.jobs.pop_front();
   startOver(person);
 }

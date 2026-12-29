@@ -89,18 +89,19 @@ TEST_CASE("replays come out as recorded") {
 TEST_CASE("the lab reads every kind of order, and what it's given wrong is refused") {
   for (const auto& kind : core::orderKinds) {
     const auto text = "7:2:" + std::string(kind.name) + ":-3:4" + (kind.size ? ":8:3" : "");
-    CHECK(replay::readOrder(text).has_value() == !kind.material);
-    const auto order = replay::readOrder(text + ":coal").value_or(Order{});
+    CHECK(replay::readOrder(text).has_value() == !(kind.material || kind.role));
+    const auto order = replay::readOrder(text + (kind.role ? ":builder" : ":coal")).value_or(Order{});
     CHECK(order.tick == 7);
     CHECK(order.person == 2);
     CHECK(order.kind == kind.kind);
     CHECK(order.at == Point{-3, 4});
-    CHECK(order.material == Tile::coal);
+    CHECK(order.material == (kind.role ? Tile::air : Tile::coal));
+    CHECK(order.role == (kind.role ? core::Role::builder : core::Role::none));
     CHECK(order.size == (kind.size ? core::Size{8, 3} : core::Size{}));
   }
-  for (const auto* wrong :
-       {"", "1:1:walk:0", "1:1:fly:0:0", "1:1:walk:0:0:", "1:1:walk:0:0:cheese", "1:1:walk:0:0:air",
-        "1:1:walk:0:0:coal:1", "x:1:walk:0:0", "1:1:clear:0:0", "1:1:clear:0:0:8", "1:1:clear:0:0:8:x"})
+  for (const auto* wrong : {"", "1:1:walk:0", "1:1:fly:0:0", "1:1:walk:0:0:", "1:1:walk:0:0:cheese",
+                            "1:1:walk:0:0:air", "1:1:walk:0:0:coal:1", "x:1:walk:0:0", "1:1:role:0:0",
+                            "1:1:role:0:0:coal", "1:1:clear:0:0", "1:1:clear:0:0:8", "1:1:clear:0:0:8:x"})
     CHECK_FALSE(replay::readOrder(wrong));
 }
 
@@ -2705,39 +2706,22 @@ TEST_CASE("gathering carries on from a save at any tick") {
   CHECK(idle(sim));
 }
 
-TEST_CASE(
-    "alone they get the earth for a home themselves, and wait at the chest for coal until it's brought") {
+TEST_CASE("alone they make a home of earth, which is done without a torch when there's no coal for one") {
   for (std::uint64_t seed = 1; seed <= 6; ++seed) {
-    CAPTURE(seed);
-    Sim sim(seed);
-    const core::Size size{5, 5};
-    const Point corner{-9, core::surface(seed, -9) - size.tall};
-    sim.order({1, 1, Kind::home, corner, Tile::earth, size});
-    run(sim, 20000);
-    const auto waits = [&] {
-      const auto& jobs = miner(sim).jobs;
-      return !jobs.empty() && jobs.front().kind == core::Job::Kind::fetch &&
-             core::reaches(sim.land(), miner(sim).at, sim.chestAt());
-    };
-    for (int i = 0; i < 5000 && !waits(); ++i) sim.tick(); // they may be asleep or eating
-    CHECK(built(sim, corner, size));
-    CHECK_FALSE(furnished(sim, corner, size));
-    REQUIRE(!miner(sim).jobs.empty());
-    CHECK(miner(sim).jobs.front().kind == core::Job::Kind::fetch);
-    CHECK(miner(sim).jobs.front().material == Tile::coal);
-    CHECK(core::reaches(sim.land(), miner(sim).at, sim.chestAt()));
-    CHECK(miner(sim).carried.tool() == core::Tool::hands);
-    // Someone who only comes to unload brings it, and then goes on with their own jobs
-    sim.order({sim.now() + 1, 0, Kind::join, sim.chestAt()});
-    sim.order({sim.now() + 2, 2, Kind::give, {}, Tile::earth});
-    sim.order({sim.now() + 2, 2, Kind::unload, {}});
-    const Point after{30, core::surface(seed, 30) - 1};
-    sim.order({sim.now() + 2, 2, Kind::walk, after});
-    run(sim, 2);
-    settleAll(sim);
-    CHECK(furnished(sim, corner, size));
-    CHECK(sim.person(2)->at == after);
-    CHECK(sim.chest().count(Tile::coal) >= 9); // they only took what a torch needs
+    for (const auto goal : {Kind::home, Kind::house}) {
+      CAPTURE(seed);
+      CAPTURE(goal);
+      Sim sim(seed);
+      const core::Size size{5, 5};
+      const Point corner{-9, core::surface(seed, -9) - size.tall};
+      build(sim, corner, size, Tile::earth, 1, goal);
+      CHECK(sim.finished().size() == 1);
+      CHECK(sim.land().all(Tile::bed).size() == 1);
+      CHECK(sim.land().all(Tile::torch).empty());
+      CHECK(miner(sim).gaveUp.tick == 0);
+      if (goal == Kind::home) CHECK(built(sim, corner, size));
+      CHECK(miner(sim).carried.tool() == core::Tool::hands);
+    }
   }
 }
 

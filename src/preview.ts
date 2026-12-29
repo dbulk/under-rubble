@@ -19,6 +19,7 @@ export function whyNot (why: Refusal, { person, kind, material }: Aimed): string
     case 'far': return 'that is outside the world.';
     case 'solid': return 'it is solid there.';
     case 'chest': return 'it would cover the main chest.';
+    case 'role': return 'there is no such role.';
   }
 }
 
