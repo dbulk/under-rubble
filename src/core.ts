@@ -14,8 +14,8 @@ interface Exports {
   sim_load_parts (): number
   sim_tick (sim: number, times: number): void
   sim_now (sim: number): bigint
-  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number): number
-  sim_preview (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number): number
+  sim_order (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number, role: number): number
+  sim_preview (sim: number, tick: bigint, person: number, kind: number, x: number, y: number, material: number, wide: number, tall: number, role: number): number
   sim_hash (sim: number): bigint
   sim_land_hash (sim: number, x: number, y: number, wide: number, tall: number): bigint
   sim_look (sim: number, x: number, y: number): number
@@ -27,6 +27,8 @@ interface Exports {
   sim_plan (sim: number, number: number): number
   sim_carried (sim: number, number: number): number
   sim_chest (sim: number): number
+  sim_food (sim: number): number
+  sim_society (sim: number): number
   sim_crowd (sim: number, x: number, y: number, wide: number, tall: number): number
 }
 
@@ -52,8 +54,9 @@ export const ORDERS = {
   home: ['person', 'tile', 'material', 'size'],
   gather: ['person', 'material'],
   house: ['person', 'tile', 'material', 'size'],
-  pick: ['person', 'tile']
-} as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size')[]>;
+  pick: ['person', 'tile'],
+  role: ['person', 'role']
+} as const satisfies Record<string, readonly ('person' | 'tile' | 'material' | 'size' | 'role')[]>;
 export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
@@ -63,7 +66,7 @@ export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granit
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
-export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating'] as const;
+export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating', 'dead'] as const;
 export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'house', 'sleep', 'eat', 'pick'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
@@ -77,8 +80,13 @@ export const NEEDS = {
 export type Need = keyof typeof NEEDS;
 const NEED_NAMES = Object.keys(NEEDS) as Need[];
 
+/** What someone does by themselves, in the order of their numbers in core/src/orders.hpp. core/src/roles.hpp has what each
+ * cares about. */
+export const ROLES = ['none', 'builder'] as const;
+export type Role = typeof ROLES[number];
+
 /** Why an order can't be done, in the order of their numbers in core/src/orders.hpp, which says what each means */
-export const REFUSALS = ['none', 'late', 'unknown', 'person', 'material', 'small', 'large', 'far', 'solid', 'chest'] as const;
+export const REFUSALS = ['none', 'late', 'unknown', 'person', 'material', 'small', 'large', 'far', 'solid', 'chest', 'role'] as const;
 export type Refusal = Exclude<typeof REFUSALS[number], 'none'>;
 
 /** What can be stood on, and so can be a wall */
@@ -144,6 +152,8 @@ export interface Order extends Point {
   readonly material?: Material
   /** Only for a kind that takes one, which has x and y at its top left */
   readonly size?: Size
+  /** Only for a kind that takes one */
+  readonly role?: Role
 }
 
 /** What would come of an order, as things are now */
@@ -172,6 +182,7 @@ export interface Person {
   /** How many things they have on them */
   readonly carrying: number
   readonly tool: typeof TOOLS[number]
+  readonly role: Role
   /** How much of each need they have, as a percentage of what has them put off what they're doing to see to it */
   readonly needs: Readonly<Record<Need, number>>
 }
@@ -242,6 +253,28 @@ export interface Carried {
   readonly stacks: readonly Stack[]
 }
 
+/** The food there is, and how long it will do */
+export interface Food {
+  /** How many are alive */
+  readonly people: number
+  readonly dead: number
+  /** How many fruit are in the main chest, in bags, and on the ground around the chest */
+  readonly stored: number
+  readonly carried: number
+  readonly lying: number
+  /** In how many ticks the first of them dies, if there's never any more. Undefined if there's nobody left. */
+  readonly lasts: number | undefined
+}
+
+/** What people go by when they choose what to do */
+export interface Society {
+  /** How many are alive */
+  readonly people: number
+  readonly beds: number
+  /** How many more there will be, once every goal that someone is on is done */
+  readonly bedsComing: number
+}
+
 export interface Chest {
   readonly at: Point
   /** How many things are in it */
@@ -288,6 +321,9 @@ export interface Sim {
   carried (number: number): Carried | undefined
   /** What's in the main chest, wherever it is: each material there is any of, in the order of TILES */
   chest (): Stack[]
+  /** It goes through everyone, so it's to ask now and then */
+  food (): Food
+  society (): Society
   /** Everyone in a rectangle of chunks, and the main chest, as numbers that are quick to send. readCrowd reads them. */
   crowd (x: number, y: number, wide: number, tall: number): Int32Array<ArrayBuffer>
   /** Everything needed to carry on later, exactly as if it had never stopped */
@@ -312,8 +348,8 @@ export interface Core {
 const LONGEST = 4000; // characters that are still easy to paste as one line
 
 /** As the lab reads one */
-export const labOrder = ({ tick, person, kind, x, y, material, size }: Order): string =>
-  [tick, person, kind, x, y, ...size === undefined ? [] : [size.wide, size.tall], ...material === undefined ? [] : [material]].join(':');
+export const labOrder = ({ tick, person, kind, x, y, material, size, role }: Order): string =>
+  [tick, person, kind, x, y, ...size === undefined ? [] : [size.wide, size.tall], ...material === undefined ? [] : [material], ...role === undefined ? [] : [role]].join(':');
 
 /** What to type to have the lab run the same again. A long run is given as a file, as a shell can't take it all in
  * one line. */
@@ -326,7 +362,7 @@ export function labLine (seed: bigint, ticks: number, orders: readonly Order[]):
 
 const hex = (hash: bigint): string => BigInt.asUintN(64, hash).toString(16).padStart(16, '0');
 
-const PERSON_START = 11; // numbers, before the needs
+const PERSON_START = 12; // numbers, before the needs
 const EACH_PERSON = PERSON_START + NEED_NAMES.length;
 const THE_CHEST = 3;
 const EACH_CHANGED = 3;
@@ -336,9 +372,9 @@ const ROOM_START = 5; // numbers, before the tiles
 
 /** As describe() in core/wasm/exports.cpp writes them */
 function readPerson (numbers: Int32Array, start: number): Person {
-  const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying, tool] = numbers.subarray(start, start + EACH_PERSON);
+  const [number, doing, x, y, toX, toY, gone, lasts, jobs, carrying, tool, role] = numbers.subarray(start, start + EACH_PERSON);
   const idle = doing === 0;
-  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool], needs: Object.fromEntries(NEED_NAMES.map((need, i) => [need, numbers[start + PERSON_START + i]])) as Record<Need, number> };
+  return { number, doing: DOING[doing], at: { x, y }, to: { x: toX, y: toY }, part: idle ? 0 : gone / lasts, lasts: idle ? 0 : lasts, jobs, carrying, tool: TOOLS[tool], role: ROLES[role], needs: Object.fromEntries(NEED_NAMES.map((need, i) => [need, numbers[start + PERSON_START + i]])) as Record<Need, number> };
 }
 
 const PLAN_START = 12; // numbers, before the steps
@@ -401,8 +437,8 @@ export function readCrowd (numbers: Int32Array): Crowd {
 }
 
 /** An order as sim_order() and sim_preview() take one */
-const numbersOf = ({ tick, person, kind, x, y, material, size }: Order) =>
-  [BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0] as const;
+const numbersOf = ({ tick, person, kind, x, y, material, size, role }: Order) =>
+  [BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0, ROLES.indexOf(role ?? 'none')] as const;
 
 /** Loads core.wasm, from its bytes or from a fetch of it */
 export async function loadCore (source: BufferSource | Promise<Response>): Promise<Core> {
@@ -472,6 +508,14 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       chest: () => {
         const counts = new Int32Array(core.memory.buffer, core.sim_chest(sim), TILES.length);
         return TILES.flatMap((material, i) => material === 'air' || counts[i] === 0 ? [] : [{ material, count: counts[i] }]);
+      },
+      food: () => {
+        const [people, dead, stored, carried, lying, lasts] = new Int32Array(core.memory.buffer, core.sim_food(sim), 6);
+        return { people, dead, stored, carried, lying, lasts: lasts < 0 ? undefined : lasts };
+      },
+      society: () => {
+        const [people, beds, bedsComing] = new Int32Array(core.memory.buffer, core.sim_society(sim), 3);
+        return { people, beds, bedsComing };
       },
       crowd: (x, y, wide, tall) => {
         const start = core.sim_crowd(sim, x, y, wide, tall);

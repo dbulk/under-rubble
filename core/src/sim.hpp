@@ -14,6 +14,7 @@
 #include <expected>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -24,7 +25,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 30;
+inline constexpr std::uint32_t saveVersion = 32;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -116,6 +117,8 @@ struct Job {
   [[nodiscard]] bool isGoal() const {
     return kind == Kind::build || kind == Kind::home || kind == Kind::house;
   }
+  /** Whether it's a goal that they were told of or took on, and not one that's done or given up on */
+  [[nodiscard]] bool isUnderway() const { return isGoal() && part == Part::work && left != 0; }
   [[nodiscard]] bool digs() const { return kind == Kind::dig || kind == Kind::clear || kind == Kind::gather; }
   /** Whether it's to meet a need that can't be met just anywhere, such as hunger, so that they have to get
    * there */
@@ -237,7 +240,8 @@ struct GaveUp {
 };
 
 struct Person {
-  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping, eating };
+  /** Dead is for good, from start on. They keep their number, and are nowhere in the world. */
+  enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping, eating, dead };
   /** The tile they're in, or are moving out of */
   Point at;
   Doing doing = Doing::nothing;
@@ -271,13 +275,17 @@ struct Person {
   GaveUp gaveUp;
   /** How tired they are, and so on */
   Levels levels;
+  /** What they do by themselves */
+  Role role = Role::none;
+
+  [[nodiscard]] bool alive() const { return doing != Doing::dead; }
 
   void fields(this auto& self, auto& visit) {
     visit(self.at, self.doing);
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
     visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried,
-          self.nextWood, self.gaveUp, self.levels);
+          self.nextWood, self.gaveUp, self.levels, self.role);
   }
 };
 /** Forgets someone's way, and how it was going */
@@ -298,6 +306,7 @@ constexpr std::string_view nameOf(Person::Doing doing) {
   case Person::Doing::crafting: return "crafting";
   case Person::Doing::sleeping: return "sleeping";
   case Person::Doing::eating: return "eating";
+  case Person::Doing::dead: return "dead";
   }
   return {};
 }
@@ -323,6 +332,7 @@ struct Room {
 };
 
 struct Want; // in goals.hpp
+struct Care; // in roles.hpp
 
 /** The whole simulation. What it does depends only on the seed, the orders and the ticks. */
 class Sim {
@@ -352,13 +362,41 @@ public:
   };
   Preview preview(const Order& order);
 
-  /** By number, from 1, which nobody else is ever given. Null if there's nobody with it. */
+  /** By number, from 1, which nobody else is ever given. Null if there's never been anybody with it, so those
+   * who died are still here. */
   [[nodiscard]] const Person* person(std::uint32_t number) const;
 
   /** Where the main chest is, which is where the first person starts */
   [[nodiscard]] Point chestAt() const { return home; }
   /** What's in it */
   [[nodiscard]] const Hoard& chest() const { return hoard; }
+
+  /** The food there is, and how long it will do */
+  struct Food {
+    /** How many people there are to feed, and how many have died */
+    std::uint32_t people = 0;
+    std::uint32_t dead = 0;
+    /** How many fruit are in the chest, in bags, and on the ground as far as anyone sees from the chest */
+    std::uint64_t stored = 0;
+    std::uint64_t carried = 0;
+    std::uint64_t lying = 0;
+    /** In how many ticks the first of them dies, if no more falls or is found, and they all eat as soon as
+     * they're hungry. What's in a bag is only for whoever carries it. Nothing if there's nobody left. */
+    std::optional<std::uint64_t> lasts;
+  };
+  /** It goes through everyone, so it's to ask now and then. */
+  Food food();
+
+  /** What everyone goes by when they choose what to do */
+  struct Society {
+    /** How many are alive */
+    std::uint32_t people = 0;
+    /** How many beds there are, and how many more there will be once every goal that someone is on is done */
+    std::uint32_t beds = 0;
+    std::uint32_t bedsComing = 0;
+  };
+  /** It goes only through the goals that someone is on. */
+  Society society();
 
   /** What's planted and growing, by the tick each will be a tree */
   [[nodiscard]] const std::multimap<std::uint64_t, Plant>& growing() const { return plants; }
@@ -414,6 +452,11 @@ private:
    * looks into. It goes by their jobs, so it isn't hashed or saved. */
   std::map<std::pair<std::int32_t, std::int32_t>, std::vector<std::uint32_t>> keptFor;
 
+  std::uint32_t living = 1; // people. It can be counted again, so it isn't hashed or saved.
+  /** Who has a goal to work on, or had one, which underway() looks into. It goes by their jobs, so it isn't
+   * hashed or saved either. */
+  std::set<std::uint32_t> building;
+
   /** All but the land, and what's worked out from the rest */
   void fields(this auto& self, auto& visit) {
     visit(self.ticks, self.people, self.hoard, self.orders, self.plants, self.bearing, self.made);
@@ -423,24 +466,33 @@ private:
   [[nodiscard]] Refusal refusal(const Order& order) const;
   /** The same for what depends on the world */
   Refusal refusalHere(const Order& order);
-  /** The job that an order for a goal gives, with its door on the side that's open. It goes by the land
-   * alone, so that everyone who's told to build it agrees. */
-  Job goalOf(const Order& order);
+  /** The job for a goal somewhere, with its door on the side that's open. It goes by the land alone, so that
+   * everyone who's told to build it agrees. */
+  Job goalAt(Job::Kind kind, Point corner, Size size, Tile material);
   /** Whether something planted that was loaded could be there */
   bool possible(const Plant& plant);
   /** The same for fruit still to come. What it's on may have been built over since. */
   [[nodiscard]] bool possibleFruit(const Plant& plant) const;
   void obey(const Order& order);
   void finish(Person& person, std::uint32_t number);
+  /** Takes someone out of the world, and out of everyone else's reckoning. What they carried is left lying
+   * there, but for their pickaxe. */
+  void die(Person& person, std::uint32_t number);
   void choose(Person& person, std::uint32_t number);
   // Needs, which are all in needs.cpp
   /** How much of each need someone has when they join */
   [[nodiscard]] Levels arriving(std::uint32_t number) const;
-  /** The needs that someone should see to now, or early, those that slow them down already, worst first */
-  [[nodiscard]] std::vector<Need> pressing(const Person& person, bool early) const;
-  /** Has someone put off what they're doing to see to a need, if one presses and they aren't already. Early
-   * is for when they're between two things, and may be passing a better way to than they'd have later. */
-  void attend(Person& person, std::uint32_t number, bool early = false);
+  /** The needs that someone should see to now, or early, those that slow them down already. One that would
+   * kill them if they left it any longer is first, and then the worst. */
+  std::vector<Need> pressing(const Person& person, bool early);
+  /** Whether someone has to set off now to get to where a need can be met before it kills them. Not while
+   * they have some of what it takes, or see some. */
+  bool mustLeave(const Person& person, Need need);
+  /** Pressed is only for a need that can't wait. Passing is between two things, when they may be near a
+   * better way to meet one than they'd have later, and idle is with nothing to do. */
+  enum class When : std::uint8_t { pressed, passing, idle };
+  /** Has someone put off what they're doing to see to a need, if it's time to and they aren't already */
+  void attend(Person& person, std::uint32_t number, When when = When::pressed);
   /** The best way for someone to meet a need from where they are, and how much of it goes for the time it
    * takes */
   struct Choice {
@@ -485,8 +537,26 @@ private:
   /** Has someone whose first job is to meet a need do it right here, with what they carry if they can. False
    * if there's nothing here to do it with. */
   bool settle(Person& person);
-  /** Has them leave that for now, and get on with the rest, slower */
-  void goWithout(Person& person);
+  /** When they can't get to where they were going for a need: has them meet it right here, or else leave it
+   * for now, and get on with the rest, slower */
+  void makeDo(Person& person);
+  // Roles, which are all in roles.cpp
+  /** What someone with nothing to do does, once a second: rests if there's a good way to, or else takes on
+   * what their role is for */
+  void beIdle(Person& person, std::uint32_t number);
+  /** Has them start on whatever their role cares about that's needed most, if anything is */
+  void takeOn(Person& person, std::uint32_t number);
+  /** How much of what a role cares about is missing, in thousandths of what everyone would need. What
+   * someone is seeing to counts as there. */
+  std::uint32_t shortOf(const Care& care);
+  /** Where to build something, by its top left: on level ground that nobody uses, near the chest */
+  std::optional<Point> siteFor(const Person& person, Size size);
+  /** The same for one column, if there's room there */
+  std::optional<Point> cornerAt(std::int32_t left, Size size);
+  /** Gives someone a goal, after whatever else they have to do */
+  void pursue(Person& person, std::uint32_t number, const Job& goal);
+  /** Every goal that someone is on, once each */
+  std::vector<Job> underway();
   /** Goes on with that job, if they're where it's to be done. False once they've had all it can give, or if
    * there turns out to be nothing there. */
   bool meet(Person& person);
@@ -568,8 +638,8 @@ private:
   bool achieved(const Job& goal);
   /** The next step to getting some of a material: make it, fetch it, or get what it's made from first. They
    * go for wood and earth themselves, and wait at the chest for others to bring what takes a pickaxe.
-   * If they know of no way, what it is that can't be had. */
-  std::expected<Job, Tile> obtain(const Person& person, Tile what);
+   * If they know of no way, or it would take waiting and they won't, what it is that can't be had. */
+  std::expected<Job, Tile> obtain(const Person& person, Tile what, bool waits);
   /** The steps that others around a goal are on */
   [[nodiscard]] std::vector<Job> claims(const Job& goal, std::uint32_t by) const;
   /** Whether a job to place something could be done now, by someone in the right spot */
@@ -635,6 +705,9 @@ private:
   /** Has someone pick up what lies loose in a tile, of a material, or of anything for air */
   void takeUp(Person& person, std::uint32_t number, Point at, Tile what = Tile::air,
               std::uint32_t most = UINT32_MAX);
+  /** Has someone who comes to a tile pick up what lies there, as far as they've room. Not fruit, which may be
+   * kept for others, and which they go for when they want it. */
+  void collect(Person& person, std::uint32_t number);
   /** Gives someone the fruit that was planted in a tile, or leaves it lying there if they've no room */
   void unplant(Person& person, Point at);
   /** Takes what's no longer planted there off the list */

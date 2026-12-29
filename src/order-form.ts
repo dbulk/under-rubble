@@ -1,13 +1,14 @@
 import { icon } from './icons.ts';
-import { LONGEST_SIDE, TILES, type Material, type Point, type Size } from './core.ts';
+import { LONGEST_SIDE, ROLES, TILES, type Material, type Point, type Role, type Size } from './core.ts';
 
-export type Part = 'person' | 'tile' | 'material' | 'size';
+export type Part = 'person' | 'tile' | 'material' | 'size' | 'role';
 
 /** An order without whose it is or when it's for */
 export interface Wanted<Kind extends string> extends Point {
   readonly kind: Kind
   readonly material?: Material
   readonly size?: Size
+  readonly role?: Role
 }
 
 /** Kinds that share a button, each with what it's called next to the others */
@@ -39,6 +40,8 @@ export class OrderForm<Kind extends string> {
   private readonly tile = document.createElement('div');
   private readonly material = document.createElement('select');
   private readonly materialLabel = labelled('material', this.material);
+  private readonly role = document.createElement('select');
+  private readonly roleLabel = labelled('role', this.role);
   private readonly wide = sizeInput();
   private readonly tall = sizeInput();
   private readonly size = document.createElement('div');
@@ -71,11 +74,13 @@ export class OrderForm<Kind extends string> {
     this.tile.className = 'row';
     this.tile.append(labelled('x', this.x), labelled('y', this.y));
     this.size.className = 'row';
+    this.role.append(...ROLES.map(option));
+    this.role.value = ROLES[1]; // as they all start with none
     this.size.append(labelled('wide', this.wide), labelled('tall', this.tall));
     const submit = document.createElement('button');
     submit.textContent = 'Give';
     this.why.className = 'why';
-    this.form.append(...this.groups.map(({ row }) => row), this.hint, this.why, this.tile, this.size, this.materialLabel, submit);
+    this.form.append(...this.groups.map(({ row }) => row), this.hint, this.why, this.tile, this.size, this.materialLabel, this.roleLabel, submit);
     this.form.addEventListener('submit', event => {
       event.preventDefault();
       this.send(this.typed());
@@ -189,6 +194,7 @@ export class OrderForm<Kind extends string> {
     this.x.disabled = this.y.disabled = !takesTile; // or being empty would stop the form
     this.materialLabel.hidden = !parts.includes('material');
     if (!this.materialLabel.hidden) this.offer(this.choices?.[kind] ?? MATERIALS);
+    this.roleLabel.hidden = !parts.includes('role');
     this.size.hidden = !parts.includes('size');
     this.wide.disabled = this.tall.disabled = this.size.hidden;
     this.aim(this.pointed);
@@ -197,11 +203,7 @@ export class OrderForm<Kind extends string> {
   /** Keeps the one that was chosen, if it's there too */
   private offer (materials: readonly Material[]): void {
     const before = this.material.value as Material;
-    this.material.replaceChildren(...materials.map(material => {
-      const option = document.createElement('option');
-      option.textContent = material; // and its value
-      return option;
-    }));
+    this.material.replaceChildren(...materials.map(option));
     if (materials.includes(before)) this.material.value = before;
   }
 
@@ -220,7 +222,8 @@ export class OrderForm<Kind extends string> {
     const { x, y } = parts.includes('tile') ? at : { x: 0, y: 0 };
     const material = parts.includes('material') ? { material: this.material.value as Material } : {};
     const size = parts.includes('size') ? { size: { wide: Number(this.wide.value), tall: Number(this.tall.value) } } : {};
-    return { kind: this.held, x, y, ...material, ...size };
+    const role = parts.includes('role') ? { role: this.role.value as Role } : {};
+    return { kind: this.held, x, y, ...material, ...size, ...role };
   }
 }
 
@@ -229,6 +232,12 @@ function tool (name: string): HTMLButtonElement {
   button.type = 'button';
   button.append(icon(name) ?? '', name);
   return button;
+}
+
+function option (name: string): HTMLOptionElement {
+  const made = document.createElement('option');
+  made.textContent = name; // and its value
+  return made;
 }
 
 function tileInput (): HTMLInputElement {

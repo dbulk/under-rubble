@@ -138,7 +138,7 @@ inline std::optional<Result> time(std::span<const std::string_view> words) {
     result.miners = 0;
     while (const auto* person = sim.person(result.miners + 1)) {
       ++result.miners;
-      if (person->doing != core::Person::Doing::nothing) ++busy;
+      if (person->alive() && person->doing != core::Person::Doing::nothing) ++busy;
     }
     present += result.miners;
   }

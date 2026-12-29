@@ -2,18 +2,24 @@
 // way to meet it, once, and put off what they're doing for a job like any other. Ways are weighed in time:
 // how much of the need goes for each tick that it takes, with getting there and back. So a bed close by is
 // better than the ground, and one that's very far away isn't. A need that can't be met just anywhere, as
-// there has to be food for hunger, has them go and look for a way when they see none.
+// there has to be food for hunger, has them go and look for a way when they see none. One that kills has them
+// set off before it presses, if they're so far from any way to it that they'd be too late.
 #include "needs.hpp"
 
+#include "generate.hpp"
 #include "random.hpp"
 #include "sim.hpp"
 #include "trees.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <optional>
+#include <queue>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -25,6 +31,11 @@ constexpr std::uint64_t worthOfOne = 1000; // what a way is worth that eases a n
 constexpr std::uint32_t stretch = ticksPerSecond; // ticks, before they notice that the bed is gone, say
 constexpr std::uint32_t slotsToDig = 2;           // which they leave empty when they take food along
 constexpr std::uint32_t packingReach = 32; // steps to go for something to take along, from one to the next
+// How long someone allows to get to food, which is well over what it mostly takes. Up is slow, as they often
+// have to dig or build the way, slower the hungrier they are.
+constexpr std::uint64_t ticksUp = 200;     // for each row
+constexpr std::uint64_t ticksAlong = 10;   // for each column
+constexpr std::int32_t columnsToLook = 64; // from where they come up, if there's none in the chest
 constexpr std::uint32_t beforeLooking = 30 * ticksPerSecond; // ticks, once there was no way to any
 
 /** How many of a thing people like to have on them for their needs, if they can */
@@ -56,29 +67,58 @@ Levels Sim::arriving(std::uint32_t number) const {
   return levels;
 }
 
-std::vector<Need> Sim::pressing(const Person& person, bool early) const {
+bool Sim::mustLeave(const Person& person, Need need) {
+  const auto& what = kind(need);
+  if (what.kills == 0) return false;
+  const auto level = person.levels.of(need, ticks);
+  const std::uint64_t left = what.kills - std::min(level, what.kills);
+  const auto allows = [&](std::int64_t down, std::int64_t across) {
+    return static_cast<std::uint64_t>(std::max<std::int64_t>(down, 0)) * ticksUp +
+           static_cast<std::uint64_t>(std::abs(across)) * ticksAlong;
+  };
+  // It's for whoever is far down, so most people are done here
+  auto needed = allows(std::int64_t{person.at.y} - surface(world.from(), person.at.x), columnsToLook);
+  const auto stored = [&](const Way& way) {
+    return way.where == Way::Where::chest && hoard.count(way.thing) > 0;
+  };
+  if (std::ranges::any_of(what.ways, stored))
+    needed = std::min(needed, allows(std::int64_t{person.at.y} - home.y, std::int64_t{person.at.x} - home.x));
+  if (left > needed) return false;
+  return std::ranges::none_of(what.ways, [&](const Way& way) {
+    if (way.where == Way::Where::carried) return person.carried.has(way.thing);
+    return way.where == Way::Where::lying && nearestLying(person.at, person.sight, way.thing, 0).has_value();
+  });
+}
+
+std::vector<Need> Sim::pressing(const Person& person, bool early) {
   std::vector<Need> found;
   // Against how much of each it takes to press, as they aren't alike
+  std::array<bool, needs.size()> urgent{};
   const auto badness = [&](Need need) {
-    return std::uint64_t{person.levels.of(need, ticks)} * 1000 / kind(need).presses;
+    return std::pair(urgent.at(static_cast<std::size_t>(need)),
+                     std::uint64_t{person.levels.of(need, ticks)} * 1000 / kind(need).presses);
   };
   for (std::size_t i = 0; i < needs.size(); ++i) {
     const auto need = static_cast<Need>(i);
-    if (person.levels.of(need, ticks) >= (early ? kind(need).slowsFrom : kind(need).presses))
+    urgent.at(i) = mustLeave(person, need);
+    if (urgent.at(i) || person.levels.of(need, ticks) >= (early ? kind(need).slowsFrom : kind(need).presses))
       found.push_back(need);
   }
   std::ranges::stable_sort(found, std::ranges::greater{}, badness);
   return found;
 }
 
-void Sim::attend(Person& person, std::uint32_t number, bool early) {
+void Sim::attend(Person& person, std::uint32_t number, When when) {
+  const bool early = when != When::pressed;
   const auto all = pressing(person, early);
   if (all.empty()) return;
   // One at a time, or they'd go back and forth
   if (std::ranges::any_of(person.jobs, [](const Job& job) { return needFor(job.kind).has_value(); })) return;
   std::optional<Job> found;
   for (const auto need : all) {
-    if (!early && person.levels.waits(need, ticks)) continue;
+    // What's used up goes further the more they need it, and there's nothing they'd have to break off for it
+    if (when == When::idle && std::ranges::any_of(kind(need).ways, &Way::usedUp)) continue;
+    if (when != When::passing && person.levels.waits(need, ticks)) continue;
     const auto [job, worth] = wayFor(person, number, need);
     if (worth == 0 && !early) {
       found = lookingFor(person, need);
@@ -135,7 +175,9 @@ std::uint32_t Sim::easesLater(const Person& person, Need need) {
 
 Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
   const auto& all = kind(need).ways;
-  const std::uint64_t level = person.levels.of(need, ticks);
+  // Someone who has to leave before it presses is after what it will be by the time they get there
+  const std::uint64_t level =
+      std::max(person.levels.of(need, ticks), mustLeave(person, need) ? kind(need).presses : 0);
   Job best{.kind = actionFor(need), .at = person.at};
   std::uint64_t bestWorth = 0;
   for (std::size_t i = 0; i < all.size(); ++i) {
@@ -273,6 +315,55 @@ void Sim::packUp(Person& person, std::uint32_t number, std::uint32_t besides) {
   }
 }
 
+Sim::Food Sim::food() {
+  const auto& need = kind(Need::hunger);
+  const auto fruit = std::ranges::find(need.ways, Way::Where::chest, &Way::where);
+  const auto each = need.presses - fruit->downTo; // ticks from one meal to the next
+  Food found;
+  found.stored = hoard.count(fruit->thing);
+  for (auto x = home.x - farthestTree; x <= home.x + farthestTree; ++x) {
+    const auto at = footIn(x);
+    found.lying += world.lying(at.x, at.y, fruit->thing);
+  }
+  // Whoever is hungry first eats first, and of those who are already, the hungriest
+  struct Eater {
+    std::uint64_t in;    // ticks until they next eat
+    std::uint32_t level; // by then
+    std::uint32_t has;
+    bool operator<(const Eater& other) const {
+      return std::tuple(other.in, level) < std::tuple(in, other.level);
+    }
+  };
+  std::priority_queue<Eater> eaters;
+  for (const auto& person : people) {
+    if (!person.alive()) {
+      ++found.dead;
+      continue;
+    }
+    ++found.people;
+    const auto level = person.levels.of(Need::hunger, ticks);
+    const auto has = person.carried.count(fruit->thing);
+    found.carried += has;
+    eaters.push({.in = need.presses - std::min(level, need.presses),
+                 .level = std::max(level, need.presses),
+                 .has = has});
+  }
+  for (auto shared = found.stored + found.lying; !eaters.empty();) {
+    auto next = eaters.top();
+    if (next.has == 0 && shared == 0) {
+      found.lasts = next.in + need.kills - std::min(next.level, need.kills);
+      break;
+    }
+    eaters.pop();
+    if (next.has > 0)
+      --next.has;
+    else
+      --shared;
+    eaters.push({.in = next.in + each, .level = need.presses, .has = next.has});
+  }
+  return found;
+}
+
 void Sim::useUp(Person& person, const Way& way, Point at, std::uint32_t number) {
   switch (way.where) {
   case Way::Where::lying:
@@ -345,9 +436,10 @@ bool Sim::settle(Person& person) {
   return true;
 }
 
-void Sim::goWithout(Person& person) {
+void Sim::makeDo(Person& person) {
   if (const auto need = needFor(person.jobs.front().kind))
-    person.levels.waitUntil(*need, ticks + beforeLooking);
+    person.levels.waitUntil(*need, ticks + beforeLooking); // or someone idle would only try again
+  if (settle(person)) return;
   person.jobs.pop_front();
   startOver(person);
 }

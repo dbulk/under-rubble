@@ -162,6 +162,7 @@ Refusal Sim::refusal(const Order& order) const {
   // Nobody carries a sapling, as it's a fruit until it's planted
   if (orderKinds.at(which).material && (order.material == Tile::air || order.material == Tile::sapling))
     return Refusal::material;
+  if (order.role > lastOf(Role{})) return Refusal::role;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
   const auto& what = core::kind(order.material);
   if (order.kind == Order::Kind::gather && order.material != Tile::trunk && !inGround(order.material))
@@ -185,19 +186,15 @@ Refusal Sim::refusalHere(const Order& order) {
     if (!World::holds(World::placeOf(x, y))) return Refusal::far;
     return kind(world.front(x, y)).solid ? Refusal::solid : Refusal::none;
   }
-  if (person(order.person) == nullptr) return Refusal::person;
+  if (const auto* who = person(order.person); who == nullptr || !who->alive()) return Refusal::person;
   if (!goalFor(order.kind)) return Refusal::none;
   const bool overChest =
       home.x >= x - 1 && home.x <= x + order.size.wide && home.y >= y - 1 && home.y <= y + order.size.tall;
   return overChest ? Refusal::chest : Refusal::none;
 }
 
-Job Sim::goalOf(const Order& order) {
-  Job job{.kind = goalFor(order.kind).value_or(Job::Kind::build),
-          .at = order.at,
-          .material = order.material,
-          .corner = order.at,
-          .size = order.size};
+Job Sim::goalAt(Job::Kind kind, Point corner, Size size, Tile material) {
+  Job job{.kind = kind, .at = corner, .material = material, .corner = corner, .size = size};
   const auto open = [&](bool fromRight) {
     job.fromRight = fromRight;
     const auto [x, y] = job.door();
@@ -221,15 +218,15 @@ Sim::Preview Sim::preview(const Order& order) {
   Preview found{.why = refusal(order), .door = std::nullopt, .hatch = std::nullopt};
   if (found.why != Refusal::none) return found;
   found.why = refusalHere(order);
-  if (found.why == Refusal::person) { // unless they'll have joined by then
+  if (found.why == Refusal::person && person(order.person) == nullptr) { // unless they'll have joined by then
     const auto joining = std::ranges::count_if(orders, [&](const auto& waiting) {
       return waiting.first <= order.tick && waiting.second.kind == Order::Kind::join;
     });
     if (order.person > 0 && order.person <= people.size() + static_cast<std::size_t>(joining))
       found.why = Refusal::none;
   }
-  if (goalFor(order.kind)) {
-    const auto goal = goalOf(order);
+  if (const auto kind = goalFor(order.kind)) {
+    const auto goal = goalAt(*kind, order.at, order.size, order.material);
     found.door = goal.door();
     if (goal.kind == Job::Kind::house) found.hatch = goal.floor(0).hatch();
   }
@@ -249,9 +246,15 @@ void Sim::tick() {
   std::uint32_t number = 0;
   for (auto& person : people) {
     ++number;
+    if (!person.alive()) continue;
     if (person.doing != Person::Doing::nothing) {
       if (person.end > ticks) continue;
       finish(person, number);
+    }
+    // Only between two things, so that nobody dies in the middle of a meal
+    if (person.levels.kill(ticks)) {
+      die(person, number);
+      continue;
     }
     choose(person, number);
   }
@@ -267,6 +270,7 @@ void Sim::obey(const Order& order) {
     joining.at = joining.to = order.at;
     joining.levels = arriving(static_cast<std::uint32_t>(people.size() + 1));
     people.push_back(std::move(joining));
+    ++living;
     presence.enter(static_cast<std::uint32_t>(people.size()), order.at);
     return;
   }
@@ -303,14 +307,32 @@ void Sim::obey(const Order& order) {
   case Order::Kind::fetch: person.jobs.push_back({Job::Kind::fetch, home, order.material}); break;
   case Order::Kind::build:
   case Order::Kind::home:
-  case Order::Kind::house: person.jobs.push_back(goalOf(order)); break;
+  case Order::Kind::house:
+    if (const auto kind = goalFor(order.kind))
+      pursue(person, order.person, goalAt(*kind, order.at, order.size, order.material));
+    break;
   case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
     person.jobs.push_back(
         {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
     break;
   case Order::Kind::pick: person.jobs.push_back({Job::Kind::pick, order.at}); break;
+  case Order::Kind::role: person.role = order.role; break;
   case Order::Kind::join: break; // seen to above
   }
+}
+
+void Sim::die(Person& person, std::uint32_t number) {
+  presence.leave(number, person.at);
+  --living;
+  person.jobs.clear(); // so that others see to what they were on, and nothing is kept for them
+  startOver(person);
+  // Where they fell, for anyone who comes by. Only their pickaxe goes with them, as it's no kind of tile.
+  for (const auto& stack : person.carried.stacks())
+    world.let(person.at.x, person.at.y, stack.what, stack.count);
+  person.carried = Inventory(person.carried.size());
+  person.doing = Person::Doing::dead;
+  person.to = person.at;
+  person.start = person.end = ticks;
 }
 
 void Sim::finish(Person& person, std::uint32_t number) {
@@ -318,6 +340,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
     presence.move(number, person.at, person.to);
     const auto from = std::exchange(person.at, person.to);
     pullUp(person, number, from);
+    collect(person, number);
     // Seen to here, as they may be about to fall from it
     if (!person.jobs.empty() && person.jobs.front().kind == Job::Kind::walk &&
         person.jobs.front().at == person.at) {
@@ -893,6 +916,16 @@ void Sim::takeUp(Person& person, std::uint32_t number, Point at, Tile what, std:
   }
 }
 
+void Sim::collect(Person& person, std::uint32_t number) {
+  const auto& [x, y] = person.at;
+  if (world.chunk(World::placeOf(x, y)).piles.empty()) return;
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const auto what = static_cast<Tile>(i);
+    if (what != Tile::air && what != Tile::fruit && world.lying(x, y, what) > 0)
+      takeUp(person, number, person.at, what);
+  }
+}
+
 void Sim::unplant(Person& person, Point at) {
   uproot(at);
   world.let(at.x, at.y, Tile::fruit, person.carried.add(Tile::fruit, 1));
@@ -1044,7 +1077,7 @@ void Sim::next(Person& person) {
 
 void Sim::giveUp(Person& person) {
   if (needFor(person.jobs.front().kind)) { // there's no way there, and it won't wait
-    if (!settle(person)) goWithout(person);
+    makeDo(person);
     return;
   }
   if (auto& job = person.jobs.front();
@@ -1392,6 +1425,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
     return;
   }
   attend(person, number);
+  if (person.jobs.empty()) beIdle(person, number);
   while (!person.jobs.empty()) {
     if (const auto need = needFor(person.jobs.front().kind)) {
       if (!meet(person)) {
@@ -1547,7 +1581,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
         }
         next(person);
         packUp(person, number); // while they're up here
-        attend(person, number, true);
+        attend(person, number, When::passing);
         continue;
       }
     }

@@ -16,8 +16,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_crowd, sim_things, sim_piles, sim_enclosed,
-  // sim_preview or sim_changed
+  // And sim_person, sim_plan, sim_carried, sim_chest, sim_food, sim_society, sim_crowd, sim_things,
+  // sim_piles, sim_enclosed, sim_preview or sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -25,11 +25,11 @@ struct Handle {
 std::vector<std::uint8_t> incoming; // a save on its way in
 
 /** Their number, what they're doing, where they are and are going or digging, how far through it is, how many
- * jobs they have, how many things they carry, and their tool. Then for each need, how much of it there is, as
- * a percentage of what has them see to it. */
+ * jobs they have, how many things they carry, their tool and their role. Then for each need, how much of it
+ * there is, as a percentage of what has them see to it. */
 void describe(Handle& handle, std::uint32_t number, const core::Person& person) {
   const auto small = [](std::uint64_t count) { return static_cast<std::int32_t>(count); };
-  const std::array<std::int32_t, 11> numbers{small(number),
+  const std::array<std::int32_t, 12> numbers{small(number),
                                              static_cast<std::int32_t>(person.doing),
                                              person.at.x,
                                              person.at.y,
@@ -39,7 +39,8 @@ void describe(Handle& handle, std::uint32_t number, const core::Person& person) 
                                              small(person.end - person.start),
                                              small(person.jobs.size()),
                                              small(person.carried.total()),
-                                             static_cast<std::int32_t>(person.carried.tool())};
+                                             static_cast<std::int32_t>(person.carried.tool()),
+                                             static_cast<std::int32_t>(person.role)};
   handle.crowd.insert(handle.crowd.end(), numbers.begin(), numbers.end());
   for (std::size_t i = 0; i < core::needs.size(); ++i) {
     const auto need = static_cast<core::Need>(i);
@@ -109,16 +110,17 @@ EMSCRIPTEN_KEEPALIVE void sim_tick(Handle* handle, std::uint32_t times) {
 EMSCRIPTEN_KEEPALIVE std::uint64_t sim_now(const Handle* handle) { return handle->sim.now(); }
 EMSCRIPTEN_KEEPALIVE bool sim_order(Handle* handle, std::uint64_t tick, std::uint32_t person,
                                     core::Order::Kind kind, std::int32_t x, std::int32_t y,
-                                    core::Tile material, std::int32_t wide, std::int32_t tall) {
-  return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}});
+                                    core::Tile material, std::int32_t wide, std::int32_t tall,
+                                    core::Role role) {
+  return handle->sim.order({tick, person, kind, {x, y}, material, {wide, tall}, role});
 }
 /** What would come of an order: why it would be refused, whether it has a door, and where that would go, and
  * the same for a hatch */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_preview(Handle* handle, std::uint64_t tick, std::uint32_t person,
                                                      core::Order::Kind kind, std::int32_t x, std::int32_t y,
                                                      core::Tile material, std::int32_t wide,
-                                                     std::int32_t tall) {
-  const auto found = handle->sim.preview({tick, person, kind, {x, y}, material, {wide, tall}});
+                                                     std::int32_t tall, core::Role role) {
+  const auto found = handle->sim.preview({tick, person, kind, {x, y}, material, {wide, tall}, role});
   const auto door = found.door.value_or(core::Point{});
   const auto hatch = found.hatch.value_or(core::Point{});
   handle->crowd = {static_cast<std::int32_t>(found.why),
@@ -131,8 +133,8 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_preview(Handle* handle, std::uint64
   return handle->crowd.data();
 }
 /** The kinds of order and what each takes, one to a line, then the names of the tiles, the things and their
- * sizes, then the names of the kinds of job, of what someone can be doing and of the reasons
- * to refuse an order, for a test that src/core.ts has
+ * sizes, then the names of the kinds of job, of what someone can be doing, of the reasons
+ * to refuse an order and of the roles, for a test that src/core.ts has
  * the same */
 EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
   static const std::string text = [] {
@@ -143,6 +145,7 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
       if (kind.tile) lines += " tile";
       if (kind.material) lines += " material";
       if (kind.size) lines += " size";
+      if (kind.role) lines += " role";
       lines += '\n';
     }
     lines += "tiles";
@@ -159,6 +162,8 @@ EMSCRIPTEN_KEEPALIVE const char* sim_definitions() {
     addNames<core::Person::Doing>(lines);
     lines += "\nrefusals";
     addNames<core::Refusal>(lines);
+    lines += "\nroles";
+    addNames<core::Role>(lines);
     lines += "\ntools";
     addNames<core::Tool>(lines);
     lines += "\nrecipes";
@@ -291,6 +296,24 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_chest(Handle* handle) {
     counts.push_back(static_cast<std::int32_t>(handle->sim.chest().count(static_cast<core::Tile>(tile))));
   }
   return counts.data();
+}
+/** How many people there are and how many have died, how many fruit are in the chest, in bags and on the
+ * ground around the chest, and in how many ticks the first of them starves if there's no more, or -1 if
+ * there's nobody left */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_food(Handle* handle) {
+  const auto food = handle->sim.food();
+  handle->crowd = {
+      static_cast<std::int32_t>(food.people), static_cast<std::int32_t>(food.dead),
+      static_cast<std::int32_t>(food.stored), static_cast<std::int32_t>(food.carried),
+      static_cast<std::int32_t>(food.lying),  food.lasts ? static_cast<std::int32_t>(*food.lasts) : -1};
+  return handle->crowd.data();
+}
+/** How many people the society has, how many beds, and how many more beds someone is seeing to */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_society(Handle* handle) {
+  const auto now = handle->sim.society();
+  handle->crowd = {static_cast<std::int32_t>(now.people), static_cast<std::int32_t>(now.beds),
+                   static_cast<std::int32_t>(now.bedsComing)};
+  return handle->crowd.data();
 }
 /** Everyone in a rectangle of chunks, and the main chest: how many people, whether the chest is there too,
  * then the numbers of describe() for each, then for the chest where it is and how many things are in it */

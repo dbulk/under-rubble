@@ -24,9 +24,9 @@
  * What the lab is asked to do, which is also a line of test/replays.txt with the hash left off:
  *   land <seed> <x> <y> <wide> <tall>, in chunks
  *   run <seed> <ticks> [<tick>:<person>:<kind, from
- * core::orderKinds>:<x>:<y>[:<wide>:<tall>][:<material>]]... with a size for a kind that takes one, and x and
- * y at the top left of it, where scatter:<count>:<wide>:<tall> can stand for that many joins on the first
- * tick, at random places save, and the same as for run, for the checksum at the end of a save made then
+ * core::orderKinds>:<x>:<y>[:<wide>:<tall>][:<material or role>]]... with a size for a kind that takes one,
+ * and x and y at the top left of it, where scatter:<count>:<wide>:<tall> can stand for that many joins on the
+ * first tick, at random places save, and the same as for run, for the checksum at the end of a save made then
  */
 namespace replay {
 
@@ -50,8 +50,15 @@ inline std::optional<core::Order> readOrder(std::string_view text) {
     if (parts.size() < used || !read(parts[5], order.size.wide) || !read(parts[6], order.size.tall))
       return std::nullopt;
   }
-  if (parts.size() == used) return kind->material ? std::nullopt : std::optional(order);
+  if (parts.size() == used) return kind->material || kind->role ? std::nullopt : std::optional(order);
   if (parts.size() > used + 1) return std::nullopt;
+  if (kind->role) {
+    for (std::uint8_t i = 0; i <= static_cast<std::uint8_t>(lastOf(core::Role{})); ++i) {
+      order.role = static_cast<core::Role>(i);
+      if (nameOf(order.role) == parts[used]) return order;
+    }
+    return std::nullopt;
+  }
   const auto material = std::ranges::find(core::kinds, parts[used], &core::Kind::name);
   if (material == core::kinds.end()) return std::nullopt;
   order.material = static_cast<core::Tile>(material - core::kinds.begin());

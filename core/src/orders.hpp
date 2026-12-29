@@ -20,6 +20,20 @@ struct Size {
 };
 inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can have cleared or built
 
+/** What someone does when they've seen to their needs and were told nothing else. roles.hpp has what each
+ * cares about. Saves hold these: add to the end. */
+enum class Role : std::uint8_t { none, builder };
+/** What it's called. ROLES in src/core.ts has to say the same, in the same order, which test/wasm.test.ts
+ * checks. */
+constexpr std::string_view nameOf(Role role) {
+  switch (role) {
+  case Role::none: return "none";
+  case Role::builder: return "builder";
+  }
+  return {};
+}
+constexpr Role lastOf(Role) { return Role::builder; }
+
 /** What someone outside asks for, which is all that a replay needs besides the seed */
 struct Order {
   /** Stop drops every job, and any digging that's half done. Join brings in someone new, who gets the next
@@ -33,8 +47,9 @@ struct Order {
    * themselves. Home is a goal made of that one: the same room, with a bed and a torch in it. Gather has
    * them find a slotful of what's in the ground, or of wood, and bring it to the main chest. House is a
    * goal of two floors within this size, a room under a home, with a hatch and a ladder between. Pick has
-   * them pick up everything that lies loose in a tile. Saves hold these: add to the end, and to orderKinds
-   * below, which is all that the lab and saves need. */
+   * them pick up everything that lies loose in a tile. Role sets what they do by themselves from then on,
+   * until it's set again, and leaves their jobs as they are. Saves hold these: add to the end, and to
+   * orderKinds below, which is all that the lab and saves need. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -51,7 +66,8 @@ struct Order {
     home,
     gather,
     house,
-    pick
+    pick,
+    role
   };
   /** The tick it happens on */
   std::uint64_t tick;
@@ -62,9 +78,10 @@ struct Order {
   /** Air for none */
   Tile material = Tile::air;
   Size size{};
+  Role role = Role::none;
 
   void fields(this auto& self, auto& visit) {
-    visit(self.tick, self.person, self.kind, self.at, self.material, self.size);
+    visit(self.tick, self.person, self.kind, self.at, self.material, self.size, self.role);
   }
 };
 
@@ -76,6 +93,7 @@ struct OrderKind {
   bool tile;
   bool material;
   bool size;
+  bool role = false;
 };
 
 /** Every kind of order, in the order of their numbers. ORDERS in src/core.ts has to say the same, which
@@ -167,6 +185,13 @@ inline constexpr auto orderKinds = std::to_array<OrderKind>({
      .tile = true,
      .material = false,
      .size = false},
+    {.kind = Order::Kind::role,
+     .name = "role",
+     .person = true,
+     .tile = false,
+     .material = false,
+     .size = false,
+     .role = true},
 });
 static_assert(std::ranges::all_of(orderKinds, [](const OrderKind& each) {
   return &each - orderKinds.data() == static_cast<std::ptrdiff_t>(each.kind);
@@ -176,8 +201,21 @@ constexpr Order::Kind lastOf(Order::Kind) { return orderKinds.back().kind; }
 /** Why an order can't be done, as far as can be told before anyone tries. Late is for a tick that has been,
  * unknown is no kind of order there is, person is for nobody there is, and material is one that's no use for
  * it. Small is with no room for what goes in it, large is over longestSide, and far is outside the world.
- * Solid is for someone to join inside the ground, and chest is to build over the main chest. */
-enum class Refusal : std::uint8_t { none, late, unknown, person, material, small, large, far, solid, chest };
+ * Solid is for someone to join inside the ground, chest is to build over the main chest, and role is one
+ * there isn't. */
+enum class Refusal : std::uint8_t {
+  none,
+  late,
+  unknown,
+  person,
+  material,
+  small,
+  large,
+  far,
+  solid,
+  chest,
+  role
+};
 /** What it's called. REFUSALS in src/core.ts has to say the same, in the same order, which test/wasm.test.ts
  * checks. */
 constexpr std::string_view nameOf(Refusal why) {
@@ -192,6 +230,7 @@ constexpr std::string_view nameOf(Refusal why) {
   case Refusal::far: return "far";
   case Refusal::solid: return "solid";
   case Refusal::chest: return "chest";
+  case Refusal::role: return "role";
   }
   return {};
 }

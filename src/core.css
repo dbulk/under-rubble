@@ -59,9 +59,11 @@ p { margin: 0 0 0.5rem }
 .heading input { width: 4.25rem }
 .heading label { color: var(--chosen); font-size: 1rem; font-weight: 600 }
 #miner { flex: 1; min-height: 0; overflow-y: auto; margin-right: -0.75rem; padding-right: 0.75rem }
-#chest { padding-top: 0.75rem; border-top: 1px solid var(--line) }
-#chest h2 { margin-top: 0 }
-#chest p { margin: 0 }
+#society, #food, #chest { padding-top: 0.75rem; border-top: 1px solid var(--line) }
+#society, #food { padding-bottom: 0.75rem }
+#society h2, #food h2, #chest h2 { margin-top: 0 }
+#society p, #food p, #chest p { margin: 0 }
+#food .soon { color: #ff7a6b }
 #miner .doing { margin: 0.75rem 0; font-size: 1rem }
 #miner .note { color: var(--accent) }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0 }
