@@ -81,6 +81,8 @@ public:
   [[nodiscard]] std::uint64_t count(Tile what) const { return counts.at(static_cast<std::size_t>(what)); }
   [[nodiscard]] std::uint64_t total() const;
   void add(Tile what, std::uint64_t count) { counts.at(static_cast<std::size_t>(what)) += count; }
+  /** Takes some out, or as many as there are */
+  void remove(Tile what, std::uint64_t count = 1);
   /** Moves up to so many from here to someone, as far as there are any and there's room */
   void giveTo(Inventory& to, Tile what, std::uint32_t most);
   /** Takes everything someone carries */

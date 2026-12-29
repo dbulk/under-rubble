@@ -28,15 +28,21 @@ struct Way {
     indoors,
     /** Where some of a thing lies on the ground, each of which is for one of them */
     lying,
+    /** At the main chest, if some of a thing is in it, each of which is for one of them too */
+    chest,
+    /** Wherever they are, out of what they carry */
+    carried,
     /** Wherever they are */
     anywhere
   };
   std::string_view name;
   Where where;
-  /** For thing and lying, and whether it only counts in a home, or anything else that was finished as a goal
-   */
+  /** For all but indoors and anywhere */
   Tile thing = Tile::air;
+  /** For thing, whether it only counts in a home, or anything else that was finished as a goal */
   bool housed = false;
+  /** For carried, how many they like to have on them when they set off to work */
+  std::uint32_t packs = 0;
   /** Whether it's gone once someone has had it. They have all of it at once, and nothing if they stop before
    * the end, and then it's still there. */
   bool usedUp = false;
@@ -44,6 +50,9 @@ struct Way {
   std::uint32_t eases;
   /** How much is left at best */
   std::uint32_t downTo;
+
+  /** Whether it's had in some place, which others may want too, and not wherever they are */
+  [[nodiscard]] constexpr bool isPlace() const { return where != Where::carried && where != Where::anywhere; }
 };
 
 /** How much there is of a need goes up by 1 in each tick. */
@@ -56,7 +65,8 @@ struct NeedKind {
   /** Work takes longer from here on, up to so many percent longer at the most there can be */
   std::uint32_t slowsFrom;
   std::uint32_t slowest;
-  /** The best first. The last can be done anywhere, so that nobody is ever without one. */
+  /** The best first, and of those that are as good, the one they'd sooner use up. The last can be done
+   * anywhere, so that nobody is ever without one. */
   std::span<const Way> ways;
 };
 
@@ -76,11 +86,24 @@ inline constexpr auto sleep = std::to_array<Way>({
 });
 // First guesses too. Either takes about 8 seconds, and neither fills anyone up: they're hungry again in two
 // and a half minutes after fruit, and in just over one after grubs. Fruit is worth going about 25 tiles for,
-// so whoever is deep down makes do with grubs.
+// so whoever is deep down eats what they brought, and then makes do with grubs. It's as good wherever it was.
 inline constexpr auto food = std::to_array<Way>({
     {.name = "fruit",
      .where = Way::Where::lying,
      .thing = Tile::fruit,
+     .usedUp = true,
+     .eases = 20,
+     .downTo = 6000},
+    {.name = "chest-fruit",
+     .where = Way::Where::chest,
+     .thing = Tile::fruit,
+     .usedUp = true,
+     .eases = 20,
+     .downTo = 6000},
+    {.name = "bag-fruit",
+     .where = Way::Where::carried,
+     .thing = Tile::fruit,
+     .packs = 4,
      .usedUp = true,
      .eases = 20,
      .downTo = 6000},
@@ -113,9 +136,10 @@ static_assert(std::ranges::all_of(needs, [](const NeedKind& need) {
          std::ranges::all_of(
              need.ways,
              [&need](const Way& way) {
-               return way.eases > 0 && way.downTo < need.presses &&
+               const bool none = way.where == Way::Where::indoors || way.where == Way::Where::anywhere;
+               return way.eases > 0 && way.downTo < need.presses && none == (way.thing == Tile::air) &&
                       (way.where == Way::Where::thing) == isThing(way.thing) &&
-                      (way.where == Way::Where::lying) == (way.thing != Tile::air && !isThing(way.thing));
+                      (way.where == Way::Where::carried) == (way.packs > 0);
              });
 }));
 

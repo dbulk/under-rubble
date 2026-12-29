@@ -96,6 +96,11 @@ std::uint64_t Hoard::total() const {
   return sum;
 }
 
+void Hoard::remove(Tile what, std::uint64_t count) {
+  auto& here = counts.at(static_cast<std::size_t>(what));
+  here -= std::min(count, here);
+}
+
 void Hoard::giveTo(Inventory& to, Tile what, std::uint32_t most) {
   auto& here = counts.at(static_cast<std::size_t>(what));
   const auto taken = static_cast<std::uint32_t>(std::min<std::uint64_t>(most, here));

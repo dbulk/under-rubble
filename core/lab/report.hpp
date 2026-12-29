@@ -25,12 +25,14 @@ enum class Errand : std::uint8_t { nothing, work, home, back, wood, rest };
 
 inline Errand errandOf(const core::Person& person) {
   if (person.jobs.empty()) return Errand::nothing;
-  // Making a pickaxe or planting is part of what they were about, which is behind it and its way back
+  // Making a pickaxe or planting is part of what they were about, which is behind it and its way back.
+  // Picking up food to take along isn't, but for the one that they're about to plant.
   std::size_t aside = 0;
   for (; aside + 2 < person.jobs.size(); aside += 2) {
     const auto& each = person.jobs.at(aside);
-    const bool plants = (each.kind == core::Job::Kind::place || each.kind == core::Job::Kind::pick) &&
-                        each.part == core::Job::Part::need;
+    const bool picks = each.kind == core::Job::Kind::pick && each.part == core::Job::Part::need;
+    if (picks && person.jobs.at(aside + 2).kind != core::Job::Kind::place) return Errand::rest;
+    const bool plants = picks || (each.kind == core::Job::Kind::place && each.part == core::Job::Part::need);
     if (each.kind != core::Job::Kind::craft && !plants) break;
   }
   const auto& job = person.jobs.at(aside);
@@ -80,6 +82,9 @@ public:
     // and with anything
     std::uint64_t planted = 0;
     std::uint64_t eaten = 0;
+    /** Of those, how many they had on them, and how many tiles down that was, from the chest, all told */
+    std::uint64_t brought = 0;
+    std::uint64_t broughtDown = 0;
     std::uint64_t fedByFruit = 0;
     std::uint64_t fed = 0;
     /** How many percent longer work took each of them for their needs, added up over every tick */
@@ -157,7 +162,13 @@ public:
     for (const auto& [who, way, had] : eating) {
       const auto has = hunger(sim, *sim.person(who));
       if (has >= had) continue; // someone else had it first
-      const bool fruit = core::kind(core::Need::hunger).ways[way].thing == core::Tile::fruit;
+      const auto& how = core::kind(core::Need::hunger).ways[way];
+      const bool fruit = how.thing == core::Tile::fruit;
+      if (how.where == core::Way::Where::carried) {
+        ++counts.brought;
+        counts.broughtDown +=
+            static_cast<std::uint64_t>(std::max(0, sim.person(who)->at.y - sim.chestAt().y));
+      }
       counts.fed += had - has;
       counts.fedByFruit += fruit ? had - has : 0;
       counts.eaten += fruit ? 1 : 0;
@@ -263,8 +274,9 @@ struct Result {
   std::uint64_t hauled = 0;
   /** How many trees are standing at the end, near enough to the chest to go to */
   std::uint64_t trees = 0;
-  /** And how many fruit lie on the ground there */
+  /** And how many fruit lie on the ground there, and are in the chest */
   std::uint64_t lying = 0;
+  std::uint64_t stored = 0;
   std::uint64_t hash = 0;
 };
 
@@ -287,6 +299,7 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
   }
   result.counts = watcher.soFar();
   result.hauled = sim.chest().total();
+  result.stored = sim.chest().count(core::Tile::fruit);
   result.hash = sim.hash();
   constexpr std::int32_t near = 160;
   for (auto x = sim.chestAt().x - near; x <= sim.chestAt().x + near; ++x)
@@ -319,6 +332,7 @@ inline void print(const Result& result) {
   std::println("tools {}\nbenches {}", counts.tools, counts.benches);
   std::println("planted {}\neaten {}\nfed-by-fruit {}\nfed {}", counts.planted, counts.eaten,
                counts.fedByFruit, counts.fed);
+  std::println("brought {}\nbrought-down {}\nstored {}", counts.brought, counts.broughtDown, result.stored);
   std::println("slowed {}\ntrees {}\nlying {}", counts.slowed, result.trees, result.lying);
   std::println("hauled {}", result.hauled);
   // Not the first, when they all arrive and the land around them is made

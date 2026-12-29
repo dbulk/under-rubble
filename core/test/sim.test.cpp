@@ -1273,7 +1273,7 @@ TEST_CASE("a bag full of ladders still makes room on a trip, and one that's full
   sim.order({sim.now() + 1, 1, Kind::dig, at});
   settle(sim);
   CHECK(sim.land().front(at.x, at.y) == Tile::air);
-  CHECK(ladders(sim) == (core::personSlots - 1) / 2 * core::mostInSlot);
+  CHECK(ladders(sim) == ((core::personSlots - 1) / 2 - 1) * core::mostInSlot); // and a slot for food
   CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::give, {}}));
 }
 

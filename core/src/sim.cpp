@@ -376,7 +376,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
       if (ordered) {
         drop(person);
         // Any more they have go in too, if they thought of it themselves
-        if (job.part == Job::Part::need && material == Tile::fruit && person.carried.has(material))
+        if (job.part == Job::Part::need && material == Tile::fruit &&
+            person.carried.count(material) > wantsToPack(person, material)) // and not what's to eat
           replant(person, number, at);
       } else if (!person.path.empty() && person.path.back().how == How::rise) { // which that was
         person.path.pop_back();
@@ -493,7 +494,9 @@ void Sim::unload(Person& person) {
   const bool canLight = torches > 0 || person.carried.has(Tile::coal) || hoard.count(Tile::torch) > 0 ||
                         hoard.count(Tile::coal) > 0;
   const auto forLight = lights && canLight ? 1U : 0U;
-  const auto most = ((person.carried.size() - 1) / 2 - forBench - forLight) * mostInSlot;
+  const auto forFood = 1U; // which may be lying near, too
+  const auto half = (person.carried.size() - 1) / 2;
+  const auto most = (half - std::min(half, forBench + forLight + forFood)) * mostInSlot;
   const auto ladders = needed ? std::min(person.carried.count(Tile::ladder), most) : 0;
   // Someone building needs what they have of these for the rest of it, and others would take it
   const auto goal = std::find_if(then, person.jobs.end(), [](const Job& job) { return job.isGoal(); });
@@ -519,6 +522,7 @@ void Sim::unload(Person& person) {
     hoard.giveTo(person.carried, Tile::torch, torchesToTake);
     if (!person.carried.has(Tile::torch)) hoard.giveTo(person.carried, Tile::coal, 1); // to make some
   }
+  if (person.jobs.size() > 1) pack(person); // and not if this was all they had to do
   // What they took back out for a pickaxe isn't brought yet
   if (gathering != nullptr) gathering->left += person.carried.count(gathering->material);
 }
@@ -898,7 +902,7 @@ std::optional<Point> Sim::nearestLying(Point from, std::int32_t within, Tile wha
         if (pile.what != what || std::abs(at.x - from.x) > within || std::abs(at.y - from.y) > within)
           continue;
         if (nearest && stepsLeft(from, at) >= stepsLeft(from, *nearest)) continue;
-        if (!isTaken(at, number, pile.count)) nearest = at;
+        if (othersAt(at, number) < pile.count) nearest = at;
       }
     }
   }
@@ -912,8 +916,8 @@ void Sim::uproot(Point at) {
 void Sim::replant(Person& person, std::uint32_t number, Point cut) {
   const bool has = person.carried.has(Tile::fruit);
   const auto lying = has ? std::nullopt : nearestLying(cut, plantingReach, Tile::fruit, number);
-  if (!has && !lying) return;
   const auto spot = [&]() -> std::optional<Job> {
+    if (!has && !lying) return std::nullopt;
     for (std::int32_t away = 0; away <= plantingReach; ++away) {
       for (const auto x : {cut.x - away, cut.x + away}) {
         const auto foot = away == 0 ? cut : footIn(x);
@@ -929,17 +933,20 @@ void Sim::replant(Person& person, std::uint32_t number, Point cut) {
     }
     return std::nullopt;
   }();
-  if (!spot) return;
-  if (person.jobs.empty()) {
+  if (spot && person.jobs.empty()) {
     person.jobs.push_back(*spot);
-  } else {
-    putOff(person.jobs, *spot, person.at);
+    // If it presses, they eat before either, and then there may be none left to plant
+    if (lying)
+      putOff(person.jobs, {.kind = Job::Kind::pick, .at = *lying, .material = Tile::fruit, .left = 1},
+             person.at);
+    startOver(person);
+  } else if (!person.jobs.empty()) {
+    if (spot) {
+      putOff(person.jobs, *spot, person.at);
+      startOver(person);
+    }
+    packUp(person, number, spot ? 1 : 0);
   }
-  // If it presses, they eat before either, and then there may be none left to plant
-  if (lying)
-    putOff(person.jobs, {.kind = Job::Kind::pick, .at = *lying, .material = Tile::fruit, .left = 1},
-           person.at);
-  startOver(person);
 }
 
 bool Sim::vacant(Point at) {
@@ -1172,7 +1179,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
       return into ? at == target : stands(world, at) && reaches(world, at, target);
     });
     person.making = false;
-    if (open || places) return open;
+    // Nor is anything they pick up along the way worth digging for
+    if (open || places || (kind == Job::Kind::pick && job.part == Job::Part::need)) return open;
   }
   person.making = true;
   const bool goesUp = kind == Job::Kind::unload || kind == Job::Kind::gather || kind == Job::Kind::fetch;
@@ -1469,7 +1477,23 @@ void Sim::choose(Person& person, std::uint32_t number) {
       pointless = !here;
       if (!pointless && reaches(world, person.at, target)) {
         const auto before = person.carried.total();
-        takeUp(person, number, target, material, job.left);
+        // Not what others are on their way to
+        const auto spare = [&](std::uint32_t most) {
+          const auto others = othersAt(target, number);
+          const auto lies = world.lying(target.x, target.y, material);
+          return std::min(most, lies - std::min(lies, others));
+        };
+        const bool packs = job.part == Job::Part::need;
+        takeUp(person, number, target, material, packs ? spare(job.left) : job.left);
+        const auto got = person.carried.total() - before;
+        if (packs && got > 0 && got < job.left && person.carried.hasRoom(material)) {
+          if (const auto more = nearestToPack(person, number, material)) {
+            person.jobs.front().left -= got;
+            person.jobs.front().at = *more;
+            startOver(person);
+            continue;
+          }
+        }
         if (person.carried.total() == before && job.part == Job::Part::work) { // there's no room for any
           goUnload(person);
           return;
@@ -1507,7 +1531,8 @@ void Sim::choose(Person& person, std::uint32_t number) {
           continue;
         }
         next(person);
-        attend(person, number, true); // while they're up here
+        packUp(person, number); // while they're up here
+        attend(person, number, true);
         continue;
       }
     }

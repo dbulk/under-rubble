@@ -24,7 +24,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 28;
+inline constexpr std::uint32_t saveVersion = 29;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -403,7 +403,7 @@ private:
   std::multimap<std::uint64_t, Plant> plants;
   std::multimap<std::uint64_t, Plant> bearing; // where fruit will ripen or fall
   std::vector<Job> made;                       // in the order they were done
-  /** Who has chosen each place to meet a need at, by its x and y. They may be done with it, which isTaken()
+  /** Who has chosen each place to meet a need at, by its x and y. They may be done with it, which othersAt()
    * looks into. It goes by their jobs, so it isn't hashed or saved. */
   std::map<std::pair<std::int32_t, std::int32_t>, std::vector<std::uint32_t>> keptFor;
 
@@ -441,24 +441,39 @@ private:
     std::uint64_t worth = 0;
   };
   Choice wayFor(const Person& person, std::uint32_t number, Need need);
+  /** How much of a need would go in each tick wherever they are later, with what they carry or are about to
+   * pick up */
+  [[nodiscard]] static std::uint32_t easesLater(const Person& person, Need need);
+  /** Where some of a thing lies that someone can see. On the ground that's as far as they see trees. */
+  std::vector<Point> lyingInSight(const Person& person, std::uint32_t number, Tile what);
+  /** How many of a thing someone likes to have on them for their needs. None if they've nothing to do, or
+   * too few slots to spare. */
+  [[nodiscard]] static std::uint32_t wantsToPack(const Person& person, Tile what);
+  /** Has someone at the chest take that out of it, as far as there are any */
+  void pack(Person& person);
+  /** Has them put off what they're doing to pick up what they're still short of, if some lies near, with so
+   * many fruit besides */
+  void packUp(Person& person, std::uint32_t number, std::uint32_t besides = 0);
+  /** The nearest of a thing to pick up for that, which isn't kept for others */
+  std::optional<Point> nearestToPack(const Person& person, std::uint32_t number, Tile what);
   /** Whether a tile is inside a home, or anything else that was finished as a goal */
   [[nodiscard]] bool isHome(Point at) const;
-  /** Whether a way to meet a need can be had somewhere */
-  bool holds(const Way& way, Point at);
+  /** Whether a way to meet a need can be had somewhere, by someone who's there */
+  bool holds(const Person& person, const Way& way, Point at);
   /** Keeps the place that a job to meet a need is at for someone */
   void claim(const Job& job, std::uint32_t number);
   /** Whether someone has a job to meet a need at a place, that not everyone could do there */
   [[nodiscard]] bool keeps(std::uint32_t number, Point at) const;
-  /** Whether a place is kept for as many others as there's room for */
-  [[nodiscard]] bool isTaken(Point at, std::uint32_t by, std::uint32_t room = 1) const;
-  /** Has someone whose first job is to meet a need do it right here, in the way that can be done anywhere */
-  static void settle(Person& person);
+  /** How many others a place is kept for */
+  [[nodiscard]] std::uint32_t othersAt(Point at, std::uint32_t by) const;
+  /** Has someone whose first job is to meet a need do it right here, with what they carry if they can */
+  void settle(Person& person);
   /** Goes on with that job, if they're where it's to be done. False once they've had all it can give. */
   bool meet(Person& person);
   /** What they've had from it since they began */
   void ease(Person& person, std::uint32_t number);
   /** Takes away what someone has just had, for a way that's used up */
-  void useUp(const Way& way, Point at, std::uint32_t number);
+  void useUp(Person& person, const Way& way, Point at, std::uint32_t number);
   /** Done with the tile they were digging, or it can't be done, which for a room leaves the rest of it */
   void next(Person& person);
   /** When their first job can't be done. If it was a need, what it was for goes too. */
@@ -607,7 +622,8 @@ private:
   /** Where the nearest of something lies that isn't kept for others, within so many tiles each way */
   std::optional<Point> nearestLying(Point from, std::int32_t within, Tile what, std::uint32_t number);
   /** Has someone who has just cut a tree plant another in its place, or near it if they can't there, but not
-   * where they've something else to do. If they've no fruit they pick one up first. */
+   * where they've something else to do. If they've no fruit they pick one up first, and some to take along
+   * too. */
   void replant(Person& person, std::uint32_t number, Point cut);
   /** Where a tree would stand in a column, on the ground as it is now */
   Point footIn(std::int32_t x);

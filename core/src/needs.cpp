@@ -22,6 +22,8 @@ namespace {
 
 constexpr std::uint64_t worthOfOne = 1000; // what a way is worth that eases a need by 1 a tick, all told
 constexpr std::uint32_t stretch = ticksPerSecond; // ticks, before they notice that the bed is gone, say
+constexpr std::uint32_t slotsToDig = 2;           // which they leave empty when they take food along
+constexpr std::uint32_t packingReach = 32; // steps to go for something to take along, from one to the next
 
 /** Each floor of what a goal made, as a goal of its own */
 std::vector<Job> floorsOf(const Job& goal) {
@@ -68,7 +70,7 @@ void Sim::attend(Person& person, std::uint32_t number, bool early) {
     const auto [job, worth] = wayFor(person, number, need);
     // Early, not for less than they'd get wherever they are by the time it presses, but there may be
     // something here for the next one
-    if (early && worth <= std::uint64_t{kind(need).ways.back().eases} * worthOfOne) continue;
+    if (early && worth <= std::uint64_t{easesLater(person, need)} * worthOfOne) continue;
     found = job;
     break;
   }
@@ -88,6 +90,20 @@ void Sim::attend(Person& person, std::uint32_t number, bool early) {
   claim(*found, number);
 }
 
+std::uint32_t Sim::easesLater(const Person& person, Need need) {
+  std::uint32_t most = 0;
+  for (const auto& way : kind(need).ways) {
+    if (way.isPlace()) continue;
+    const bool brings =
+        way.where == Way::Where::anywhere || person.carried.has(way.thing) ||
+        std::ranges::any_of(person.jobs, [&way](const Job& job) {
+          return job.kind == Job::Kind::pick && job.part == Job::Part::need && job.material == way.thing;
+        });
+    if (brings) most = std::max(most, way.eases);
+  }
+  return most;
+}
+
 Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
   const auto& all = kind(need).ways;
   const std::uint64_t level = person.levels.of(need, ticks);
@@ -102,7 +118,7 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
       const auto there = std::uint64_t{stepsLeft(person.at, at)} * walking;
       const auto back = std::uint64_t{stepsLeft(at, person.at)} * walking;
       const auto worth = gain * worthOfOne / (there + gain / way.eases + back + 1);
-      if (worth <= bestWorth || isTaken(at, number, room) || !free()) return;
+      if (worth <= bestWorth || othersAt(at, number) >= room || !free()) return;
       bestWorth = worth;
       best.at = at;
       best.way = static_cast<std::uint8_t>(i);
@@ -111,7 +127,7 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
     case Way::Where::thing:
       for (const auto& thing : world.all(way.thing)) {
         const Point at{thing.x, thing.y};
-        consider(at, [&] { return holds(way, at); });
+        consider(at, [&] { return holds(person, way, at); });
       }
       break;
     case Way::Where::indoors:
@@ -126,19 +142,17 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
         }
       }
       break;
-    case Way::Where::lying: {
-      const auto look = [&](Point at) {
-        if (const auto count = world.lying(at.x, at.y, way.thing); count > 0)
-          consider(at, [&] { return holds(way, at); }, count);
-      };
-      // On the ground they see as far as they see trees
-      for (auto x = person.at.x - farthestTree; x <= person.at.x + farthestTree; ++x) {
-        if (World::holds(World::placeOf(x, person.at.y))) look(footIn(x));
-      }
-      if (const auto near = nearestLying(person.at, person.sight, way.thing, number)) look(*near);
+    case Way::Where::lying:
+      for (const auto at : lyingInSight(person, number, way.thing))
+        consider(at, [&] { return holds(person, way, at); }, world.lying(at.x, at.y, way.thing));
       break;
-    }
+    case Way::Where::chest:
+      if (const auto count = std::min<std::uint64_t>(hoard.count(way.thing), people.size()); count > 0)
+        consider(home, [&] { return holds(person, way, home); }, static_cast<std::uint32_t>(count));
+      break;
+    case Way::Where::carried:
     case Way::Where::anywhere:
+      if (!holds(person, way, person.at)) break;
       // Nobody can take this from them
       if (const auto worth = gain * worthOfOne / (gain / way.eases + 1); worth > bestWorth) {
         bestWorth = worth;
@@ -159,12 +173,69 @@ std::optional<Point> Sim::fruitOn(Point foot) {
   return world.front(at.x, at.y) == Tile::fruit ? std::optional(at) : std::nullopt;
 }
 
-void Sim::useUp(const Way& way, Point at, std::uint32_t number) {
+std::vector<Point> Sim::lyingInSight(const Person& person, std::uint32_t number, Tile what) {
+  std::vector<Point> found;
+  for (auto x = person.at.x - farthestTree; x <= person.at.x + farthestTree; ++x) {
+    if (!World::holds(World::placeOf(x, person.at.y))) continue;
+    if (const auto at = footIn(x); world.lying(at.x, at.y, what) > 0) found.push_back(at);
+  }
+  if (const auto near = nearestLying(person.at, person.sight, what, number)) found.push_back(*near);
+  return found;
+}
+
+std::uint32_t Sim::wantsToPack(const Person& person, Tile what) {
+  std::uint32_t most = 0;
+  if (person.jobs.empty()) return most; // they can go for it when they need it
+  // With one slot left for what they dig, the earth on the way down would fill it, and they'd turn back at
+  // the first rock, for good
+  if (!person.carried.has(what) && person.carried.emptySlots() <= slotsToDig) return most;
+  for (const auto& need : needs) {
+    for (const auto& way : need.ways) most = std::max(most, way.thing == what ? way.packs : 0);
+  }
+  return most;
+}
+
+void Sim::pack(Person& person) {
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const auto what = static_cast<Tile>(i);
+    const auto wants = wantsToPack(person, what);
+    if (const auto has = person.carried.count(what); has < wants)
+      hoard.giveTo(person.carried, what, wants - has);
+  }
+}
+
+std::optional<Point> Sim::nearestToPack(const Person& person, std::uint32_t number, Tile what) {
+  std::optional<Point> nearest;
+  for (const auto at : lyingInSight(person, number, what)) {
+    const auto steps = stepsLeft(person.at, at);
+    if (steps > packingReach || (nearest && steps >= stepsLeft(person.at, *nearest))) continue;
+    if (othersAt(at, number) < world.lying(at.x, at.y, what) && stands(world, at)) nearest = at;
+  }
+  return nearest;
+}
+
+void Sim::packUp(Person& person, std::uint32_t number, std::uint32_t besides) {
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const auto what = static_cast<Tile>(i);
+    const auto wants = wantsToPack(person, what) + (what == Tile::fruit ? besides : 0);
+    const auto has = person.carried.count(what);
+    if (has >= wants || !person.carried.hasRoom(what)) continue;
+    const auto at = nearestToPack(person, number, what);
+    if (!at) continue;
+    putOff(person.jobs, {.kind = Job::Kind::pick, .at = *at, .material = what, .left = wants - has},
+           person.at);
+    startOver(person);
+  }
+}
+
+void Sim::useUp(Person& person, const Way& way, Point at, std::uint32_t number) {
   switch (way.where) {
   case Way::Where::lying:
     world.pickUp(at.x, at.y, way.thing, 1);
     stir(at, number);
     break;
+  case Way::Where::chest: hoard.remove(way.thing); break;
+  case Way::Where::carried: person.carried.remove(way.thing); break;
   case Way::Where::thing:
   case Way::Where::indoors:
   case Way::Where::anywhere: break; // these stay
@@ -176,7 +247,7 @@ bool Sim::isHome(Point at) const {
       made, [at](const Job& goal) { return goal.covers(at) && !goal.keeps(at) && !goal.doorway(at); });
 }
 
-bool Sim::holds(const Way& way, Point at) {
+bool Sim::holds(const Person& person, const Way& way, Point at) {
   switch (way.where) {
   case Way::Where::thing: {
     const auto* thing = world.thingAt(at.x, at.y);
@@ -185,6 +256,8 @@ bool Sim::holds(const Way& way, Point at) {
   }
   case Way::Where::indoors: return isHome(at);
   case Way::Where::lying: return stands(world, at) && world.lying(at.x, at.y, way.thing) > 0;
+  case Way::Where::chest: return at == home && hoard.count(way.thing) > 0;
+  case Way::Where::carried: return person.carried.has(way.thing);
   case Way::Where::anywhere: return true;
   }
   return false;
@@ -192,7 +265,7 @@ bool Sim::holds(const Way& way, Point at) {
 
 void Sim::claim(const Job& job, std::uint32_t number) {
   const auto need = needFor(job.kind);
-  if (!need || kind(*need).ways[job.way].where == Way::Where::anywhere) return;
+  if (!need || !kind(*need).ways[job.way].isPlace()) return;
   auto& those = keptFor[{job.at.x, job.at.y}];
   std::erase_if(those, [&](std::uint32_t each) { return each == number || !keeps(each, job.at); });
   those.push_back(number);
@@ -201,25 +274,26 @@ void Sim::claim(const Job& job, std::uint32_t number) {
 bool Sim::keeps(std::uint32_t number, Point at) const {
   return std::ranges::any_of(people[number - 1].jobs, [at](const Job& job) {
     const auto need = needFor(job.kind);
-    return need && job.at == at && kind(*need).ways[job.way].where != Way::Where::anywhere;
+    return need && job.at == at && kind(*need).ways[job.way].isPlace();
   });
 }
 
-bool Sim::isTaken(Point at, std::uint32_t by, std::uint32_t room) const {
+std::uint32_t Sim::othersAt(Point at, std::uint32_t by) const {
   const auto found = keptFor.find({at.x, at.y});
-  if (found == keptFor.end()) return false;
+  if (found == keptFor.end()) return 0;
   // Some may have been told to stop since, or be done with it
-  const auto others =
-      std::ranges::count_if(found->second, [&](std::uint32_t each) { return each != by && keeps(each, at); });
-  return std::cmp_greater_equal(others, room);
+  return static_cast<std::uint32_t>(std::ranges::count_if(
+      found->second, [&](std::uint32_t each) { return each != by && keeps(each, at); }));
 }
 
 void Sim::settle(Person& person) {
   auto& job = person.jobs.front();
   const auto need = needFor(job.kind);
   if (!need) return;
+  const auto& all = kind(*need).ways;
   job.at = person.at;
-  job.way = static_cast<std::uint8_t>(kind(*need).ways.size() - 1);
+  job.way = 0;
+  while (all[job.way].isPlace() || !holds(person, all[job.way], job.at)) ++job.way;
   startOver(person);
 }
 
@@ -230,11 +304,10 @@ bool Sim::meet(Person& person) {
   const auto& all = kind(*need).ways;
   // Wherever they've ended up will do, if they've nowhere better, or if that has been built over or dug away.
   // Without its floor they'd fall through it each time they got there.
-  if (all[job.way].where == Way::Where::anywhere || blocked(world, job.at) || !stands(world, job.at))
-    settle(person);
+  if (!all[job.way].isPlace() || blocked(world, job.at) || !stands(world, job.at)) settle(person);
   if (person.at != job.at) return true;
   // What they came for may be gone, and then they make do with the next best that's here
-  while (!holds(all[job.way], job.at)) ++job.way;
+  while (!holds(person, all[job.way], job.at)) ++job.way;
   const auto& way = all[job.way];
   const auto level = person.levels.of(*need, ticks);
   if (level <= way.downTo) return false;
@@ -250,8 +323,8 @@ void Sim::ease(Person& person, std::uint32_t number) {
   if (!need) return;
   const auto& way = kind(*need).ways[job.way];
   if (way.usedUp) {
-    if (!holds(way, job.at)) return; // it went while they were at it
-    useUp(way, job.at, number);
+    if (!holds(person, way, job.at)) return; // it went while they were at it
+    useUp(person, way, job.at, number);
   }
   const auto level = person.levels.of(*need, person.start);
   const auto eased = std::uint64_t{way.eases} * (ticks - person.start);

@@ -105,12 +105,16 @@ TEST_CASE("a need goes up by itself, up to a point, and work slows down with it"
   CHECK(slower(sleep.most, food.most) == sleep.slowest + food.slowest); // they add up
 }
 
-TEST_CASE("each way to meet a need is better than the next") {
+TEST_CASE("each way to meet a need is better than the next, or as good if it's the same thing") {
   for (const auto& need : core::needs) {
     CAPTURE(need.name);
     for (std::size_t i = 1; i < need.ways.size(); ++i) {
-      CHECK(need.ways[i - 1].eases > need.ways[i].eases);
-      CHECK(need.ways[i - 1].downTo < need.ways[i].downTo);
+      const auto &better = need.ways[i - 1], &worse = need.ways[i];
+      const bool same = better.thing == worse.thing && better.where != worse.where;
+      CHECK((same || better.eases > worse.eases));
+      CHECK((same || better.downTo < worse.downTo));
+      CHECK(better.eases >= worse.eases);
+      CHECK(better.downTo <= worse.downTo);
     }
   }
 }
@@ -749,4 +753,211 @@ TEST_CASE("eating, and fruit that's still to come, carry on from a save at any t
     REQUIRE(again->hash() == sim.hash());
   }
   CHECK(saved > 40);
+}
+
+namespace {
+
+std::uint32_t bagged(const Sim& sim, std::uint32_t number = 1) {
+  return sim.person(number)->carried.count(Tile::fruit);
+}
+
+/** How many they like to take along */
+constexpr std::uint32_t packs = std::ranges::max(food.ways, {}, &core::Way::packs).packs;
+
+/** Puts fruit in the chest */
+void store(Sim& sim, std::uint32_t slots = 1) {
+  for (std::uint32_t i = 0; i < slots; ++i) sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::fruit});
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(sim.chest().count(Tile::fruit) == slots * core::mostInSlot);
+  CHECK(bagged(sim) == 0);
+}
+
+/** Has them come to the chest with something, and then go to work somewhere */
+void sendOff(Sim& sim, Point to) {
+  sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::earth});
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  sim.order({sim.now() + 1, 1, Kind::dig, to});
+}
+
+}
+
+TEST_CASE("a miner 100 tiles down eats fruit they brought") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  for (int i = 0; i < 12; ++i) drop(sim, {x - 4 + 2 * (i % 2), row}, 5);
+  sendOff(sim, {x + 4, row + 1});
+  for (const auto down : {0, 60, 120})
+    CHECK(sim.order({sim.now() + 1, 1, Kind::clear, {x + 4, row + 1 + down}, Tile::air, {2, 60}}));
+  bool deep = false;
+  for (int i = 0; i < 120000 && !deep; ++i) {
+    sim.tick();
+    deep = meal(sim) == "bag-fruit" && sim.person(1)->at.y >= row + 100;
+  }
+  CHECK(deep);
+  const auto had = bagged(sim);
+  until(sim, [&] { return !eating(sim); });
+  CHECK(bagged(sim) == had - 1);
+  CHECK(hungry(sim) == food.ways.front().downTo);
+}
+
+TEST_CASE("fruit in the chest is eaten there, by as many as there are fruit") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  store(sim);
+  sim.order({sim.now() + 1, 1, Kind::fetch, {}, Tile::fruit});
+  sim.order({sim.now() + 1, 1, Kind::place, {sim.chestAt().x + 1, row}, Tile::fruit}); // can't, on stone
+  for (int i = 0; i < 5; ++i) join(sim, {sim.chestAt().x + 3 + i, row});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  REQUIRE(sim.chest().count(Tile::fruit) == 0);
+  REQUIRE(bagged(sim) == core::mostInSlot);
+  // Three of them, for the six who are here
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  std::uint32_t most = 0;
+  bool grubs = false;
+  for (int i = 0; i < 40000; ++i) {
+    std::uint32_t here = 0;
+    for (std::uint32_t number = 1; number <= 6; ++number) {
+      if (meal(sim, number) == "chest-fruit") {
+        ++here;
+        CHECK(sim.person(number)->at == sim.chestAt());
+      }
+      if (meal(sim, number) != "grubs") continue;
+      if (!grubs) CHECK(sim.chest().count(Tile::fruit) <= 6); // each left is another's
+      grubs = true;
+    }
+    REQUIRE(here <= sim.chest().count(Tile::fruit));
+    most = std::max(most, here);
+    sim.tick();
+  }
+  CHECK(most >= 1);
+  CHECK(grubs);
+  CHECK(sim.chest().count(Tile::fruit) == 0);
+}
+
+TEST_CASE("they take food along from the chest when they've work to go to, and leave the rest") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  store(sim, 2);
+  sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::earth});
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(bagged(sim) == 0); // as they've nowhere to be
+  sendOff(sim, {sim.chestAt().x + 40, row + 1});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(bagged(sim) == packs);
+  CHECK(sim.chest().count(Tile::fruit) == 2 * core::mostInSlot - packs);
+}
+
+TEST_CASE("they pick up what lies near the chest to take along, from one place to the next") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  drop(sim, {x + 4, row}, packs - 1);
+  drop(sim, {x + 9, row}, 3);
+  drop(sim, {x + 55, row}, 3); // too far away to go for
+  const Point work{x + 20, row + 1};
+  sendOff(sim, work);
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(bagged(sim) == packs);
+  CHECK(lying(sim, {x + 4, row}) == 0);
+  CHECK(lying(sim, {x + 9, row}) == 2);
+  CHECK(lying(sim, {x + 55, row}) == 3);
+  CHECK(sim.land().front(work.x, work.y) == Tile::air);
+}
+
+TEST_CASE("nobody takes along the fruit that someone else is on their way to eat") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  join(sim, {x + 26, row});
+  sim.tick();
+  const Point at{x + 14, row};
+  drop(sim, at, 2);
+  until(sim, [&] {
+    const auto& jobs = sim.person(2)->jobs;
+    return !jobs.empty() && jobs.front().kind == core::Job::Kind::eat;
+  });
+  REQUIRE(sim.person(2)->jobs.front().at == at);
+  if (hungry(sim) < food.presses) sendOff(sim, {x - 4, row + 1});
+  until(sim, [&] { return eating(sim, 2); });
+  CHECK(meal(sim, 2) == "fruit");
+  until(sim, [&] { return !eating(sim, 2); });
+  CHECK(hungry(sim, 2) == food.ways.front().downTo);
+}
+
+TEST_CASE("whoever cuts a tree with work still to do plants one, and keeps enough to eat") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  const Point foot{x + 5, row};
+  addTree(sim, foot);
+  sim.land().set(foot.x, row + 1, Tile::earth, 99);
+  drop(sim, {foot.x + 6, row}, 5);
+  sim.order({sim.now() + 1, 1, Kind::dig, foot});
+  sim.order({sim.now() + 1, 1, Kind::dig, {x + 30, row + 1}});
+  sim.tick();
+  until(sim, [&] { return sim.person(1)->jobs.empty(); });
+  CHECK(sim.land().front(foot.x, foot.y) == Tile::sapling);
+  CHECK(bagged(sim) == packs);
+  CHECK(sim.land().front(x + 30, row + 1) == Tile::air);
+}
+
+TEST_CASE("taking food along, and eating it or what's in the chest, carry on from a save at any tick") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  const auto x = sim.chestAt().x;
+  store(sim);
+  drop(sim, {x + 6, row}, 3);
+  drop(sim, {x - 4, row}, 3);
+  for (int i = 0; i < 3; ++i) join(sim, {x + 2 * i, row});
+  sim.tick();
+  for (std::uint32_t number = 1; number <= 3; ++number) { // and the fourth has nothing to do
+    sim.order({sim.now() + 1, number, Kind::give, {}, Tile::earth});
+    sim.order({sim.now() + 1, number, Kind::unload, {}});
+    const Point corner{x + 8 + 8 * static_cast<std::int32_t>(number), row + 1};
+    sim.order({sim.now() + 1, number, Kind::clear, corner, Tile::air, {4, 40}});
+  }
+  bool bag = false, chest = false, picks = false;
+  const auto look = [&] {
+    bool busy = false;
+    for (std::uint32_t number = 1; number <= 4; ++number) {
+      const auto& jobs = sim.person(number)->jobs;
+      const bool picking = !jobs.empty() && jobs.front().kind == core::Job::Kind::pick;
+      bag |= meal(sim, number) == "bag-fruit";
+      chest |= meal(sim, number) == "chest-fruit";
+      picks |= picking;
+      busy |= picking || eating(sim, number);
+    }
+    return busy;
+  };
+  for (int i = 0; i < 20000; ++i) {
+    if (sim.now() % 5000 < 31 && !sim.chest().count(Tile::fruit)) { // something for whoever stays there
+      sim.order({sim.now() + 1, 4, Kind::give, {}, Tile::fruit});
+      sim.order({sim.now() + 1, 4, Kind::unload, {}});
+    }
+    sim.tick();
+    const bool busy = look();
+    if (i % (busy ? 41 : 997) != 0) continue;
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (!again) return;
+    for (int more = 0; more < 30; ++more, ++i) {
+      again->tick();
+      sim.tick();
+      look();
+    }
+    REQUIRE(again->hash() == sim.hash());
+  }
+  CHECK(bag);
+  CHECK(chest);
+  CHECK(picks);
 }
