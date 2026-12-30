@@ -18,7 +18,8 @@ enum class Purpose : std::uint8_t {
   falling, // how much fruit comes down with a tree
   growing,
   needs,
-  fruit
+  fruit,
+  towers // how wide and high a pair is, and the like
 };
 
 /** SplitMix64's mixing: every bit of the result depends on every bit given */

@@ -637,10 +637,12 @@ private:
    * or the first of a new one. It's the one that's quickest to get to from the chest, of those that are
    * ready to start and that so many more would need anyway. None if they're to wait for one. */
   std::vector<Job> growth(const Care& care, std::uint32_t missing);
-  /** A tower that stands or could: the inside of its ground floor, and the column of the stairwell that it
-   * shares */
+  /** A tower that stands or could: the inside of its ground floor, how big each of its floors is, what it's
+   * made of if there's enough, and the column of the stairwell that it shares */
   struct Tower {
     Point corner;
+    Size size;
+    Tile material = Tile::earth;
     std::int32_t stairwell = 0;
     /** Steps from the chest to its nearer side */
     std::int32_t away = 0;
@@ -648,10 +650,13 @@ private:
     std::int32_t floor = 1;
     bool full = false;
   };
-  /** Both towers of the pair whose nearer side is so many columns from the chest, if there's one or room for
-   * one that isn't too near any of the others that could be */
-  std::vector<Tower> pairAt(std::int32_t away, bool right, const Care& care, std::span<const Tower> others,
+  /** Both towers of the pair with its stairwell in a column, if there's one or room for one that isn't too
+   * near any of the others that could be */
+  std::vector<Tower> pairAt(std::int32_t stairwell, const Care& care, std::span<const Tower> others,
                             std::span<const Job> busy);
+  /** What to make a floor of: what its tower is meant to be, or something they can get for themselves if
+   * that takes a miner and there isn't enough in the chest, next to what others are building with */
+  [[nodiscard]] Tile materialFor(const Job& part, const Care& care, std::span<const Job> busy) const;
   /** One floor of a tower, and the stretch of stairwell beside it */
   static Job floorOf(const Tower& tower, std::int32_t floor, const Care& care);
   static Job stairsBy(const Tower& tower, std::int32_t floor, const Care& care);

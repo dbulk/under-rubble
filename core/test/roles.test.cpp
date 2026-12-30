@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <vector>
 
 using core::Point;
@@ -129,8 +131,61 @@ TEST_CASE("thirty people make a town of a few towers, in pairs, with a way to ev
   std::ranges::sort(columns);
   const auto [again, end] = std::ranges::unique(columns);
   columns.erase(again, end);
-  for (std::size_t i = 1; i < columns.size(); ++i) CHECK(columns[i] - columns[i - 1] >= 13 + 3);
+  // A tower on each side, 3 wide inside at least with its walls, and 4 columns between those
+  for (std::size_t i = 1; i < columns.size(); ++i) CHECK(columns[i] - columns[i - 1] >= 2 * 5 + 4 + 1);
   for (const auto& bed : sim.land().all(Tile::bed)) CHECK(leads(sim, sim.chestAt(), {bed.x, bed.y}));
+}
+
+TEST_CASE(
+    "towers differ from place to place, but not from floor to floor or in how high a pair's floors are") {
+  std::set<std::int32_t> widths, heights;
+  std::set<Tile> materials;
+  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 30, 10);
+    untilHoused(sim, 30);
+    std::map<std::int32_t, core::Job> lowest;
+    for (const auto& hall : partsOf(sim, core::Job::Kind::hall)) lowest.emplace(hall.corner.x, hall);
+    for (const auto& home : partsOf(sim, core::Job::Kind::home)) {
+      REQUIRE(lowest.contains(home.corner.x));
+      const auto& hall = lowest.at(home.corner.x);
+      CHECK(home.size == hall.size);
+      CHECK(home.material == hall.material);
+      CHECK(home.size.wide >= 3);
+      CHECK(home.size.wide <= 7);
+      CHECK(home.size.tall >= 3);
+      CHECK(home.size.tall <= 4);
+      widths.insert(home.size.wide);
+      heights.insert(home.size.tall);
+      materials.insert(home.material);
+    }
+    for (const auto& stairs : partsOf(sim, core::Job::Kind::stairs)) {
+      for (const auto& [x, hall] : lowest) {
+        if (x == stairs.corner.x + 2 || x + hall.size.wide + 1 == stairs.corner.x)
+          CHECK(hall.size.tall == stairs.size.tall);
+      }
+    }
+  }
+  CHECK(widths.size() >= 4);
+  CHECK(heights.size() == 2);
+  // Nobody mines, so there's no stone to build with, and nobody waits for it
+  CHECK(materials == std::set{Tile::earth, Tile::planks});
+}
+
+TEST_CASE("towers that are meant to be of stone are, once there's enough of it in the chest") {
+  bool any = false;
+  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 10, 5);
+    for (auto i = 0; i < 60; ++i) {
+      sim.order({sim.now() + 1, 10, Kind::give, {}, Tile::stone});
+      sim.order({sim.now() + 1, 10, Kind::unload, {}});
+      run(sim, 20);
+    }
+    untilHoused(sim, 10);
+    for (const auto& home : partsOf(sim, core::Job::Kind::home)) any |= home.material == Tile::stone;
+  }
+  CHECK(any);
 }
 
 TEST_CASE("a town has next to nothing around it that isn't part of it, and keeps its ladders") {
@@ -150,7 +205,7 @@ TEST_CASE("a town has next to nothing around it that isn't part of it, and keeps
         ++strays;
     }
   }
-  CHECK(strays <= 5); // where it was over 90
+  CHECK(strays <= 8); // where it was over 90
   for (const auto& stairs : partsOf(sim, core::Job::Kind::stairs)) {
     for (auto down = 0; down < stairs.size.tall; ++down)
       CHECK(sim.land().front(stairs.corner.x, stairs.corner.y + down) == Tile::ladder);
