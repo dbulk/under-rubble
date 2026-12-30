@@ -1,4 +1,4 @@
-import { el } from '@dbulk/game-shell';
+import { el, link } from '@dbulk/game-shell';
 import { Shell, type Content } from '@dbulk/game-shell/shell';
 import { Bar } from './bar.ts';
 import { bench } from './bench.ts';
@@ -36,6 +36,13 @@ const NOTE = 4; // seconds that a message shows
 const AGAIN = 60; // seconds before saying again what to do about a creature
 const GROWL = 8; // seconds from one to the next, at least
 const FLASH = 0.8; // seconds that an injury shows
+
+const REPO = 'https://github.com/dbulk/under-rubble';
+
+const credits = (): Content => [
+  el('p', {}, 'Made by ', link('Dave Bulkin', 'https://dave.bulkin.net'),
+    '\nCode on ', link('GitHub', REPO), ', under the ', link('MIT license', `${REPO}/blob/main/LICENSE`))
+];
 
 class GameElement extends Shell {
   protected readonly sound = new Sound(this.volume);
@@ -163,7 +170,7 @@ class GameElement extends Shell {
   }
 
   protected creditsContent (): Content {
-    return ['Made by Dave Bulkin\nCode under the MIT license'];
+    return credits();
   }
 
   protected pauseContent (): Content {

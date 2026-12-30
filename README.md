@@ -21,10 +21,10 @@ Also stored is the sound setting, in `localStorage`, under a key starting with `
 
 ### Your name or logo
 
-Set `byline`, `byline-logo` or both, and the start screen shows them under the game's name. With `byline-logo-dark` too, it shows whichever logo suits its background:
+Set `byline` for a text under the game's name, and `credits-logo` for a logo on the credits page. With `credits-logo-dark` too, it shows whichever logo suits its background:
 
 ```html
-<under-rubble byline="by Us" byline-logo="/logo.svg"></under-rubble>
+<under-rubble byline="by Us" credits-logo="/logo.svg"></under-rubble>
 ```
 
 ### Sound
