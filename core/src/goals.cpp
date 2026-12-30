@@ -25,6 +25,9 @@ constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // o
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
 bool around(const Job& job, Point at) {
+  // A stairwell has none, but for where its ladder goes on
+  if (job.kind == Job::Kind::stairs)
+    return std::ranges::contains(job.openings, Opening{.what = Tile::ladder, .at = at});
   const auto [left, top] = job.corner;
   const auto [wide, tall] = job.size;
   const bool outside = at.x < left || at.x >= left + wide || at.y < top || at.y >= top + tall;
@@ -70,7 +73,9 @@ bool Job::covers(Point tile) const {
   return isGoal() && (inside || around(*this, tile));
 }
 
-bool Job::keeps(Point tile) const { return isGoal() && around(*this, tile) && !doorway(tile); }
+bool Job::keeps(Point tile) const {
+  return isGoal() && kind != Kind::stairs && around(*this, tile) && !doorway(tile);
+}
 
 bool Job::clashes(const Job& other) const {
   if (corner == other.corner && size == other.size) return openings != other.openings;
@@ -102,9 +107,8 @@ bool Sim::hasDoors(const Job& goal) {
 }
 
 const Shared* Sim::partBelow(const Job& part) const {
-  if (std::ranges::contains(part.openings, Tile::door, &Opening::what)) return nullptr;
   for (const auto& way : part.openings) {
-    if (way.at.y < part.corner.y) continue; // it's in the roof
+    if (way.what == Tile::door || way.at.y < part.corner.y) continue; // it's in a side or the roof
     for (const auto which : goalsAt(way.at)) {
       const auto& goal = shared[which].goal;
       if (goal.corner.y > way.at.y && std::ranges::contains(goal.openings, way)) return &shared[which];
@@ -118,6 +122,7 @@ Point Sim::wayIn(const Job& goal) const {
   while (const auto* below = partBelow(*part)) part = &below->goal; // which ends, as each is further down
   const auto door = std::ranges::find(part->openings, Tile::door, &Opening::what);
   if (door != part->openings.end()) return door->at;
+  if (part->kind == Job::Kind::stairs) return {part->corner.x, part->corner.y + part->size.tall - 1};
   return std::ranges::max(part->openings, {}, [](const Opening& each) { return each.at.y; }).at;
 }
 
@@ -248,6 +253,11 @@ std::vector<Job> Sim::claims(const Job& goal, std::uint32_t by) const {
 
 bool Sim::stays(Point at) {
   const auto [x, y] = at;
+  if (std::ranges::any_of(goalsAt(at), [&](auto which) {
+        const auto& goal = shared[which].goal;
+        return goal.kind == Job::Kind::stairs && goal.covers(at);
+      }))
+    return true;
   auto top = y;
   while (world.front(x, top) == Tile::ladder) --top;
   return top < y && world.front(x, top) == Tile::hatch;
@@ -349,6 +359,16 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
       }
     }
     break;
+  case What::climbed: {
+    const auto rung = [&](Point at) {
+      if (world.front(at.x, at.y) != Tile::ladder) add(put(at, Tile::ladder));
+    };
+    eachInside(rung);
+    for (const auto& [what, at] : goal.openings) {
+      if (what == Tile::ladder) rung(at);
+    }
+    break;
+  }
   case What::bare:
     // One with another over it waits, as that may be on its way up to the other
     eachInside([&](Point at) {

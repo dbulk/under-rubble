@@ -2,6 +2,7 @@
 
 #include "generate.hpp"
 #include "goals.hpp"
+#include "paths.hpp"
 #include "roles.hpp"
 #include "sim.hpp"
 
@@ -40,8 +41,32 @@ bool builds(const Sim& sim, std::uint32_t number) {
 
 /** Until something is so, or far too long has gone by */
 template <typename Is> void until(Sim& sim, const Is& is) {
-  for (int i = 0; i < 30000 && !is(); ++i) sim.tick();
+  for (int i = 0; i < 60000 && !is(); ++i) sim.tick();
   REQUIRE(is());
+}
+
+std::vector<core::Job> partsOf(const Sim& sim, core::Job::Kind kind) {
+  std::vector<core::Job> found;
+  for (const auto& each : sim.goals()) {
+    if (each.goal.kind == kind) found.push_back(each.goal);
+  }
+  return found;
+}
+
+/** Until there's a bed for everyone, all that was started is done, and nobody is building */
+void untilHoused(Sim& sim, std::uint32_t people) {
+  until(sim, [&] {
+    for (std::uint32_t i = 1; i <= people; ++i) {
+      if (builds(sim, i)) return false;
+    }
+    return sim.society().beds >= people && sim.finished().size() == sim.goals().size();
+  });
+}
+
+/** Whether there's a way between two places that's open already */
+bool leads(Sim& sim, Point from, Point to) {
+  core::Search search;
+  return search.find(sim.land(), from, to, [to](Point at) { return at == to; }).has_value();
 }
 
 }
@@ -51,37 +76,100 @@ TEST_CASE("ten builders who are told nothing else make a bed for everyone, with 
     CAPTURE(seed);
     auto sim = crowd(seed, 10, 10);
     CHECK(sim.society().people == 10);
-    until(sim, [&] { return sim.finished().size() == 10; });
+    untilHoused(sim, 10);
     CHECK(sim.chest().count(Tile::coal) == 0);
-    until(sim, [&] { // one may be asleep on the way to one that the others have finished
-      for (std::uint32_t i = 1; i <= 10; ++i) {
-        if (builds(sim, i)) return false;
-      }
-      return true;
-    });
     run(sim, 1000);
-    CHECK(sim.finished().size() == 10);
+    CHECK(partsOf(sim, core::Job::Kind::home).size() == 10);
     CHECK(sim.society().beds == 10);
     CHECK(sim.society().bedsComing == 0);
     for (std::uint32_t i = 1; i <= 10; ++i) CHECK_FALSE(builds(sim, i));
-    const auto homes = sim.finished();
-    for (const auto& each : homes) {
-      for (const auto& other : homes) {
-        if (each.corner == other.corner) continue;
-        CHECK((each.corner.x + each.size.wide + 1 < other.corner.x ||
-               other.corner.x + other.size.wide + 1 < each.corner.x));
-      }
-    }
   }
 }
 
 TEST_CASE("a few builders make beds for those with no role too, who build nothing") {
   auto sim = crowd(3, 6, 2);
-  for (int i = 0; i < 30000 && sim.finished().size() < 6; ++i) {
+  for (int i = 0; i < 60000 && sim.society().beds < 6; ++i) {
     sim.tick();
     for (std::uint32_t each = 3; each <= 6; ++each) REQUIRE_FALSE(builds(sim, each));
   }
   CHECK(sim.society().beds == 6);
+}
+
+TEST_CASE("thirty people make a town of a few towers, in pairs, with a way to every bed") {
+  auto sim = crowd(1, 30, 30);
+  untilHoused(sim, 30);
+  using Part = core::Job::Kind;
+  const auto homes = partsOf(sim, Part::home), halls = partsOf(sim, Part::hall),
+             stairs = partsOf(sim, Part::stairs);
+  CHECK(homes.size() == 30);
+  CHECK(halls.size() <= 12);
+  for (const auto& hall : halls) {
+    CHECK(std::ranges::count(hall.openings, Tile::door, &core::Opening::what) == 2);
+    CHECK(std::ranges::count(hall.openings, Tile::hatch, &core::Opening::what) == 1);
+  }
+  for (const auto& home : homes) {
+    const auto door = std::ranges::find(home.openings, Tile::door, &core::Opening::what);
+    REQUIRE(door != home.openings.end());
+    CHECK(std::ranges::count(home.openings, Tile::hatch, &core::Opening::what) == 2);
+    // Under it is another floor, and beside its door the stairwell, which has a ladder all the way
+    const auto floorUnder = [&](const core::Job& each) {
+      return each.corner == Point{home.corner.x, home.corner.y + home.size.tall + 1};
+    };
+    CHECK((std::ranges::any_of(homes, floorUnder) || std::ranges::any_of(halls, floorUnder)));
+    const auto out = door->at.x > home.corner.x ? door->at.x + 1 : door->at.x - 1;
+    CHECK(std::ranges::any_of(
+        stairs, [&](const core::Job& each) { return each.corner == Point{out, home.corner.y}; }));
+    for (auto y = home.corner.y - 1; y <= home.corner.y + home.size.tall; ++y)
+      CHECK(sim.land().front(out, y) == Tile::ladder);
+  }
+  // Pairs are apart from each other
+  std::vector<std::int32_t> columns;
+  columns.reserve(stairs.size());
+  for (const auto& each : stairs) columns.push_back(each.corner.x);
+  std::ranges::sort(columns);
+  const auto [again, end] = std::ranges::unique(columns);
+  columns.erase(again, end);
+  for (std::size_t i = 1; i < columns.size(); ++i) CHECK(columns[i] - columns[i - 1] >= 13 + 3);
+  for (const auto& bed : sim.land().all(Tile::bed)) CHECK(leads(sim, sim.chestAt(), {bed.x, bed.y}));
+}
+
+TEST_CASE("a tower goes up only once the floor under it is done, with one builder to a floor") {
+  auto sim = crowd(2, 12, 12);
+  for (int i = 0; i < 20000; ++i) {
+    sim.tick();
+    std::vector<Point> theirs;
+    for (std::uint32_t each = 1; each <= 12; ++each) {
+      const auto& jobs = sim.person(each)->jobs;
+      const auto job =
+          std::ranges::find_if(jobs, [](const core::Job& its) { return its.kind == core::Job::Kind::home; });
+      if (job == jobs.end() || job->part == core::Job::Part::step) continue;
+      REQUIRE_FALSE(std::ranges::contains(theirs, job->corner));
+      theirs.push_back(job->corner);
+    }
+    if (i % 100 != 0) continue;
+    for (const auto& home : partsOf(sim, core::Job::Kind::home)) {
+      REQUIRE(std::ranges::any_of(sim.goals(), [&](const core::Shared& each) {
+        return each.goal.corner == Point{home.corner.x, home.corner.y + home.size.tall + 1} &&
+               (each.done() || home.left != 0);
+      }));
+    }
+  }
+}
+
+TEST_CASE("nothing is planted where the other tower of a pair is still to go") {
+  auto sim = crowd(1, 1, 1);
+  untilHoused(sim, 1);
+  const auto stairs = partsOf(sim, core::Job::Kind::stairs);
+  const auto halls = partsOf(sim, core::Job::Kind::hall);
+  REQUIRE(halls.size() == 1); // as one bed takes only one tower
+  const auto across = stairs.front().corner.x > halls.front().corner.x ? 3 : -3;
+  const Point spot{stairs.front().corner.x + across, halls.front().corner.y + halls.front().size.tall - 1};
+  sim.land().set(spot.x, spot.y + 1, Tile::earth, 99);
+  for (auto up = 0; up < 12; ++up) sim.land().set(spot.x, spot.y - up, Tile::air, 99);
+  sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::fruit});
+  sim.order({sim.now() + 1, 1, Kind::place, spot, Tile::fruit});
+  run(sim, 400);
+  CHECK(sim.land().front(spot.x, spot.y) == Tile::air);
 }
 
 TEST_CASE("a home that someone was told to make is the society's, so builders finish it before another") {
@@ -106,19 +194,6 @@ TEST_CASE("a home that someone was told to make is the society's, so builders fi
   CHECK(sim.finished().front().corner == corner);
 }
 
-TEST_CASE("each builder makes a small home alone, as two would be in each other's way") {
-  for (std::uint64_t seed = 1; seed <= 8; ++seed) {
-    CAPTURE(seed);
-    auto sim = crowd(seed, 4, 2);
-    for (int i = 0; i < 30000 && sim.finished().size() < 4; ++i) {
-      sim.tick();
-      if (!builds(sim, 1) || !builds(sim, 2)) continue;
-      REQUIRE(sim.person(1)->jobs.back().corner != sim.person(2)->jobs.back().corner);
-    }
-    CHECK(sim.finished().size() == 4);
-  }
-}
-
 namespace {
 
 /** Someone with no role takes something from what's done, by order. Nobody else is told anything. */
@@ -141,10 +216,11 @@ TEST_CASE("a hole in a finished home is closed, and its door and its bed put bac
   for (const std::uint64_t seed : {1U, 2U, 3U, 4U, 5U, 7U}) { // in 6 the digger can't get to the wall
     CAPTURE(seed);
     auto sim = crowd(seed, 2, 1);
-    until(sim, [&] { return sim.finished().size() == 2 && !builds(sim, 1); });
-    const auto goal = sim.finished().front();
+    untilHoused(sim, 2);
+    const auto all = sim.goals().size();
+    const auto goal = partsOf(sim, core::Job::Kind::hall).front();
     const auto door = goal.openings.front().at;
-    const Point wall{door.x > goal.corner.x ? goal.corner.x - 1 : goal.corner.x + goal.size.wide, door.y - 1};
+    const Point wall{door.x, door.y - 2}; // over the door
     const Point roof{goal.corner.x + 1, goal.corner.y - 1};
     for (const auto at : {wall, roof}) {
       breakInto(sim, 2, at);
@@ -152,12 +228,12 @@ TEST_CASE("a hole in a finished home is closed, and its door and its bed put bac
       CHECK(core::kind(sim.land().front(at.x, at.y)).solid);
     }
     breakInto(sim, 2, door);
-    CHECK(sim.finished().size() == 1);
+    CHECK(sim.finished().size() == all - 1);
     auto again = Sim::load(sim.save());
     REQUIRE(again.has_value());
     if (again) {
       until(*again, [&] { return allWhole(*again); });
-      CHECK(again->goals().size() == 2);
+      CHECK(again->goals().size() == all);
     }
     until(sim, [&] { return allWhole(sim); });
     REQUIRE(sim.land().thingAt(door.x, door.y) != nullptr);
@@ -166,30 +242,34 @@ TEST_CASE("a hole in a finished home is closed, and its door and its bed put bac
     breakInto(sim, 2, {bed.x, bed.y});
     until(sim, [&] { return allWhole(sim); });
     CHECK(sim.society().beds == 2);
-    CHECK(sim.goals().size() == 2); // and no new home in place of any of it
+    CHECK(sim.goals().size() == all); // and no new home in place of any of it
   }
 }
 
 TEST_CASE("nobody mends a home unless they're a builder") {
   auto sim = crowd(1, 2, 1);
-  until(sim, [&] { return sim.finished().size() == 2 && !builds(sim, 1); });
+  untilHoused(sim, 2);
   setRole(sim, 1, Role::none);
   breakInto(sim, 2, sim.finished().front().openings.front().at);
   run(sim, 3000);
   CHECK_FALSE(allWhole(sim));
 }
 
-TEST_CASE("a home that's to be cleared away with its walls isn't mended") {
+TEST_CASE("a tower that's to be cleared away with its walls isn't mended") {
+  using Part = core::Job::Kind;
   auto sim = crowd(1, 1, 1);
-  until(sim, [&] { return sim.finished().size() == 1 && !builds(sim, 1); });
-  const auto [x, y] = sim.finished().front().corner;
-  const auto [wide, tall] = sim.finished().front().size;
+  untilHoused(sim, 1);
+  const auto home = partsOf(sim, Part::home).front();
+  const auto [x, y] = home.corner;
+  const auto [wide, tall] = home.size;
   sim.order({sim.now() + 1, 1, Kind::clear, {x, y}, Tile::air, {wide, tall}}); // only its inside
   sim.tick();
-  CHECK(sim.goals().size() == 1);
-  sim.order({sim.now() + 1, 1, Kind::clear, {x - 1, y - 1}, Tile::air, {wide + 2, tall + 1}});
+  CHECK(partsOf(sim, Part::home).size() == 1);
+  // Its two floors, with the roof and what's between them
+  sim.order({sim.now() + 1, 1, Kind::clear, {x - 1, y - 1}, Tile::air, {wide + 2, 2 * (tall + 1)}});
   sim.tick();
-  CHECK(sim.goals().empty());
+  CHECK(partsOf(sim, Part::home).empty());
+  CHECK(partsOf(sim, Part::hall).empty());
 }
 
 TEST_CASE("a new goal takes the place of one it can't be with, and not of one it can") {
@@ -301,17 +381,20 @@ TEST_CASE("a stone home with no stone in the chest is left until there's some, a
   sim.tick();
   sim.order({sim.now() + 1, 2, Kind::stop, {}});
   setRole(sim, 1, Role::builder);
-  until(sim, [&] { return sim.finished().size() == 2; });
-  for (const auto& each : sim.finished()) CHECK(each.material == Tile::earth);
+  until(sim, [&] { return sim.society().beds == 2; });
+  for (const auto& each : sim.finished()) CHECK(each.material != Tile::stone);
+  CHECK_FALSE(sim.goals().front().done());
 }
 
 TEST_CASE("one more person has one more home built, and so does a bed that's lost") {
   auto sim = crowd(1, 1, 1);
-  until(sim, [&] { return sim.finished().size() == 1 && !builds(sim, 1); });
+  untilHoused(sim, 1);
   run(sim, 200);
-  CHECK(sim.finished().size() == 1);
+  CHECK(partsOf(sim, core::Job::Kind::home).size() == 1);
   sim.order({sim.now() + 1, 0, Kind::join, sim.chestAt()});
-  until(sim, [&] { return sim.finished().size() == 2 && !builds(sim, 1); });
+  sim.tick();
+  untilHoused(sim, 2);
+  CHECK(partsOf(sim, core::Job::Kind::home).size() == 2);
   const auto bed = sim.land().all(Tile::bed).front();
   sim.land().take(bed.x, bed.y);
   until(sim, [&] { return sim.society().beds == 2; });

@@ -67,7 +67,7 @@ export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
 export const DOING = ['nothing', 'moving', 'digging', 'placing', 'crafting', 'sleeping', 'eating', 'dead'] as const;
-export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'hall', 'sleep', 'eat', 'pick'] as const;
+export const JOBS = ['walk', 'dig', 'unload', 'place', 'clear', 'gather', 'craft', 'make', 'wall', 'fetch', 'build', 'home', 'hall', 'stairs', 'sleep', 'eat', 'pick'] as const;
 /** In the order of their numbers in core/src/tools.hpp. Each but the first is a pickaxe. */
 export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
 

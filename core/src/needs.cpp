@@ -375,7 +375,8 @@ void Sim::useUp(Person& person, const Way& way, Point at, std::uint32_t number) 
 bool Sim::isHome(Point at) const {
   return std::ranges::any_of(goalsAt(at), [&](std::uint32_t which) {
     const auto& each = shared[which];
-    return each.done() && each.goal.covers(at) && !each.goal.keeps(at) && !each.goal.doorway(at);
+    return each.done() && each.goal.kind != Job::Kind::stairs && each.goal.covers(at) &&
+           !each.goal.keeps(at) && !each.goal.doorway(at);
   });
 }
 

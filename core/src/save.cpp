@@ -39,7 +39,8 @@ bool possibleOpenings(const Job& goal) {
     const auto [x, y] = each.at;
     if (std::ranges::count(goal.openings, each) != 1) return false;
     if (each.what == Tile::door) return (x == left - 1 || x == left + wide) && y == top + tall - 1;
-    return each.what == Tile::hatch && x >= left && x < left + wide && (y == top - 1 || y == top + tall);
+    return each.what == (goal.kind == Job::Kind::stairs ? Tile::ladder : Tile::hatch) && x >= left &&
+           x < left + wide && (y == top - 1 || y == top + tall);
   });
 }
 

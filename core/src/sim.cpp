@@ -796,6 +796,13 @@ bool Sim::seek(Person& person) {
   if (const auto found = nearestLoose(person, job.material)) return headFor(*found);
   if (canDig(job.at)) return true; // on their way there still
   if (job.material == Tile::earth) {
+    // The nearest ground that nobody has touched, as they may be up a tower, with a town all around it
+    for (std::int32_t away = 0; away <= farthestTree; ++away) {
+      for (const auto x : {person.at.x - away, person.at.x + away}) {
+        const auto foot = footIn(x);
+        if (const Point ground{foot.x, foot.y + 1}; isLoose(job.material, ground)) return headFor(ground);
+      }
+    }
     // Or beside it, as they may be at the bottom of an open shaft
     for (std::int32_t away = 0; away <= person.sight; ++away) {
       for (const auto x : {person.at.x - away, person.at.x + away}) {
@@ -875,7 +882,7 @@ void Sim::lower(Person& person, std::uint32_t number, Point dug) {
 
 bool Sim::canGrow(Point at) {
   const auto [x, y] = at;
-  if (world.front(x, y + 1) != Tile::earth) return false;
+  if (world.front(x, y + 1) != Tile::earth || isBuiltUp(at)) return false;
   for (auto across = 1 - treesApart; across < treesApart; ++across) {
     if (across == 0) continue;
     for (auto down = -tallest - 2; down <= tallest + 2; ++down) {
@@ -1086,6 +1093,9 @@ bool Sim::hasSpot(Tile what, Point at) {
   if (what == Tile::fruit) return canGrow(at);
   // A ladder can carry on from another
   if (what == Tile::ladder && (climbs(world, {x, y - 1}) || climbs(world, {x, y + 1}))) return true;
+  // The frame of a door holds up what's over it, or a room with one on both sides would have no walls to
+  // start the roof from
+  if (const auto* under = world.thingAt(x, y + 1); under != nullptr && under->what == Tile::door) return true;
   return std::ranges::any_of(std::to_array<Point>({{x, y + 1}, {x - 1, y}, {x + 1, y}, {x, y - 1}}),
                              [&](Point side) {
                                const auto there = world.front(side.x, side.y);

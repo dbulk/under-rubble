@@ -26,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 34;
+inline constexpr std::uint32_t saveVersion = 35;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -36,7 +36,8 @@ template <typename Named> constexpr Named lastNamed() {
 }
 
 /** Where a part of what people build meets another, or the land: a door in a side, by its bottom left, or a
- * hatch in the floor or the roof. It belongs to the parts on both sides, and each lists it. */
+ * hatch in the floor or the roof, or a ladder there, for a stairwell. It belongs to the parts on both sides,
+ * and each lists it. */
 struct Opening {
   Tile what = Tile::door;
   Point at{};
@@ -60,10 +61,10 @@ struct Job {
    * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
-   * there until someone brings some. Build, home and hall are goals, as in goals.hpp: they're never done
-   * as they are, but by the steps they put in front of them. Pick is to pick up what lies loose in a tile, of
-   * a material or of anything, as far as there's room for it. Sleep and eat are only ever for a need of their
-   * own, as in needs.hpp, at a place they've chosen for it. */
+   * there until someone brings some. Build, home, hall and stairs are goals, as in goals.hpp: they're never
+   * done as they are, but by the steps they put in front of them. Pick is to pick up what lies loose in a
+   * tile, of a material or of anything, as far as there's room for it. Sleep and eat are only ever for a need
+   * of their own, as in needs.hpp, at a place they've chosen for it. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -78,6 +79,7 @@ struct Job {
     build,
     home,
     hall,
+    stairs,
     sleep,
     eat,
     pick
@@ -124,7 +126,7 @@ struct Job {
   }
 
   [[nodiscard]] bool isGoal() const {
-    return kind == Kind::build || kind == Kind::home || kind == Kind::hall;
+    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || kind == Kind::stairs;
   }
   /** Whether it's the same goal as another, whoever is on it and however far they've got */
   [[nodiscard]] bool isSame(const Job& other) const {
@@ -182,6 +184,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::build: return "build";
   case Job::Kind::home: return "home";
   case Job::Kind::hall: return "hall";
+  case Job::Kind::stairs: return "stairs";
   case Job::Kind::sleep: return "sleep";
   case Job::Kind::eat: return "eat";
   case Job::Kind::pick: return "pick";
@@ -586,10 +589,36 @@ private:
   /** How much of what a role cares about is missing, in thousandths of what everyone would need. What
    * someone is seeing to counts as there. */
   std::uint32_t shortOf(const Care& care);
-  /** Where to build something, by its top left: on level ground that nobody uses, near the chest */
-  std::optional<Point> siteFor(Size size);
-  /** The same for one column, if there's room there */
+  /** The same as a number of things, such as beds */
+  std::uint32_t missingOf(const Care& care);
+  /** The next parts to add for some more of what a role cares about, one after another: a floor on a tower,
+   * or the first of a new one. It's the one that's quickest to get to from the chest, of those that are
+   * ready to start and that so many more would need anyway. None if they're to wait for one. */
+  std::vector<Job> growth(const Care& care, std::uint32_t missing);
+  /** A tower that stands or could: the inside of its ground floor, and the column of the stairwell that it
+   * shares */
+  struct Tower {
+    Point corner;
+    std::int32_t stairwell = 0;
+    /** Steps from the chest to its nearer side */
+    std::int32_t away = 0;
+    /** The next floor to look into, from 0 at the bottom, and whether there can be no more */
+    std::int32_t floor = 1;
+    bool full = false;
+  };
+  /** Both towers of the pair whose nearer side is so many columns from the chest, if there's one or room for
+   * one that isn't too near any of the others that could be */
+  std::vector<Tower> pairAt(std::int32_t away, bool right, const Care& care, std::span<const Tower> others,
+                            std::span<const Job> busy);
+  /** One floor of a tower, and the stretch of stairwell beside it */
+  static Job floorOf(const Tower& tower, std::int32_t floor, const Care& care);
+  static Job stairsBy(const Tower& tower, std::int32_t floor, const Care& care);
+  /** What there is of a part, if it's one of the society's goals */
+  [[nodiscard]] const Shared* known(const Job& part) const;
+  /** Where there's level ground that nobody uses for something, by its top left */
   std::optional<Point> cornerAt(std::int32_t left, Size size);
+  /** Whether a column is where a pair of towers is, or will be */
+  [[nodiscard]] bool isBuiltUp(Point at) const;
   /** One of the society's goals for someone with a role to see to before anything new: the nearest that isn't
    * as it should be, and has work for one more. Not one that takes what a miner has to bring first. */
   std::optional<Job> unfinished(const Person& person);
@@ -651,11 +680,11 @@ private:
   /** Whether there's a door with its bottom left here, and whether a goal has all of its own */
   bool isDoor(Point at);
   bool hasDoors(const Job& goal);
-  /** The part that a goal is got to through, by a hatch in its floor, if it has no door and the society has
-   * one there */
+  /** The part that a goal is got to through, by a hatch or a ladder in its floor, if the society has one
+   * there */
   [[nodiscard]] const Shared* partBelow(const Job& part) const;
-  /** Where to go in from outside to get to a goal: its own door, or that of the parts below. With neither
-   * it's the hatch in its floor. */
+  /** Where to go in from outside to get to a goal: the first door of the lowest part, or the foot of a
+   * stairwell. With neither it's the hatch in its floor. */
   [[nodiscard]] Point wayIn(const Job& goal) const;
   /** Whether that's to the right of it */
   [[nodiscard]] bool isFromRight(const Job& goal) const { return wayIn(goal).x > goal.corner.x; }
@@ -698,7 +727,7 @@ private:
     bool needed = false;
   };
   void addLack(const Job& goal, const Want& want, Lack& lack);
-  /** Whether there's a ladder here that goes up to a hatch, so it's meant to stay */
+  /** Whether there's a ladder here that goes up to a hatch, or is a stairwell's, so it's meant to stay */
   bool stays(Point at);
   /** The ladders around what a goal is for that someone put there, but for those meant to stay,
    * and those on the only way from the door to the chest */
