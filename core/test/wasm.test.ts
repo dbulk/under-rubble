@@ -196,9 +196,12 @@ test('a builder is seen to make a bed for everyone', async () => {
   sim.order({ tick: 1, person: 1, kind: 'role', x: 0, y: 0, role: 'builder' });
   sim.tick(40);
   assert.equal(sim.person(1)!.role, 'builder');
-  assert.ok(sim.plan(1)!.jobs.some(({ kind }) => kind === 'home'));
+  const plans = (goal: string) => sim.plan(1)!.jobs.some(({ kind }) => kind === goal);
+  assert.ok(plans('hall') && plans('stairs')); // the ground floor first, which has no bed
+  assert.deepEqual(sim.society(), { people: 1, beds: 0, bedsComing: 0 });
+  while (!plans('home') && sim.now() < 10_000) sim.tick();
   assert.deepEqual(sim.society(), { people: 1, beds: 0, bedsComing: 1 });
-  while (sim.person(1)!.jobs > 0 && sim.now() < 10_000) sim.tick();
+  while (sim.person(1)!.jobs > 0 && sim.now() < 20_000) sim.tick();
   assert.deepEqual(sim.society(), { people: 1, beds: 1, bedsComing: 0 });
   sim.free();
 });

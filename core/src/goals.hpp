@@ -24,6 +24,8 @@ struct Want {
     backed,
     /** A ladder up to each hatch in the roof */
     laddered,
+    /** A ladder all the way up it, and on through its openings */
+    climbed,
     /** No ladders left inside, but for those */
     bare,
     /** One of a thing, anywhere inside */
@@ -60,6 +62,8 @@ inline constexpr auto home =
 inline constexpr auto hall =
     std::to_array<Want>({{.what = Want::What::goal, .goal = Job::Kind::build},
                          {.what = Want::What::has, .thing = Tile::torch, .then = true, .needed = false}});
+/** One floor's worth of a stairwell. It has no walls of its own, only those of the towers beside it. */
+inline constexpr auto stairs = std::to_array<Want>({{.what = Want::What::climbed}});
 }
 
 /** Nothing for a job that isn't a goal */
@@ -68,6 +72,7 @@ constexpr std::span<const Want> wantsOf(Job::Kind kind) {
   case Job::Kind::build: return goals::build;
   case Job::Kind::home: return goals::home;
   case Job::Kind::hall: return goals::hall;
+  case Job::Kind::stairs: return goals::stairs;
   default: return {};
   }
 }

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <optional>
@@ -27,16 +28,27 @@ constexpr std::uint32_t enoughToShare = 14; // things missing from a goal, for e
 constexpr std::int32_t roomToShare =
     24; // tiles inside it, for each one more, or they'd be in each other's way
 constexpr std::int32_t clearOfChest = 6;    // columns, so that people can get to it
-constexpr std::int32_t apart = 4;           // columns between two sites, to get past
+constexpr std::int32_t apart = 4;           // columns between two pairs of towers, to get past
 constexpr std::int32_t furthestSite = 2048; // columns from the chest
-constexpr std::int32_t steepest = 1;        // rows that the ground may rise or fall from one end to the other
+constexpr std::uint32_t climbing = 100;     // how much a row up counts for next to a column along, in percent
+constexpr std::uint32_t furthestAhead = 200; // floors to look into, before they wait for one that's ready
+constexpr std::int32_t groundMoves = 8;      // rows up or down that the ground may have moved
+constexpr std::int32_t steepest = 1; // rows that the ground may rise or fall from one end to the other
 
-/** Whether two goals would be in each other's way, with room to get past */
-bool crowds(const Job& goal, Point corner, Size size) {
-  return corner.x - apart < goal.corner.x + goal.size.wide + 1 &&
-         goal.corner.x - 1 < corner.x + size.wide + apart && corner.y - 1 <= goal.corner.y + goal.size.tall &&
-         goal.corner.y - 1 <= corner.y + size.tall;
+/** Whether something would be in the way of what's to go in a size, with room to get past. A stairwell stands
+ * for both of its towers, as one of them may still be to come. */
+bool crowds(const Job& goal, Point corner, Size size, std::int32_t pair) {
+  const bool stairs = goal.kind == Job::Kind::stairs;
+  const auto left = stairs ? goal.corner.x - pair / 2 : goal.corner.x;
+  const auto wide = stairs ? pair : goal.size.wide;
+  return corner.x - apart < left + wide + 1 && left - 1 < corner.x + size.wide + apart &&
+         corner.y - 1 <= goal.corner.y + goal.size.tall && goal.corner.y - 1 <= corner.y + size.tall;
 }
+
+/** How wide two towers are, from the inside of one to that of the other: a wall each, and the stairwell */
+constexpr std::int32_t pairOf(Size floor) { return 2 * floor.wide + 3; }
+/** Rows from one floor to the next */
+constexpr std::int32_t riseOf(Size floor) { return floor.tall + 1; }
 
 }
 
@@ -71,17 +83,21 @@ Sim::Society Sim::society() {
   return found;
 }
 
-std::uint32_t Sim::shortOf(const Care& care) {
+std::uint32_t Sim::missingOf(const Care& care) {
   switch (care.what) {
   case Care::What::beds: {
     const auto now = society();
     const auto has = now.beds + now.bedsComing;
-    if (has >= now.people) return 0;
-    return std::max<std::uint32_t>(
-        1, static_cast<std::uint32_t>(std::uint64_t{now.people - has} * everyone / now.people));
+    return now.people - std::min(has, now.people);
   }
   }
   return 0;
+}
+
+std::uint32_t Sim::shortOf(const Care& care) {
+  const auto missing = missingOf(care);
+  if (missing == 0) return 0;
+  return std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::uint64_t{missing} * everyone / living));
 }
 
 std::optional<Point> Sim::cornerAt(std::int32_t left, Size size) {
@@ -96,29 +112,149 @@ std::optional<Point> Sim::cornerAt(std::int32_t left, Size size) {
   }
   const Point corner{left, lowest - size.tall + 1};
   for (auto x = left - 1; x <= right + 1; ++x) {
-    // Not in a tree either, as those feed people, nor where someone has put something
+    // Trees come down for it, but not where someone has put something
     for (auto y = corner.y - 1; y <= footIn(x).y; ++y) {
-      if (world.front(x, y) != Tile::air || !vacant({x, y})) return std::nullopt;
+      const auto there = world.front(x, y);
+      if (there != Tile::trunk && there != Tile::sapling && !vacant({x, y})) return std::nullopt;
     }
   }
   return corner;
 }
 
-std::optional<Point> Sim::siteFor(Size size) {
-  const auto others = underway(); // of which some may not be the society's any more
-  for (auto away = clearOfChest; away <= furthestSite; ++away) {
-    for (const auto left : {home.x + away, home.x - away - size.wide + 1}) {
-      const auto corner = cornerAt(left, size);
-      if (!corner) continue;
-      if (std::ranges::any_of(others, [&](const Job& goal) { return crowds(goal, *corner, size); })) continue;
-      const auto near = goalsNear({corner->x - apart - 2, corner->y - 2},
-                                  {corner->x + size.wide + apart + 2, corner->y + size.tall + 2});
-      if (std::ranges::any_of(near, [&](auto each) { return crowds(shared[each].goal, *corner, size); }))
-        continue;
-      return corner;
+Job Sim::floorOf(const Tower& tower, std::int32_t floor, const Care& care) {
+  const auto [wide, tall] = care.size;
+
+  const Point corner{tower.corner.x, tower.corner.y - floor * riseOf(care.size)};
+  const auto foot = corner.y + tall - 1;
+  const bool toRight = tower.stairwell > corner.x;
+  Job part{.kind = floor == 0 ? care.ground : care.goal,
+           .at = corner,
+           .material = care.material,
+           .corner = corner,
+           .size = care.size};
+  const Opening left{Tile::door, {corner.x - 1, foot}}, right{Tile::door, {corner.x + wide, foot}};
+  // The ground floor is a way through, and its first door is the one on the outside. The others have only
+  // the stairwell to go to.
+  if (floor == 0) part.openings.push_back(toRight ? left : right);
+  part.openings.push_back(toRight ? right : left);
+  const auto hatch = toRight ? corner.x : corner.x + wide - 1;
+  if (floor > 0) part.openings.push_back({Tile::hatch, {hatch, corner.y + tall}});
+  part.openings.push_back({Tile::hatch, {hatch, corner.y - 1}});
+  return part;
+}
+
+Job Sim::stairsBy(const Tower& tower, std::int32_t floor, const Care& care) {
+  const Point corner{tower.stairwell, tower.corner.y - floor * riseOf(care.size)};
+  Job part{.kind = care.between,
+           .at = corner,
+           .material = Tile::ladder,
+           .corner = corner,
+           .size = {1, care.size.tall}};
+  if (floor > 0) part.openings.push_back({Tile::ladder, {corner.x, corner.y + care.size.tall}});
+  part.openings.push_back({Tile::ladder, {corner.x, corner.y - 1}});
+  return part;
+}
+
+const Shared* Sim::known(const Job& part) const {
+  for (const auto which : goalsAt(part.corner)) {
+    if (shared[which].goal.isSame(part)) return &shared[which];
+  }
+  return nullptr;
+}
+
+bool Sim::isBuiltUp(Point at) const {
+  constexpr auto most = std::ranges::max(roles::builder, {}, [](const Care& care) { return care.size.wide; });
+  constexpr auto half = pairOf(most.size) / 2 + 1; // with its outer wall
+  return std::ranges::any_of(goalsNear({at.x - half, at.y - 1}, {at.x + half, at.y + 1}), [&](auto which) {
+    const auto& goal = shared[which].goal;
+    return goal.kind == Job::Kind::stairs && std::abs(goal.corner.x - at.x) <= half;
+  });
+}
+
+std::vector<Sim::Tower> Sim::pairAt(std::int32_t away, bool right, const Care& care,
+                                    std::span<const Tower> others, std::span<const Job> busy) {
+  const auto wide = care.size.wide;
+  const Size both{pairOf(care.size), care.size.tall};
+  const auto left = right ? home.x + away : home.x - away - both.wide + 1;
+  const auto stairwell = left + wide + 1;
+  const auto pair = [&](std::int32_t top) {
+    const auto further = away + wide + 3;
+    return std::vector<Tower>{
+        {.corner = {left, top}, .stairwell = stairwell, .away = right ? away : further},
+        {.corner = {stairwell + 2, top}, .stairwell = stairwell, .away = right ? further : away}};
+  };
+  // The ground may have been dug or built up since it was started
+  const auto level = surface(world.from(), stairwell);
+  for (const auto which : goalsNear({stairwell, level - groundMoves}, {stairwell, level + groundMoves})) {
+    const auto& goal = shared[which].goal;
+    // The lowest has nothing to go on down to
+    if (goal.kind == care.between && goal.corner.x == stairwell && goal.openings.size() == 1)
+      return pair(goal.corner.y);
+  }
+  const auto corner = cornerAt(left, both);
+  if (!corner) return {};
+  const auto crowded = [&](const Job& goal) { return crowds(goal, *corner, both, both.wide); };
+  if (std::ranges::any_of(others, [&](const Tower& tower) { return crowded(stairsBy(tower, 0, care)); }) ||
+      std::ranges::any_of(busy, crowded))
+    return {};
+  const auto margin = apart + both.wide;
+  const auto near = goalsNear({corner->x - margin, corner->y - 2},
+                              {corner->x + both.wide + margin, corner->y + both.tall + 2});
+  if (std::ranges::any_of(near, [&](auto each) { return crowded(shared[each].goal); })) return {};
+  return pair(corner->y);
+}
+
+std::vector<Job> Sim::growth(const Care& care, std::uint32_t missing) {
+  const auto most = std::min(missing, furthestAhead);
+  const auto climb = [&](std::int32_t floor) {
+    return floor * riseOf(care.size) * static_cast<std::int32_t>(climbing) / 100;
+  };
+  const auto busy = underway(); // of which some may not be the society's any more
+  std::vector<Tower> towers;
+  std::uint32_t planned = 0;
+  // Whatever is quickest to get to first, whether that's up or along
+  for (auto steps = clearOfChest; steps <= furthestSite; ++steps) {
+    if (const auto away = steps - climb(1); away >= clearOfChest) {
+      for (const bool right : {true, false}) {
+        const auto pair = pairAt(away, right, care, towers, busy);
+        towers.insert(towers.end(), pair.begin(), pair.end());
+      }
+    }
+    for (auto& tower : towers) {
+      for (; !tower.full && tower.away + climb(tower.floor) <= steps; ++tower.floor) {
+        const auto part = floorOf(tower, tower.floor, care);
+        const auto under = floorOf(tower, tower.floor - 1, care);
+        const auto* there = known(part);
+        const auto* below = known(under);
+        // What someone gave up on is left alone for a while, and so is what would go on it
+        const auto left = [this](const Shared* each) {
+          return each != nullptr && !each->done() && ticks < each->from;
+        };
+        const auto inTheWay = [this](const Job& each) {
+          return std::ranges::any_of(goalsNear(each),
+                                     [&](auto which) { return shared[which].goal.clashes(each); });
+        };
+        tower.full = left(there) || left(below) || inTheWay(part) || (below == nullptr && inTheWay(under));
+        if (tower.full || there != nullptr) continue; // so it's counted already
+        std::vector<Job> parts;
+        if (below == nullptr && tower.floor == 1) {
+          parts.push_back(under);
+        } else if (below != nullptr && below->done() && !below->broken) {
+          parts.push_back(part);
+        }
+        if (!parts.empty()) {
+          // And the stairwell up to there, as far as there's none yet
+          for (auto floor = 0; floor <= (below == nullptr ? 0 : tower.floor); ++floor) {
+            const auto stairs = stairsBy(tower, floor, care);
+            if (known(stairs) == nullptr) parts.push_back(stairs);
+          }
+          return parts;
+        }
+        if (++planned >= most) return {};
+      }
     }
   }
-  return std::nullopt;
+  return {};
 }
 
 std::optional<Job> Sim::unfinished(const Person& person) {
@@ -164,11 +300,9 @@ void Sim::takeOn(Person& person, std::uint32_t number) {
   }
   std::ranges::stable_sort(wanted, std::ranges::greater{}, [](const auto& each) { return each.first; });
   for (const auto& [much, care] : wanted) {
-    const auto corner = siteFor(care->size);
-    if (!corner) continue;
-    for (const auto& part : partsAt(std::span(&care->goal, 1), *corner, care->size, care->material))
-      pursue(person, number, part);
-    return;
+    const auto parts = growth(*care, missingOf(*care));
+    for (const auto& part : parts) pursue(person, number, part);
+    if (!parts.empty()) return;
   }
 }
 

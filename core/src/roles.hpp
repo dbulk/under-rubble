@@ -21,9 +21,12 @@ struct Care {
     beds
   };
   What what;
-  /** The goal, how big its inside is, and what it's made of. That has to be something they can get for
-   * themselves, or they'd wait for others to bring it. */
+  /** The goal for each floor of a tower, but for the one on the ground, and the one between two towers. How
+   * big a floor is inside, and what it's made of. That has to be something they can get for themselves, or
+   * they'd wait for others to bring it. */
   Job::Kind goal;
+  Job::Kind ground;
+  Job::Kind between;
   Size size;
   Tile material;
   /** How much it counts next to the others, as a percentage */
@@ -31,9 +34,13 @@ struct Care {
 };
 
 namespace roles {
-// The size is a first guess: room for a bed, the ladder to build it from, and somewhere to stand
-inline constexpr auto builder = std::to_array<Care>(
-    {{.what = Care::What::beds, .goal = Job::Kind::home, .size = {4, 3}, .material = Tile::earth}});
+// The size is a first guess: room for a bed, the ladder up, and somewhere to stand
+inline constexpr auto builder = std::to_array<Care>({{.what = Care::What::beds,
+                                                      .goal = Job::Kind::home,
+                                                      .ground = Job::Kind::hall,
+                                                      .between = Job::Kind::stairs,
+                                                      .size = {4, 3},
+                                                      .material = Tile::earth}});
 }
 
 /** Nothing for someone with no role, who is idle but for their needs */
@@ -50,7 +57,9 @@ constexpr std::span<const Care> caresOf(Role role) {
 constexpr bool seesTo(Role role, Job::Kind goal) {
   switch (role) {
   case Role::none: return false;
-  case Role::builder: return goal == Job::Kind::build || goal == Job::Kind::home || goal == Job::Kind::hall;
+  case Role::builder:
+    return goal == Job::Kind::stairs || goal == Job::Kind::build || goal == Job::Kind::home ||
+           goal == Job::Kind::hall;
   }
   return false;
 }
