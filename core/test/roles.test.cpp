@@ -133,6 +133,30 @@ TEST_CASE("thirty people make a town of a few towers, in pairs, with a way to ev
   for (const auto& bed : sim.land().all(Tile::bed)) CHECK(leads(sim, sim.chestAt(), {bed.x, bed.y}));
 }
 
+TEST_CASE("a town has next to nothing around it that isn't part of it, and keeps its ladders") {
+  auto sim = crowd(2, 30, 30);
+  untilHoused(sim, 30);
+  run(sim, 6000);
+  const auto isPart = [&](Point at) {
+    return std::ranges::any_of(sim.goals(), [at](const core::Shared& each) { return each.goal.covers(at); });
+  };
+  int strays = 0;
+  const auto chest = sim.chestAt();
+  for (auto x = chest.x - 100; x <= chest.x + 100; ++x) {
+    for (auto y = chest.y - 60; y <= chest.y + 30; ++y) {
+      const auto what = sim.land().front(x, y);
+      const bool put = what == Tile::ladder || (core::kind(what).solid && what != Tile::trunk);
+      if (put && sim.land().changedBy(x, y) != 0 && sim.land().back(x, y) == Tile::air && !isPart({x, y}))
+        ++strays;
+    }
+  }
+  CHECK(strays <= 5); // where it was over 90
+  for (const auto& stairs : partsOf(sim, core::Job::Kind::stairs)) {
+    for (auto down = 0; down < stairs.size.tall; ++down)
+      CHECK(sim.land().front(stairs.corner.x, stairs.corner.y + down) == Tile::ladder);
+  }
+}
+
 TEST_CASE("a tower goes up only once the floor under it is done, with one builder to a floor") {
   auto sim = crowd(2, 12, 12);
   for (int i = 0; i < 20000; ++i) {

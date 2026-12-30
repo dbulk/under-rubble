@@ -89,6 +89,8 @@ bool floorsFrom(World& world, Point from, Point hole) {
 
 /** Done with their first job, or it can't be done */
 void drop(Person& person) {
+  // What they were to take back is always a tile to dig
+  if (person.jobs.front().kind == Job::Kind::dig) person.round = 0;
   person.jobs.pop_front();
   startOver(person);
 }
@@ -360,6 +362,8 @@ void Sim::obey(const Order& order) {
   case Order::Kind::role: person.role = order.role; break;
   case Order::Kind::join: break; // seen to above
   }
+  if (order.kind != Order::Kind::give && order.kind != Order::Kind::role)
+    person.posted = order.kind == Order::Kind::walk || order.kind == Order::Kind::stop;
 }
 
 void Sim::die(Person& person, std::uint32_t number) {
@@ -427,6 +431,8 @@ void Sim::finish(Person& person, std::uint32_t number) {
       } else {
         world.set(at.x, at.y, material == Tile::fruit ? Tile::sapling : material, number);
       }
+      // With no way they're on, it's the floor of what they're clearing
+      if (!ordered && !person.path.empty()) litterWith(person, at);
       if (material == Tile::fruit) {
         const auto lasting = growsIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
         plants.emplace(ticks + lasting, Plant{.tick = ticks + lasting, .at = at, .planter = number});
@@ -893,9 +899,13 @@ void Sim::fell(Person& person, std::uint32_t number, Point cut) {
 }
 
 void Sim::lower(Person& person, std::uint32_t number, Point dug) {
+  // What's meant to stay may be joined to it, and only comes down with it if they were told to
+  const auto& job = person.jobs.front();
+  const bool all = job.kind == Job::Kind::dig && job.part == Job::Part::work && person.round == 0;
   for (const auto way : {-1, 1}) {
     for (auto y = dug.y + way; world.front(dug.x, y) == Tile::ladder && person.carried.hasRoom(Tile::ladder);
          y += way) {
+      if (!all && stays({dug.x, y})) break;
       world.set(dug.x, y, Tile::air, number);
       person.carried.add(Tile::ladder, 1);
     }
@@ -1385,6 +1395,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
                          return each.keeps(at) && (world.changedBy(at.x, at.y) != 0 || isDoor(wayIn(each)));
                        });
     const bool holding = takes > 0 && std::ranges::contains(footings, at);
+    // For the sake of tidying up they'd rather leave it
+    if (built && person.round > 0) return 0U;
     return built || holding ? takes + mending : takes;
   };
   const auto willDo = [&](Point at) {
@@ -1541,6 +1553,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
     return;
   }
   attend(person, number);
+  if (person.jobs.empty()) tidyWay(person, number);
   if (person.jobs.empty()) beIdle(person, number);
   while (!person.jobs.empty()) {
     if (const auto need = needFor(person.jobs.front().kind)) {

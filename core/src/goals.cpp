@@ -19,8 +19,10 @@ namespace core {
 
 namespace {
 
-constexpr std::int32_t surroundings = 6;  // tiles past the inside, to look for ladders to take down again
-constexpr std::uint32_t mostTidying = 30; // steps to take back ladders, once a goal is done
+constexpr std::int32_t surroundings = 6;   // tiles past the inside, to look for ladders to take down again
+constexpr std::uint32_t mostTidying = 30;  // steps to take back ladders, once a goal is done
+constexpr std::size_t mostLitter = 100;    // tiles that someone remembers they put down
+constexpr std::uint32_t tidyingRounds = 3; // times they make a way to what they put down on the last
 constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // or it's just part of a cave
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
@@ -628,12 +630,52 @@ Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {
   return stepTo(person, *next);
 }
 
+void Sim::litterWith(Person& person, Point at) {
+  if (world.back(at.x, at.y) != Tile::air) return; // below ground
+  std::erase_if(person.litter, [at](const Litter& each) {
+    return each.at == at;
+  }); // as someone else may have taken it away since
+  if (person.litter.size() == mostLitter) person.litter.erase(person.litter.begin());
+  person.litter.push_back({.at = at, .round = person.round});
+}
+
+void Sim::tidyWay(Person& person, std::uint32_t number) {
+  person.round = 0;
+  if (person.posted) return;
+  const auto isLitter = [&](Point at) {
+    const auto [x, y] = at;
+    const auto what = world.front(x, y);
+    if (world.changedBy(x, y) != number || (what != Tile::ladder && !core::kind(what).solid)) return false;
+    // Nor what holds something up
+    const auto over = world.front(x, y - 1);
+    if (over == Tile::trunk || over == Tile::sapling || world.thingAt(x, y - 1) != nullptr) return false;
+    return !stays(at) &&
+           std::ranges::none_of(goalsAt(at), [&](auto which) { return shared[which].goal.covers(at); });
+  };
+  while (!person.litter.empty()) {
+    const auto [at, round] = person.litter.back();
+    person.litter.pop_back(); // they try each only once
+    if (!isLitter(at)) continue;
+    // The last first, as the rest may be how they get there. Others have often taken away what they came by,
+    // so they make a way if there's none.
+    const Job dig{.kind = Job::Kind::dig, .at = at};
+    const auto near = nearest(person, std::span(&dig, 1));
+    if (near) person.jobs.push_back({.kind = Job::Kind::walk, .at = near->from});
+    if (near || round < tidyingRounds) {
+      person.jobs.push_back(dig);
+      person.round = round + 1;
+      startOver(person);
+    }
+    return; // having looked for a way once
+  }
+}
+
 void Sim::pullUp(Person& person, std::uint32_t number, Point from) {
   const auto goal = std::ranges::find_if(
       person.jobs, [](const Job& job) { return job.isGoal() && job.part != Job::Part::step; });
   const Point top{from.x, from.y + 1};
   if (goal == person.jobs.end() || person.at.x == from.x || climbs(world, from) ||
-      world.front(top.x, top.y) != Tile::ladder)
+      world.front(top.x, top.y) != Tile::ladder || stays(top))
     return;
   const bool fromRight = isFromRight(*goal);
   const auto beyond = fromRight ? goal->corner.x - 1 : goal->corner.x + goal->size.wide;

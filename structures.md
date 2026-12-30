@@ -25,7 +25,7 @@ What follows from that, for all of them and written once:
 - **Sharing work:** one builder to a small part. More hands means more parts at once.
 - **Getting around:** openings are the ways through, and people go around what's between them. A good structure is one that shortens trips, whether it's a stairwell or a shaft.
 - **Choosing what's next:** a new home, another floor, a stairwell or a tunnel are all a part to add somewhere, weighed by the time it saves people for the work it takes. That's already in the plan.
-- **No litter:** tiles and ladders put down to get somewhere are either part of a structure, and kept and mended, or taken back.
+- **No litter:** above ground, tiles and ladders put down to get somewhere are either part of a structure, and kept and mended, or taken back.
 - **Scale:** whoever adds or mends a part looks only at the parts near by.
 
 ## What's wrong now
@@ -36,7 +36,7 @@ What Dave sees, and why, from the code:
 - [x] Too far apart. Pairs of towers share a stairwell, with 4 columns before the next.
 - [x] Never stacked. Builders add floors, by how far there is to climb and to walk.
 - [x] One door. The ground floor has two, and every other floor has one to the stairwell.
-- [ ] Sky bridges that are a mess and no way to get around. Probably what's placed to cross a gap or to climb, and left there. It's still so: with 30 builders there are ladders and strips of earth all around the towers.
+- [x] Sky bridges that are a mess and no way to get around. They were what people placed to cross a gap or to climb, and left there. Now they take it back.
 
 ## What a street looks like
 
@@ -63,11 +63,11 @@ Each is about one PR, and is judged by a picture of a town that a crowd built by
 1. **Parts and openings.** Done. Each goal is one part that lists its openings, and a house is two of them. See "Parts and openings" in [how it works](how-it-works.md).
 2. **Growing.** Done. Builders add floors, towers and stairwells by themselves. See "Builders" in [how it works](how-it-works.md).
 3. **The same for ways underground.** Done. Miners dig a shaft with level tunnels off it, and steps and short shafts to what they see. Mending is the same code as for a house, but what a miner goes for next is code of its own. See "Mines" in [how it works](how-it-works.md).
-4. **No litter.** What's placed on the way somewhere is taken back, or becomes part of a structure if others use it. **Dave,** 29 December 2026: yes, they clean up after themselves, but ladders in mines stay. Done when a crowd's town has no bridges to nowhere, and a mine keeps its ladders.
+4. **No litter.** Done. People take back what they put down above ground to get somewhere. See "No litter" in [how it works](how-it-works.md).
 5. **Not all alike.** Widths and heights that vary with the seed and the place. Small and cheap once parts can be any size, and too early before that.
 
 ## Still open
 
 Ask Dave about each before the step that needs it.
 
-- For 4: is the line between what stays and what's taken back whether it's in a part of a structure? That's Claude's suggestion.
+- For 5: what should differ, and by how much: how wide the towers are, how high the floors, their material, or all of it?

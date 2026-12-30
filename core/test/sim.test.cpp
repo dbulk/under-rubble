@@ -732,6 +732,7 @@ TEST_CASE("a way says how each step is made: over a drop, down one, up a step an
   CHECK(made({-3, y}) == std::vector{How::bridge, How::bridge, How::walk});
   for (std::int32_t up = 0; up < 4; ++up) { // walls that leave only one way
     for (const auto side : {-1, 1}) world.set(side, y - up, Tile::bedrock, 1);
+    world.setBack(0, y - up, Tile::earth, 1); // or they'd count on taking back what they place, and climb
   }
   CHECK(made({0, y - 2}) == std::vector{How::rise, How::rise});
   ladders = 5;
@@ -1209,6 +1210,36 @@ TEST_CASE("with ladders they mend a way that's there and dig nothing, and after 
   CHECK(sim.land().hash() == land);
 }
 
+TEST_CASE("what they put down to get somewhere they take back, but not while they're told to be there") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    // Somewhere high up, with nothing under it to climb
+    const auto top = ground(seed, 20).y - 7;
+    for (auto x = 18; x <= 22; ++x) sim.land().set(x, top, Tile::bedrock, 2);
+    const auto left = [&] { // of theirs, against the sky
+      int count = 0;
+      for (auto x = 0; x < 45; ++x) {
+        for (auto y = top - 12; y < top + 20; ++y)
+          count += sim.land().front(x, y) != Tile::air && sim.land().back(x, y) == Tile::air &&
+                   sim.land().changedBy(x, y) == 1;
+      }
+      return count;
+    };
+    for (int i = 0; i < 3; ++i) sim.order({1, 1, Kind::give, {}, i == 0 ? Tile::ladder : Tile::earth});
+    sim.order({1, 1, Kind::walk, {20, top - 1}});
+    finishAll(sim);
+    CHECK(miner(sim).at == Point{20, top - 1});
+    const auto put = left();
+    CHECK(put > 0);
+    run(sim, 200);
+    CHECK(left() == put);
+    sim.order({sim.now() + 1, 1, Kind::dig, ground(seed, 30)}); // and then they're done up there
+    finishAll(sim);
+    CHECK(left() == 0);
+  }
+}
+
 TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are still there after") {
   for (std::uint64_t seed = 1; seed <= 12; ++seed) {
     CAPTURE(seed);
@@ -1218,9 +1249,12 @@ TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are s
     give(sim, 1, 4);
     sim.order({sim.now() + 1, 1, Kind::clear, corner, Tile::air, size});
     finishAll(sim);
-    CHECK(miner(sim).at.y >= corner.y + size.tall - 2);
     CHECK(ladders(sim) >= 10); // caves can take a few on the way down, and a trip for wood more
-    const auto from = miner(sim).at;
+    // They may have come up again for something they put down above ground
+    const Point from{corner.x, corner.y + size.tall - 1};
+    sim.order({sim.now() + 1, 1, Kind::walk, from});
+    finishAll(sim);
+    CHECK(miner(sim).at == from);
     sim.order({sim.now() + 1, 1, Kind::walk, sim.chestAt()});
     finishAll(sim);
     CHECK(miner(sim).at == sim.chestAt());
