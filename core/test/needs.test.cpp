@@ -483,6 +483,9 @@ std::uint32_t hungry(const Sim& sim, std::uint32_t number = 1) {
 
 bool eating(const Sim& sim, std::uint32_t number = 1) { return sim.person(number)->doing == Doing::eating; }
 
+/** How hungry fruit leaves them */
+constexpr auto afterFruit = std::ranges::find(food.ways, "fruit", &core::Way::name)->downTo;
+
 /** What they're eating, or nothing while they aren't */
 std::string_view meal(const Sim& sim, std::uint32_t number = 1) {
   return eating(sim, number) ? food.ways[sim.person(number)->jobs.front().way].name : "";
@@ -526,7 +529,7 @@ TEST_CASE("someone hungry eats fruit off the ground, and the tree over it drops 
   CHECK(sim.fruitOn(foot));
   until(sim, [&] { return !eating(sim); });
   CHECK(sim.person(1)->jobs.empty());
-  CHECK(hungry(sim) == food.ways.front().downTo);
+  CHECK(hungry(sim) == afterFruit);
   CHECK(lying(sim, under) == core::mostUnder - 1);
   const auto ate = sim.now();
   std::uint32_t before = 0; // as they may eat another by then
@@ -590,9 +593,11 @@ TEST_CASE("a hungry crowd whose woods are gone finds others, and then gets on wi
       const auto what = meal(sim, number);
       if (what.empty()) continue;
       ++meals.at(number);
-      const auto there = what == "bag-fruit"     ? bagged(sim, number)
-                         : what == "chest-fruit" ? sim.chest().count(Tile::fruit)
-                                                 : lying(sim, sim.person(number)->at);
+      const auto& way = food.ways[sim.person(number)->jobs.front().way];
+      const auto at = sim.person(number)->at;
+      const auto there = way.where == core::Way::Where::carried ? sim.person(number)->carried.count(way.thing)
+                         : way.where == core::Way::Where::chest ? sim.chest().count(way.thing)
+                                                                : sim.land().lying(at.x, at.y, way.thing);
       // Unless someone just dug the ground out from under them, and it fell
       if (!core::stands(sim.land(), sim.person(number)->at)) continue;
       REQUIRE(there >= 1);
@@ -601,7 +606,7 @@ TEST_CASE("a hungry crowd whose woods are gone finds others, and then gets on wi
   for (std::uint32_t number = 1; number <= crowd; ++number) {
     CAPTURE(number);
     CHECK(meals.at(number) > 0);
-    CHECK(sim.person(number)->jobs.size() <= 3); // only eating or the like, if anything
+    CHECK(sim.person(number)->jobs.size() <= 5); // only eating or the like, perhaps on the way to the chest
   }
   CHECK(sim.chest().total() > crowd * 3 * 60 / 2); // of all there was to dig
 }
@@ -807,7 +812,7 @@ TEST_CASE("with two needs pressing they see to both, one after the other, and th
 TEST_CASE("someone at the chest who's tired, with no bed there, still eats the fruit they pass") {
   Sim sim(1);
   const auto row = treeless(sim);
-  const auto enough = food.ways.front().downTo + 1000; // for it to be worth going for
+  const auto enough = afterFruit + 1000; // for it to be worth going for
   until(sim, [&] { return tired(sim) >= sleep.slowsFrom + 500 && hungry(sim) >= enough; });
   REQUIRE(sim.person(1)->jobs.empty());
   REQUIRE(hungry(sim) < food.presses);
@@ -905,7 +910,7 @@ TEST_CASE("a miner 100 tiles down eats fruit they brought") {
   const auto had = bagged(sim);
   until(sim, [&] { return !eating(sim); });
   CHECK(bagged(sim) == had - 1);
-  CHECK(hungry(sim) == food.ways.front().downTo);
+  CHECK(hungry(sim) == afterFruit);
 }
 
 TEST_CASE("fruit in the chest is eaten there, by as many as there are fruit") {
@@ -1005,6 +1010,27 @@ TEST_CASE("they pick up what lies near the chest to take along, from one place t
   CHECK(sim.land().front(work.x, work.y) == Tile::air);
 }
 
+TEST_CASE("grain is eaten before fruit, and lasts twice as long") {
+  Sim sim(1);
+  for (const auto what : {Tile::fruit, Tile::grain}) sim.order({1, 1, Kind::give, {}, what});
+  std::vector<std::uint64_t> meals;
+  std::string_view last;
+  for (int i = 0; i < 30000 && meals.size() < 3; ++i) {
+    sim.tick();
+    const auto now = meal(sim);
+    if (!now.empty() && last.empty()) {
+      CHECK(now == "bag-grain");
+      meals.push_back(sim.now());
+    }
+    last = now;
+  }
+  REQUIRE(meals.size() == 3);
+  CHECK(meals[2] - meals[1] >= 6000);
+  CHECK(meals[2] - meals[1] <= 6300);
+  CHECK(sim.person(1)->carried.count(Tile::fruit) == core::mostInSlot);
+  CHECK(sim.food().carried >= 17);
+}
+
 TEST_CASE("nobody takes along the fruit that someone else is on their way to eat") {
   Sim sim(1);
   const auto row = treeless(sim);
@@ -1022,7 +1048,7 @@ TEST_CASE("nobody takes along the fruit that someone else is on their way to eat
   until(sim, [&] { return eating(sim, 2); });
   CHECK(meal(sim, 2) == "fruit");
   until(sim, [&] { return !eating(sim, 2); });
-  CHECK(hungry(sim, 2) == food.ways.front().downTo);
+  CHECK(hungry(sim, 2) == afterFruit);
 }
 
 TEST_CASE("whoever cuts a tree with work still to do plants one, and keeps enough to eat") {

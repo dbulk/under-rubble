@@ -93,7 +93,7 @@ function byRoom (sim: Sim, { x, y }: Point): boolean {
 
 /** The first row of ground in a column, past any tree */
 export function ground (sim: Sim, x: number): number {
-  const above = (['air', 'trunk', 'leaves', 'fruit', 'sapling'] as const).map(tile => TILES.indexOf(tile));
+  const above = (['air', 'trunk', 'leaves', 'fruit', 'sapling', 'sprout', 'grain'] as const).map(tile => TILES.indexOf(tile));
   const chunkX = Math.floor(x / CHUNK);
   for (let chunkY = -4; ; chunkY++) { // higher than any hill
     const { front } = sim.look(chunkX, chunkY);

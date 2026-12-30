@@ -661,7 +661,8 @@ void Sim::tidyWay(Person& person, std::uint32_t number) {
     if (world.changedBy(x, y) != number || (what != Tile::ladder && !core::kind(what).solid)) return false;
     // Nor what holds something up
     const auto over = world.front(x, y - 1);
-    if (over == Tile::trunk || over == Tile::sapling || world.thingAt(x, y - 1) != nullptr) return false;
+    if (over == Tile::trunk || isYoung(over) || over == Tile::grain || world.thingAt(x, y - 1) != nullptr)
+      return false;
     return !stays(at) &&
            std::ranges::none_of(goalsAt(at), [&](auto which) { return shared[which].goal.covers(at); });
   };

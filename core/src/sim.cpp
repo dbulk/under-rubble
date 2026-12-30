@@ -1,5 +1,6 @@
 #include "sim.hpp"
 
+#include "crops.hpp"
 #include "fields.hpp"
 #include "generate.hpp"
 #include "goals.hpp"
@@ -164,8 +165,8 @@ Refusal Sim::refusal(const Order& order) const {
   if (order.tick <= ticks) return Refusal::late;
   if (which >= orderKinds.size()) return Refusal::unknown;
   if (static_cast<std::size_t>(order.material) >= kinds.size()) return Refusal::material;
-  // Nobody carries a sapling, as it's a fruit until it's planted
-  if (orderKinds.at(which).material && (order.material == Tile::air || order.material == Tile::sapling))
+  // Nobody carries a young plant, as it's a fruit or grain until it's planted
+  if (orderKinds.at(which).material && (order.material == Tile::air || isYoung(order.material)))
     return Refusal::material;
   if (order.role > lastOf(Role{})) return Refusal::role;
   if (order.kind == Order::Kind::make && recipeFor(order.material) == nullptr) return Refusal::material;
@@ -292,7 +293,7 @@ void Sim::tick() {
     }
     choose(person, number);
   }
-  growTrees();
+  growPlants();
   bearFruit();
   inspect();
   if (ticks % remembering == 0) world.forget();
@@ -429,12 +430,13 @@ void Sim::finish(Person& person, std::uint32_t number) {
         }
         world.put(thing);
       } else {
-        world.set(at.x, at.y, material == Tile::fruit ? Tile::sapling : material, number);
+        world.set(at.x, at.y, plantedAs(material), number);
       }
       // With no way they're on, it's the floor of what they're clearing
       if (!ordered && !person.path.empty()) litterWith(person, at);
-      if (material == Tile::fruit) {
-        const auto lasting = growsIn(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
+      if (isSeed(material)) {
+        const auto takes = material == Tile::fruit ? growsIn : ripeIn;
+        const auto lasting = takes(world.from(), at.x, at.y, static_cast<std::uint32_t>(ticks));
         plants.emplace(ticks + lasting, Plant{.tick = ticks + lasting, .at = at, .planter = number});
       }
       if (!ordered && solid) {
@@ -483,7 +485,7 @@ void Sim::finish(Person& person, std::uint32_t number) {
       return;
     }
     const bool hadNone = tilesToPlace(person) == 0;
-    if (kept(dug) && dug != Tile::sapling && core::kind(dug).digging > 0)
+    if (kept(dug) && !isYoung(dug) && dug != Tile::grain && core::kind(dug).digging > 0)
       person.carried.add(dug, 1); // if there's room, and nobody else got it first
     const Point over{person.to.x, person.to.y - 1};
     const bool lay = world.lying(over.x, over.y, Tile::fruit) > 0;
@@ -493,11 +495,12 @@ void Sim::finish(Person& person, std::uint32_t number) {
     if (core::kind(dug).rock) person.carried.wear();
     if (dug == Tile::trunk) fell(person, number, person.to);
     if (dug == Tile::ladder) lower(person, number, person.to);
-    if (dug == Tile::sapling) unplant(person, person.to);
+    if (isYoung(dug) || dug == Tile::grain) unplant(person, person.to, dug);
     // What was growing in it comes up with it
-    if (core::kind(dug).solid && world.front(over.x, over.y) == Tile::sapling) {
+    if (const auto grew = world.front(over.x, over.y);
+        core::kind(dug).solid && (isYoung(grew) || grew == Tile::grain)) {
       world.set(over.x, over.y, Tile::air, number);
-      unplant(person, over);
+      unplant(person, over, grew);
     }
     // And whatever it held up comes down
     if (core::kind(dug).solid) {
@@ -930,14 +933,30 @@ bool Sim::canGrow(Point at) {
   return true;
 }
 
-void Sim::growTrees() {
+bool Sim::canSow(Point at) {
+  const auto [x, y] = at;
+  if (world.front(x, y + 1) != Tile::earth || isBuiltUp(at)) return false;
+  // Under open sky, as for a tree, but leaves let enough light through
+  const auto high = std::min(y, surface(world.from(), x)) - tallest - 2;
+  for (auto up = y; up >= high; --up) {
+    if (blocked(world, {x, up})) return false;
+  }
+  return true;
+}
+
+void Sim::growPlants() {
   while (!plants.empty() && plants.begin()->first <= ticks) {
     auto plant = plants.begin()->second;
     plants.erase(plants.begin());
     const auto [x, foot] = plant.at;
-    if (!canGrow(plant.at)) {
+    const bool isCrop = world.front(x, foot) == Tile::sprout;
+    if (isCrop ? !canSow(plant.at) : !canGrow(plant.at)) {
       plant.tick = ticks + growAgain;
       plants.emplace(plant.tick, plant);
+      continue;
+    }
+    if (isCrop) {
+      world.set(x, foot, Tile::grain, plant.planter);
       continue;
     }
     const auto turn = static_cast<std::uint32_t>(ticks);
@@ -1000,14 +1019,16 @@ void Sim::collect(Person& person, std::uint32_t number) {
   if (world.chunk(World::placeOf(x, y)).piles.empty()) return;
   for (std::size_t i = 0; i < kinds.size(); ++i) {
     const auto what = static_cast<Tile>(i);
-    if (what != Tile::air && what != Tile::fruit && world.lying(x, y, what) > 0)
+    if (what != Tile::air && !isSeed(what) && world.lying(x, y, what) > 0)
       takeUp(person, number, person.at, what);
   }
 }
 
-void Sim::unplant(Person& person, Point at) {
+void Sim::unplant(Person& person, Point at, Tile grew) {
   uproot(at);
-  world.let(at.x, at.y, Tile::fruit, person.carried.add(Tile::fruit, 1));
+  const auto what = givenBy(grew);
+  if (const auto left = person.carried.add(what, grew == Tile::grain ? harvest : 1); left > 0)
+    world.let(at.x, at.y, what, left);
 }
 
 std::optional<Point> Sim::nearestLying(Point from, std::int32_t within, Tile what, std::uint32_t number) {
@@ -1123,6 +1144,7 @@ bool Sim::hasSpot(Tile what, Point at) {
   }
   if (what == Tile::bench) return blocked(world, {x, y + 1});
   if (what == Tile::fruit) return canGrow(at);
+  if (what == Tile::grain) return canSow(at);
   // A ladder can carry on from another
   if (what == Tile::ladder && (climbs(world, {x, y - 1}) || climbs(world, {x, y + 1}))) return true;
   // The frame of a door holds up what's over it, or a room with one on both sides would have no walls to

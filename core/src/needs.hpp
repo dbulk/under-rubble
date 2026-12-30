@@ -91,10 +91,29 @@ inline constexpr auto sleep = std::to_array<Way>({
     {.name = "house", .where = Way::Where::indoors, .eases = 7, .downTo = 3000},
     {.name = "ground", .where = Way::Where::anywhere, .eases = 5, .downTo = 6000},
 });
-// First guesses too. It takes about 8 seconds, and doesn't fill anyone up: they're hungry again in two and a
-// half minutes. It's as good wherever it was. There's no food but this, so with none on them, in the chest or
-// in sight they go and look for some.
+// First guesses too. A meal takes about 8 seconds, and doesn't fill anyone up: after fruit they're hungry
+// again in two and a half minutes, and after grain in 5. It's as good wherever it was. With none on them, in
+// the chest or in sight they go and look for some.
 inline constexpr auto food = std::to_array<Way>({
+    {.name = "grain",
+     .where = Way::Where::lying,
+     .thing = Tile::grain,
+     .usedUp = true,
+     .eases = 40,
+     .downTo = 3000},
+    {.name = "chest-grain",
+     .where = Way::Where::chest,
+     .thing = Tile::grain,
+     .usedUp = true,
+     .eases = 40,
+     .downTo = 3000},
+    {.name = "bag-grain",
+     .where = Way::Where::carried,
+     .thing = Tile::grain,
+     .packs = 10,
+     .usedUp = true,
+     .eases = 40,
+     .downTo = 3000},
     {.name = "fruit",
      .where = Way::Where::lying,
      .thing = Tile::fruit,

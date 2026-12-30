@@ -155,7 +155,7 @@ bool possible(World& world, Place place) {
   for (const auto& pile : piles) {
     const auto [what, x, y, count] = pile;
     const auto same = [&](const Pile& each) { return each.what == what && each.x == x && each.y == y; };
-    if (count == 0 || what == Tile::air || what == Tile::sapling) return false;
+    if (count == 0 || what == Tile::air || isYoung(what)) return false;
     if (World::placeOf(x, y) != place || std::ranges::count_if(piles, same) != 1) return false;
     if (bears(world.front(x, y)) || !bears(world.front(x, y + 1))) return false;
   }
@@ -211,7 +211,7 @@ void World::load(Reader& reader) {
 
 bool Sim::possible(const Plant& plant) {
   const auto [x, y] = plant.at;
-  return plant.tick > ticks && World::holds(World::placeOf(x, y)) && world.front(x, y) == Tile::sapling &&
+  return plant.tick > ticks && World::holds(World::placeOf(x, y)) && isYoung(world.front(x, y)) &&
          person(plant.planter) != nullptr;
 }
 

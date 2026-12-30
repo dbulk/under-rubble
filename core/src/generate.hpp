@@ -10,7 +10,7 @@
 namespace core {
 
 /** Goes in saves, as a new generator doesn't make the same land. Raise it whenever what it makes changes. */
-inline constexpr std::uint32_t generatorVersion = 4;
+inline constexpr std::uint32_t generatorVersion = 5;
 
 /** From here down there is only bedrock. 0 is the average height of the ground, and y goes down. */
 inline constexpr std::int32_t bottom = 4096;

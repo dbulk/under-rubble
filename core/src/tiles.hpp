@@ -32,7 +32,11 @@ enum class Tile : std::uint8_t {
   // Tiles again
   hatch,
   /** As a tile it's a ripe one in the crown of a tree. It's also what people carry, eat and plant. */
-  fruit
+  fruit,
+  /** Grain that was planted, and isn't ripe. It's never carried either. */
+  sprout,
+  /** As a tile it's ripe, and gives several. It's also what people carry, eat and plant. */
+  grain
 };
 
 struct Kind {
@@ -51,7 +55,7 @@ struct Kind {
 };
 
 /** Every kind of tile, in the order of their numbers */
-inline constexpr std::array<Kind, 19> kinds{{{"air", false, 0},
+inline constexpr std::array<Kind, 21> kinds{{{"air", false, 0},
                                              {"earth", true, 6},
                                              {"stone", true, 18, false, true},
                                              {"coal", true, 18, false, true},
@@ -69,7 +73,9 @@ inline constexpr std::array<Kind, 19> kinds{{{"air", false, 0},
                                              {"bed", false, 10, false, false, 2, 1},
                                              {"torch", false, 2, false, false, 1, 1},
                                              {"hatch", false, 10, true},
-                                             {"fruit", false, 2}}};
+                                             {"fruit", false, 2},
+                                             {"sprout", false, 2},
+                                             {"grain", false, 4}}};
 
 /** The last there is. Every enum in a save has one of these, so that loading can refuse any other number. */
 constexpr Tile lastOf(Tile) { return static_cast<Tile>(kinds.size() - 1); }
@@ -90,6 +96,18 @@ constexpr bool inGround(Tile what) { return what == Tile::earth || kind(what).ro
 /** Whether digging one gives anything to carry */
 constexpr bool kept(Tile tile) { return !empty(tile); }
 /** And what that is */
-constexpr Tile givenBy(Tile tile) { return tile == Tile::sapling ? Tile::fruit : tile; }
+constexpr Tile givenBy(Tile tile) {
+  if (tile == Tile::sapling) return Tile::fruit;
+  return tile == Tile::sprout ? Tile::grain : tile;
+}
+/** What's in the tile once something is placed there, which for what can be planted is a young plant */
+constexpr Tile plantedAs(Tile what) {
+  if (what == Tile::fruit) return Tile::sapling;
+  return what == Tile::grain ? Tile::sprout : what;
+}
+/** Whether it's a plant that's still to grow, which nobody can carry */
+constexpr bool isYoung(Tile tile) { return givenBy(tile) != tile; }
+/** Whether it can be planted */
+constexpr bool isSeed(Tile what) { return plantedAs(what) != what; }
 
 }

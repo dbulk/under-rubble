@@ -311,19 +311,25 @@ void Sim::packUp(Person& person, std::uint32_t number, std::uint32_t besides) {
 
 Sim::Food Sim::food() {
   const auto& need = kind(Need::hunger);
-  const auto fruit = std::ranges::find(need.ways, Way::Where::chest, &Way::where);
-  const auto each = need.presses - fruit->downTo; // ticks from one meal to the next
+  // What anyone can have, with how many ticks it is from a meal of it to the next
+  std::vector<std::pair<std::uint64_t, std::uint64_t>> pooled;
   Food found;
-  found.stored = hoard.count(fruit->thing);
-  for (auto x = home.x - farthestTree; x <= home.x + farthestTree; ++x) {
-    const auto at = footIn(x);
-    found.lying += world.lying(at.x, at.y, fruit->thing);
+  for (const auto& way : need.ways) {
+    if (way.where != Way::Where::chest) continue;
+    const auto stored = hoard.count(way.thing);
+    std::uint64_t lying = 0;
+    for (auto x = home.x - farthestTree; x <= home.x + farthestTree; ++x) {
+      const auto at = footIn(x);
+      lying += world.lying(at.x, at.y, way.thing);
+    }
+    found.stored += stored;
+    found.lying += lying;
+    pooled.emplace_back(stored + lying, need.presses - way.downTo);
   }
   // Whoever is hungry first eats first, and of those who are already, the hungriest
   struct Eater {
     std::uint64_t in;    // ticks until they next eat
     std::uint32_t level; // by then
-    std::uint32_t has;
     bool operator<(const Eater& other) const {
       return std::tuple(other.in, level) < std::tuple(in, other.level);
     }
@@ -336,24 +342,27 @@ Sim::Food Sim::food() {
     }
     ++found.people;
     const auto level = person.levels.of(Need::hunger, ticks);
-    const auto has = person.carried.count(fruit->thing);
-    found.carried += has;
-    eaters.push({.in = need.presses - std::min(level, need.presses),
-                 .level = std::max(level, need.presses),
-                 .has = has});
+    Eater eater{.in = need.presses - std::min(level, need.presses), .level = std::max(level, need.presses)};
+    // What they have on them comes first
+    for (const auto& way : need.ways) {
+      const auto has = way.where == Way::Where::carried ? person.carried.count(way.thing) : 0;
+      if (has == 0) continue;
+      found.carried += has;
+      eater.in += std::uint64_t{has} * (need.presses - way.downTo);
+      eater.level = need.presses;
+    }
+    eaters.push(eater);
   }
-  for (auto pooled = found.stored + found.lying; !eaters.empty();) {
-    auto next = eaters.top();
-    if (next.has == 0 && pooled == 0) {
+  while (!eaters.empty()) {
+    const auto next = eaters.top();
+    const auto meal = std::ranges::find_if(pooled, [](const auto& each) { return each.first > 0; });
+    if (meal == pooled.end()) {
       found.lasts = next.in + need.kills - std::min(next.level, need.kills);
       break;
     }
     eaters.pop();
-    if (next.has > 0)
-      --next.has;
-    else
-      --pooled;
-    eaters.push({.in = next.in + each, .level = need.presses, .has = next.has});
+    --meal->first;
+    eaters.push({.in = next.in + meal->second, .level = need.presses});
   }
   return found;
 }
