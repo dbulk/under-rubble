@@ -31,6 +31,10 @@ namespace {
 constexpr std::uint32_t closing = 30;        // ticks they'd rather spend than close the way behind them
 constexpr std::int32_t highest = -(1 << 28); // higher than anywhere to stand, so that Mode fits in y
 
+/** Ticks it takes to come back later for what's put down somewhere, which they do for all that's above ground
+ */
+std::uint32_t takingBack(World& world, Point at) { return world.back(at.x, at.y) == Tile::air ? 24 : 0; }
+
 Point under(Point at) { return {at.x, at.y + 1}; }
 Point above(Point at) { return {at.x, at.y - 1}; }
 
@@ -212,7 +216,7 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
     };
     /** Takes a step that needs a tile placed first */
     const auto build = [&](Step to, Point tile, std::uint32_t takes, Mode after) {
-      auto cost = costs[place] + placing + takes;
+      auto cost = costs[place] + placing + takes + takingBack(world, tile);
       auto spare = spares[place];
       if (!open(to, cost, spare)) return;
       auto& left = to.how == How::ladder ? spare.ladders : spare.tiles;
@@ -285,11 +289,12 @@ std::optional<std::vector<Step>> Search::mend(World& world, Point from, Point ta
     if (headroom && climbs(world, here)) {
       step(above(here), How::climb);
     } else if (headroom && spare.ladders > 0 && means.hangs(here)) {
-      reach(above(here), How::ladder, place, cost + placing + walking,
+      reach(above(here), How::ladder, place, cost + placing + walking + takingBack(world, here),
             {.tiles = spare.tiles, .ladders = spare.ladders - 1});
     }
     if (headroom && spare.tiles > 0 && means.fills(here)) {
-      reach(above(here), How::rise, place, cost + (leavesOpen(world, here) ? risingBeside : risingClosed),
+      reach(above(here), How::rise, place,
+            cost + (leavesOpen(world, here) ? risingBeside : risingClosed) + takingBack(world, here),
             {.tiles = spare.tiles - 1, .ladders = spare.ladders});
     }
     if (means.scales) {
@@ -304,7 +309,7 @@ std::optional<std::vector<Step>> Search::mend(World& world, Point from, Point ta
       }
       step(side, How::walk);
       if (!stands(world, side) && spare.tiles > 0 && means.fills(under(side)))
-        reach(side, How::bridge, place, cost + bridging,
+        reach(side, How::bridge, place, cost + bridging + takingBack(world, under(side)),
               {.tiles = spare.tiles - 1, .ladders = spare.ladders});
     }
   }

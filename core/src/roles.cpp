@@ -336,6 +336,7 @@ void Sim::beIdle(Person& person, std::uint32_t number) {
   if ((ticks + number) % ticksPerSecond != 0) return;
   attend(person, number, When::idle);
   if (person.jobs.empty()) takeOn(person, number);
+  if (!person.jobs.empty()) person.posted = false;
 }
 
 }

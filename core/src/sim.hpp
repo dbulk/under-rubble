@@ -26,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 36;
+inline constexpr std::uint32_t saveVersion = 37;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -268,6 +268,16 @@ struct GaveUp {
   void fields(this auto& self, auto& visit) { visit(self.tick, self.goal, self.at, self.lacks); }
 };
 
+/** Something that someone put down only to get somewhere */
+struct Litter {
+  Point at;
+  /** How far removed it is from what they set out to do: 0 if they put it down for that, 1 if it was on the
+   * way to take that back, and so on. In the end they make no way to it, or it might never end. */
+  std::uint32_t round = 0;
+
+  void fields(this auto& self, auto& visit) { visit(self.at, self.round); }
+};
+
 struct Person {
   /** Dead is for good, from start on. They keep their number, and are nowhere in the world. */
   enum class Doing : std::uint8_t { nothing, moving, digging, placing, crafting, sleeping, eating, dead };
@@ -309,6 +319,14 @@ struct Person {
   Levels levels;
   /** What they do by themselves */
   Role role = Role::none;
+  /** What they put down only to get somewhere, the last of it last, to take back once they've nothing else to
+   * do. See tidyWay(). */
+  std::vector<Litter> litter;
+  /** The round of what they put down now, which is over 0 while they're on their way to take some back */
+  std::uint32_t round = 0;
+  /** Whether they were last told to walk somewhere, or to stop, and so stay there, on whatever they put down
+   * for it */
+  bool posted = false;
 
   [[nodiscard]] bool alive() const { return doing != Doing::dead; }
 
@@ -317,7 +335,8 @@ struct Person {
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
     visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.judgment,
-          self.carried, self.nextWood, self.gaveUp, self.levels, self.role);
+          self.carried, self.nextWood, self.gaveUp, self.levels, self.role, self.litter, self.round,
+          self.posted);
   }
 };
 /** Forgets someone's way, and how it was going */
@@ -761,6 +780,13 @@ private:
   Next towards(Person& person, std::uint32_t number);
   /** Once they're done with a goal or have given up, they take back the ladders they left around it */
   Next tidyUp(Person& person, std::uint32_t number);
+  /** Remembers what someone has just put down on their way, if they're to take it back, which is all that's
+   * above ground. Below it a tile looks like it was always there, and a ladder is mostly the way out of a
+   * pit, that others need too. */
+  void litterWith(Person& person, Point at);
+  /** Has someone with nothing to do take back the last of what they put down to get somewhere. What's in a
+   * part of a structure by now stays, whoever else uses the rest. */
+  void tidyWay(Person& person, std::uint32_t number);
   /** A ladder in a room being built that they could use again, which nobody is on, and not the one in a
    * column
    */
