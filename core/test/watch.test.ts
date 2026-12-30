@@ -7,18 +7,18 @@ import { Watch, holds } from '../../src/watch.ts';
 
 const core = await loadCore(readFileSync(new URL('../build/wasm/core.wasm', import.meta.url)));
 
-/** Told to dig straight down, which changes the land */
+/** Told to dig down beside the chest, which changes the land */
 function digging (): Sim {
   const sim = core.start(1n);
   const { x, y } = sim.person(1)!.at;
-  for (let deep = 1; deep <= 4; deep++) sim.order({ tick: 1, person: 1, kind: 'dig', x, y: y + deep });
+  for (let deep = 1; deep <= 4; deep++) sim.order({ tick: 1, person: 1, kind: 'dig', x: x + 1, y: y + deep });
   return sim;
 }
 
 test('chunks are sent once, from the middle out, and again only when they change', () => {
   const sim = digging();
   const { x, y } = sim.person(1)!.at;
-  const [chunkX, chunkY] = [Math.floor(x / 32), Math.floor((y + 1) / 32)];
+  const [chunkX, chunkY] = [Math.floor((x + 1) / 32), Math.floor((y + 1) / 32)];
   const watch = new Watch(sim);
   assert.deepEqual([...watch.news()], []);
   const area = { left: chunkX - 2, top: chunkY - 1, wide: 5, tall: 3 };
@@ -32,7 +32,7 @@ test('chunks are sent once, from the middle out, and again only when they change
   sim.tick(7); // as long as the first tile takes
   const changed = [...watch.news()];
   assert.deepEqual(changed.map(piece => [piece.x, piece.y]), [[chunkX, chunkY]]);
-  const at = (y + 1 - chunkY * 32) * 32 + x - chunkX * 32;
+  const at = (y + 1 - chunkY * 32) * 32 + x + 1 - chunkX * 32;
   assert.notEqual(first[0].front[at], 0);
   assert.equal(changed[0].front[at], 0);
   assert.deepEqual([...watch.news()], []);
@@ -90,7 +90,7 @@ test('everyone in the chunks being watched is sent, with the chest, and nobody e
   const join = { tick: 1, person: 0, kind: 'join' } as const;
   sim.order({ ...join, x: x + 1, y });
   sim.order({ ...join, x: x + 200, y: y - 100 });
-  sim.order({ tick: 1, person: 1, kind: 'dig', x, y: y + 1 });
+  sim.order({ tick: 1, person: 1, kind: 'dig', x: x + 1, y: y + 1 });
   sim.order({ tick: 1, person: 1, kind: 'unload', x: 0, y: 0 });
   const watch = new Watch(sim);
   assert.deepEqual(readCrowd(watch.crowd()), { people: [], chest: undefined });

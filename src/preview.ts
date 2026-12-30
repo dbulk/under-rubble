@@ -18,7 +18,7 @@ export function whyNot (why: Refusal, { person, kind, material }: Aimed): string
     case 'large': return `it can be at most ${LONGEST_SIDE} wide and ${LONGEST_SIDE} tall.`;
     case 'far': return 'that is outside the world.';
     case 'solid': return 'it is solid there.';
-    case 'chest': return 'it would cover the main chest.';
+    case 'chest': return kind === 'dig' ? 'the main chest stands on it.' : 'it would cover the main chest.';
     case 'role': return 'there is no such role.';
   }
 }

@@ -176,7 +176,7 @@ TEST_CASE("told to walk to a tile in mid-air, they pass through it once and carr
 
 TEST_CASE("digging takes the time that the tile does") {
   Sim sim(1);
-  const auto under = ground(1, 0);
+  const auto under = ground(1, 1); // as the chest stands on the one under them
   sim.order({1, 1, Kind::dig, under});
   run(sim, 6);
   CHECK(sim.land().front(under.x, under.y) == Tile::earth);
@@ -186,8 +186,9 @@ TEST_CASE("digging takes the time that the tile does") {
 
 TEST_CASE("they fall into a hole dug under them, and fill it again to get back up") {
   Sim sim(1);
-  const auto start = miner(sim).at;
-  for (auto deep = 0; deep < 4; ++deep) sim.order({1, 1, Kind::dig, {0, start.y + 1 + deep}});
+  const auto start = above(ground(1, 6)); // away from the chest
+  sim.order({1, 1, Kind::walk, start});
+  for (auto deep = 0; deep < 4; ++deep) sim.order({1, 1, Kind::dig, {start.x, start.y + 1 + deep}});
   settle(sim);
   CHECK(miner(sim).at.y >= start.y + 4);
   sim.order({sim.now() + 1, 1, Kind::walk, start});
@@ -212,7 +213,7 @@ TEST_CASE("jobs are done in the order they came, and stop drops them all") {
 
 TEST_CASE("stopping in the middle of a dig leaves the tile whole") {
   Sim sim(1);
-  const auto under = ground(1, 0);
+  const auto under = ground(1, 1); // as the chest stands on the one under them
   sim.order({1, 1, Kind::dig, under});
   sim.order({4, 1, Kind::stop, {}});
   run(sim, 50);

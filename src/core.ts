@@ -83,7 +83,7 @@ const NEED_NAMES = Object.keys(NEEDS) as Need[];
 
 /** What someone does by themselves, in the order of their numbers in core/src/orders.hpp. core/src/roles.hpp has what each
  * cares about. */
-export const ROLES = ['none', 'builder', 'miner'] as const;
+export const ROLES = ['none', 'builder', 'miner', 'farmer'] as const;
 export type Role = typeof ROLES[number];
 
 /** Why an order can't be done, in the order of their numbers in core/src/orders.hpp, which says what each means */

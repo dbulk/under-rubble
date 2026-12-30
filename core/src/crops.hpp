@@ -21,6 +21,13 @@ constexpr std::uint32_t ripeIn(std::uint64_t seed, std::int32_t x, std::int32_t 
   return least + static_cast<std::uint32_t>(below(roll(seed, Purpose::crops, x, y, tick), more + 1));
 }
 
+/** How many people 100 columns of field feed, which is what farmers go by to tell how many they need. It's
+ * what was measured, with the time that ripe grain waits for someone. */
+inline constexpr std::uint32_t feeds = 170;
+/** How much more than everyone eats they aim for, in percent, so that a steady town slowly fills its chest.
+ * Dave chose that there's some, and this much is a first guess. */
+inline constexpr std::uint32_t toSpare = 25;
+
 /** Columns to look for more in when someone gets seed, which is the rest of the patch they're at */
 inline constexpr std::int32_t samePatch = 8;
 

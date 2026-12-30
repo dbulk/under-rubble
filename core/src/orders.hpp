@@ -22,7 +22,7 @@ inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can 
 
 /** What someone does when they've seen to their needs and were told nothing else. roles.hpp has what each
  * cares about. Saves hold these: add to the end. */
-enum class Role : std::uint8_t { none, builder, miner };
+enum class Role : std::uint8_t { none, builder, miner, farmer };
 /** What it's called. ROLES in src/core.ts has to say the same, in the same order, which test/wasm.test.ts
  * checks. */
 constexpr std::string_view nameOf(Role role) {
@@ -30,10 +30,11 @@ constexpr std::string_view nameOf(Role role) {
   case Role::none: return "none";
   case Role::builder: return "builder";
   case Role::miner: return "miner";
+  case Role::farmer: return "farmer";
   }
   return {};
 }
-constexpr Role lastOf(Role) { return Role::miner; }
+constexpr Role lastOf(Role) { return Role::farmer; }
 
 /** What someone outside asks for, which is all that a replay needs besides the seed */
 struct Order {
@@ -210,8 +211,8 @@ constexpr Order::Kind lastOf(Order::Kind) { return orderKinds.back().kind; }
 /** Why an order can't be done, as far as can be told before anyone tries. Late is for a tick that has been,
  * unknown is no kind of order there is, person is for nobody there is, and material is one that's no use for
  * it. Small is with no room for what goes in it, large is over longestSide, and far is outside the world.
- * Solid is for someone to join inside the ground, chest is to build over the main chest, and role is one
- * there isn't. */
+ * Solid is for someone to join inside the ground, chest is to build over the main chest or dig out what it
+ * stands on, and role is one there isn't. */
 enum class Refusal : std::uint8_t {
   none,
   late,

@@ -533,6 +533,8 @@ private:
    * aren't hashed or saved. */
   std::unordered_map<Place, std::vector<std::uint32_t>, World::Spread> goalsIn;
   std::set<std::uint32_t> unmet;
+  /** How many columns of field there are in all of them, kept up in the same way */
+  std::uint32_t fieldColumns = 0;
   /** Who has chosen each place to meet a need at, by its x and y. They may be done with it, which othersAt()
    * looks into. It goes by their jobs, so it isn't hashed or saved. */
   std::map<std::pair<std::int32_t, std::int32_t>, std::vector<std::uint32_t>> keptFor;
@@ -644,6 +646,14 @@ private:
   std::uint32_t shortOf(const Care& care);
   /** The same as a number of things, such as beds */
   std::uint32_t missingOf(const Care& care);
+  /** What someone could start on for something that their role cares about, one part after another. None if
+   * there's nowhere to, or they're to wait. */
+  std::vector<Job> startFor(const Person& person, const Care& care);
+  /** The next field to add: the nearest place to the chest for one that's level and that nobody uses */
+  std::vector<Job> newField(const Care& care);
+  /** Whether a field somewhere would be in the way of anything of the society's, or have no room to get past
+   */
+  [[nodiscard]] bool isFieldCrowded(const Job& field) const;
   /** The next parts to add for some more of what a role cares about, one after another: a floor on a tower,
    * or the first of a new one. It's the one that's quickest to get to from the chest, of those that are
    * ready to start and that so many more would need anyway. None if they're to wait for one. */
@@ -928,6 +938,10 @@ private:
   std::optional<Point> towardsTrees(Point from);
   /** Whether someone gathering wood is still on their way to such ground */
   bool isLooking(const Person& person);
+  /** How long what's in a tile takes to dig, by hand and in the light, or 0 if it can't be. Nobody digs what
+   * the main chest stands on, as it can't be moved, and nobody could eat from it without a floor there. */
+  std::uint32_t digsIn(Point at);
+  [[nodiscard]] bool isUnderChest(Point at) const { return at == Point{home.x, home.y + 1}; }
   /** Whether there's something solid there that can be dug */
   bool canDig(Point at);
   /** Makes sure that someone gathering wood is after a tree that's there, or if it's to build with, on their

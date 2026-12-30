@@ -24,8 +24,7 @@ Food comes first. On 28 December 2026 Dave asked for more to do with food, no mo
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
-1. **Crops and farmers.** Crops are planted, grown and harvested, as trees are, and are a much better way to meet hunger than fruit. The crop is there, by order: see "Grain" in [how it works](how-it-works.md). Farmers are the third role, and the test of whether roles are a system: another entry, and no change to how anyone chooses. If it takes one, fix that first. A field is a goal by now, by order: see "Fields" there. What Dave settled is under "Food, woods and losing" in the plan. Done when a crowd too big for its woods goes hungry with too few farmers, and more of them fixes it. Each of these is about one PR:
-   - The role, which adds fields by how much food is missing, and sees to those that are ripe. Until then a field that's ripe waits for another order. Dave has settled how wide they are and how much food to aim for.
+1. **Crops and farmers.** Crops are planted, grown and harvested, as trees are, and are a much better way to meet hunger than fruit. The crop is there: see "Grain" in [how it works](how-it-works.md). Farmers plant and harvest fields: see "Farmers" there. What Dave settled is under "Food, woods and losing" in the plan. What's left:
    - Trees near the town, looked after by farmers, who only plant them, in gaps, once food is seen to. With 30 people, 10 of them builders, the 32 trees within 128 columns of the chest are down to 5 or 6 after 10 minutes, and then 15 to 19 from half an hour on, over 12 seeds. Plank towers make no difference to that. Done when there are about as many after an hour as at the start.
 2. **Cooking, and then hunting.** Cooked food is better than raw. Cooking could use coal, which miners bring, and needs no animals, so it can come first. The core has no animals yet, so hunting is several PRs: break it up when it's next, once Dave has settled what there is to hunt and who does it.
 3. **Nobody goes through everyone.** Dave asked on 29 December 2026 for scale to be kept in mind always. What anyone does may cost what's near them, and never what's in the whole world: people, homes, beds or changed tiles. With 10,000 people who each make a home, a tick takes half a second, and most of that is `Sim::isLoose`, which goes through everyone's jobs for each tile that someone looks at. These still do it too:
@@ -91,7 +90,8 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 Only what's worth fixing for its own sake. Rare failures at doing what they're told don't go here, unless they stop an item above.
 
 - Nothing falls yet: a ladder, the chest and the top of a tree stay up when what holds them is dug.
-- Someone starving walks past ripe grain that's still standing. They should harvest it, and with that it's food they can see.
+- Someone starving walks past ripe grain that's still standing. They should harvest it, and with that it's food they can see. So does a hungry farmer on the way to a ripe field, who goes a long way for fruit first.
+- With few wild patches near by, fields are planted slowly, as others take the first harvests from the chest to eat before farmers can plant more with them. In 1 of 6 seeds that's when most people starve.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
 - Before the first release, keep a copy of a saved world that can't be used, as the prototype does, and let a world be saved to a file.

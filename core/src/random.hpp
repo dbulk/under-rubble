@@ -21,7 +21,8 @@ enum class Purpose : std::uint8_t {
   fruit,
   towers, // how wide and high a pair is, and the like
   crops,
-  wild // where grain grows by itself
+  wild,  // where grain grows by itself
+  fields // how wide one is
 };
 
 /** SplitMix64's mixing: every bit of the result depends on every bit given */

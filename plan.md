@@ -74,6 +74,7 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
   - Farmers add fields until there's enough for everyone and a quarter more, so that a steady town slowly fills its chest, and growing fast still uses it up. Dave, 30 December 2026. The quarter is a first guess.
   - Food comes before trees. They plant trees only when no field is ripe or missing. Dave, 30 December 2026.
   - They only plant trees, and whoever needs wood cuts it. They keep about as many near the chest as the land began with, in gaps that no tower or field needs, nearest first, and not in a grove. Dave, 30 December 2026.
+  - Farmers count a column as feeding 1.7 people, which is what was measured, or most of that quarter would be gone. That is Claude's part.
   - Hungry people may eat the seed, and then wild plants are the slow way back.
   - Farmers also plant trees near the town, and a lot of them, as crowds use them up fast. Once there's grain, trees are mostly for wood, and later there will be tools that don't need it.
 - **The population grows.** A game never starts with hundreds of people at once, so it's fine that a sudden crowd of 500 starves. Dave, 29 December 2026.
@@ -100,6 +101,7 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
 - **Miners bring what builders ask for first,** and then some of everything, with rarer materials counting for more. Dave, 29 December 2026, who said maybe to the last part.
 - **Building** makes places, such as rooms, shafts and halls, which fit the ground they're in.
 - **Walls aren't broken lightly.** Nobody is forbidden to dig through a finished house, but they do it only when going around would take far too long, and builders mend it. Dave settled this on 28 December 2026. At first he wanted no special protection, and later that day fewer broken walls.
+- **Nobody digs out what the main chest stands on,** as long as there's just one and it can't be moved. Dave, 30 December 2026.
 - **Houses have ways through.** They tend to have a door on both sides, or even a way in above and below, so that people pass through and not around or through the walls. Dave, 28 December 2026.
 - **Ant soup,** where everyone is busy and nothing comes of it, is how a badly managed society fails. You must be able to see why, and good management must reliably avoid it. Otherwise it's a bug.
 - **The world remembers:** ruins, named places, family trees, and old tunnels dug for a reason.
@@ -176,6 +178,7 @@ Dave decides these. Move each into the design above once it's settled.
 - Which new materials are there, how deep, and what is each for? Coal is for torches, as in the prototype, and could be for smelting ore too. Needed for the game.
 - Are the numbers for sleep and hunger right? How fast people tire, how much slower they work, and how much better each way to sleep is are first guesses, all in `core/src/needs.hpp`. Dave settled only that each way is better than the next.
 - Do they die of no sleep? Dave said maybe. Of hunger they do.
+- How many people should one farmer feed? The first guess was 5, but as they only plant and harvest, one feeds about 60 and is busy for half the time. So a town needs only one or two, and whoever has more has them stand idle. Claude's suggestion is to leave it until they look after trees too, and then to make the work take longer if one is still enough.
 - The one chest is temporary, Dave said on 28 December 2026. What comes next is open. With it, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Ways are mended now, for those with ladders, and trips still take 57% of their time. Claude's suggestion is a place deep down with beds and a second chest, as the first thing that builders improve.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.

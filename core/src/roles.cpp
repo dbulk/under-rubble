@@ -3,6 +3,7 @@
 // they don't all run at the same thing.
 #include "roles.hpp"
 
+#include "crops.hpp"
 #include "generate.hpp"
 #include "goals.hpp"
 #include "random.hpp"
@@ -139,6 +140,11 @@ std::uint32_t Sim::missingOf(const Care& care) {
     return now.people - std::min(has, now.people);
   }
   case Care::What::ores: return living; // there's never enough
+  case Care::What::food: {
+    // One that's still to be planted or that someone gave up on counts too, or they'd start another
+    const auto wanted = living + (living * toSpare + 99) / 100;
+    return wanted - std::min(fieldColumns * feeds / 100, wanted);
+  }
   }
   return 0;
 }
@@ -336,13 +342,60 @@ std::vector<Job> Sim::growth(const Care& care, std::uint32_t missing) {
   return {};
 }
 
+bool Sim::isFieldCrowded(const Job& field) const {
+  return std::ranges::any_of(roles::builder, [&](const Care& care) {
+    // As far as the stairwell of the widest that could be too near
+    const auto margin = furthestApart + care.largest.wide + 4;
+    const auto [x, y] = field.corner;
+    const auto near = goalsNear({x - margin, y - 2}, {x + field.size.wide + margin, y + 2});
+    return std::ranges::any_of(near, [&](auto which) {
+      const auto& goal = shared[which].goal;
+      return goal.clashes(field) ||
+             (!goal.isField() && crowds(goal, field.corner, field.size, world.from(), care));
+    });
+  });
+}
+
+std::vector<Job> Sim::newField(const Care& care) {
+  for (auto away = clearOfChest; away <= furthestSite; ++away) {
+    for (const bool right : {true, false}) {
+      const auto near = right ? home.x + away : home.x - away;
+      const auto more = care.largest.wide - care.smallest.wide + 1;
+      const auto wide = care.smallest.wide + below(roll(world.from(), Purpose::fields, near, 0), more);
+      const auto corner = cornerAt(right ? near : near - wide + 1, {wide, 1});
+      if (!corner) continue;
+      const Job field{.kind = care.goal,
+                      .at = *corner,
+                      .material = care.materials.front(),
+                      .corner = *corner,
+                      .size = {wide, 1}};
+      bool earthy = true;
+      for (auto x = corner->x; x < corner->x + wide; ++x)
+        earthy &= world.front(x, corner->y + 1) == Tile::earth;
+      if (earthy && !isFieldCrowded(field)) return {field};
+    }
+  }
+  return {};
+}
+
+std::vector<Job> Sim::startFor(const Person& person, const Care& care) {
+  switch (care.what) {
+  case Care::What::beds: return growth(care, missingOf(care));
+  case Care::What::ores: return mining(person);
+  case Care::What::food: return newField(care);
+  }
+  return {};
+}
+
 std::optional<Job> Sim::unfinished(const Person& person) {
-  std::vector<std::pair<std::uint32_t, const Job*>> found;
+  // Ripe fields come before those that are still to be planted, as the seed for them comes from there
+  std::vector<std::pair<std::pair<bool, std::uint32_t>, const Job*>> found;
   for (const auto which : unmet) {
     const auto& each = shared[which];
     if (ticks < each.from || !seesTo(person.role, each.goal.kind)) continue;
     if (const auto* below = partBefore(each.goal); below != nullptr && !below->done()) continue;
-    found.emplace_back(stepsLeft(person.at, wayIn(each.goal)), &each.goal);
+    found.emplace_back(std::pair(each.goal.isField() && !each.broken, stepsLeft(person.at, wayIn(each.goal))),
+                       &each.goal);
   }
   std::ranges::stable_sort(found, std::ranges::less{}, [](const auto& each) { return each.first; });
   if (found.empty()) return std::nullopt;
@@ -379,7 +432,7 @@ void Sim::takeOn(Person& person, std::uint32_t number) {
   }
   std::ranges::stable_sort(wanted, std::ranges::greater{}, [](const auto& each) { return each.first; });
   for (const auto& [much, care] : wanted) {
-    const auto parts = care->what == Care::What::ores ? mining(person) : growth(*care, missingOf(*care));
+    const auto parts = startFor(person, *care);
     for (const auto& part : parts) {
       if (part.isGoal()) {
         pursue(person, number, part);
