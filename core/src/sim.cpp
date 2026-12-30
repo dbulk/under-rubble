@@ -39,7 +39,8 @@ constexpr std::int32_t groundMoves = 8;     // rows up or down, to look for one 
 constexpr std::int32_t plantingReach = 6;   // columns from the tree they cut
 constexpr std::uint32_t fruitToTake = 2;    // from the chest, to plant when going for wood
 constexpr std::int32_t highestOver = 64;    // rows over what fell, to look for the tree it's from
-constexpr std::uint32_t torchesToTake = 4;  // from the chest, to work by
+constexpr std::int32_t highestFill = 3;    // rows over the ground as it was made, to place a tile in the open
+constexpr std::uint32_t torchesToTake = 4; // from the chest, to work by
 constexpr std::uint32_t growAgain = 30 * ticksPerSecond;    // ticks until what was planted tries again
 constexpr std::uint32_t betweenWood = 120 * ticksPerSecond; // ticks between trips for it
 constexpr std::uint32_t tryAgain = 5 * 60 * ticksPerSecond; // ticks before anyone goes back to a failed goal
@@ -91,7 +92,7 @@ bool floorsFrom(World& world, Point from, Point hole) {
 /** Done with their first job, or it can't be done */
 void drop(Person& person) {
   // What they were to take back is always a tile to dig
-  if (person.jobs.front().kind == Job::Kind::dig) person.round = 0;
+  if (person.jobs.front().kind == Job::Kind::dig) person.tidying = false;
   person.jobs.pop_front();
   startOver(person);
 }
@@ -931,7 +932,7 @@ void Sim::fell(Person& person, std::uint32_t number, Point cut) {
 void Sim::lower(Person& person, std::uint32_t number, Point dug) {
   // What's meant to stay may be joined to it, and only comes down with it if they were told to
   const auto& job = person.jobs.front();
-  const bool all = job.kind == Job::Kind::dig && job.part == Job::Part::work && person.round == 0;
+  const bool all = job.kind == Job::Kind::dig && job.part == Job::Part::work && !person.tidying;
   for (const auto way : {-1, 1}) {
     for (auto y = dug.y + way; world.front(dug.x, y) == Tile::ladder && person.carried.hasRoom(Tile::ladder);
          y += way) {
@@ -1368,13 +1369,31 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   const bool digs = job.digs();
   bool into =
       kind == Job::Kind::walk || needFor(kind).has_value(); // the tile itself, and not just next to it
-  if (!digs) {
-    auto open = search.find(world, person.at, target, [&](Point at) {
-      if (places) return placesFrom(world, at, target, material);
-      return into ? at == target : stands(world, at) && reaches(world, at, target);
-    });
+  // With no way there, whoever is above ground walks as far as they can before they make the rest of it.
+  // Below it that's mostly a dead end, and they'd rather dig from where they are. And only to somewhere
+  // closer than they've been, or they could go back and forth.
+  const bool outside = world.back(person.at.x, person.at.y) == Tile::air;
+  Search::Closest closest{.within = std::min(person.closest, stepsLeft(person.at, target))};
+  const auto goCloser = [&] {
+    person.closest = closest.within;
+    return std::move(closest.path);
+  };
+  const bool tree = kind == Job::Kind::gather && !hole && (!job.finds() || material == Tile::trunk);
+  if (!digs || tree) {
+    auto open = search.find(
+        world, person.at, target,
+        [&](Point at) {
+          if (places) return placesFrom(world, at, target, material);
+          return into ? at == target : stands(world, at) && reaches(world, at, target);
+        },
+        true, outside ? &closest : nullptr);
     person.making = false;
     if (open) return open;
+  }
+  if (person.tidying && job.part == Job::Part::work) return std::nullopt;
+  if (tree && !closest.path.empty()) return goCloser();
+  bool intoMine = false;
+  if (!digs) {
     // Nor is anything they pick up along the way worth digging for, but they may climb
     if (places || (kind == Job::Kind::pick && job.part == Job::Part::need)) {
       const auto willDo = [&](Point at) {
@@ -1386,6 +1405,7 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     if (const auto way = nearestWay(person)) {
       target = *way;
       into = true;
+      intoMine = true;
     }
   }
   person.making = true;
@@ -1455,8 +1475,6 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
                                 (each.isField() || world.changedBy(at.x, at.y) != 0 || isDoor(wayIn(each)));
                        });
     const bool holding = takes > 0 && std::ranges::contains(footings, at);
-    // For the sake of tidying up they'd rather leave it
-    if (built && person.round > 0) return 0U;
     return built || holding ? takes + mending : takes;
   };
   const auto willDo = [&](Point at) {
@@ -1472,6 +1490,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   // someone else is, if it's near. From further away they may be gone by the time it matters.
   // Nor in a room that's done, as nobody would dig it out again, unless they've no other way home at all.
   const auto free = [&](Point at) {
+    // In the open they fill holes and cross small gaps, and don't build up into the sky, which takes a ladder
+    if (world.back(at.x, at.y) == Tile::air && at.y < surface(world.from(), at.x) - highestFill) return false;
     const bool lost = goesUp && person.tries > patience;
     if (!lost && std::ranges::any_of(rooms, [&](const Job& each) {
           return each.left == 0 && each.covers(at) && !each.keeps(at);
@@ -1494,6 +1514,7 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   if (mends) {
     if (auto mended = search.mend(world, person.at, target, means)) return mended;
   }
+  if (!digs && !intoMine && !closest.path.empty()) return goCloser();
   return search.ahead(world, person.at, target, person.sight, means);
 }
 

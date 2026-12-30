@@ -284,8 +284,31 @@ struct Result {
   /** And how many fruit lie on the ground there, and are in the chest */
   std::uint64_t lying = 0;
   std::uint64_t stored = 0;
+  std::uint64_t beds = 0;
+  /** The first tick with a bed for everyone, or 0 */
+  std::uint64_t housed = 0;
+  /** Tiles and ladders that someone put down above ground, near the chest, and that aren't part of anything
+   */
+  std::uint64_t strays = 0;
   std::uint64_t hash = 0;
 };
+
+inline std::uint64_t straysIn(core::Sim& sim, std::int32_t near) {
+  auto& land = sim.land();
+  const auto [left, top] = sim.chestAt();
+  std::uint64_t strays = 0;
+  for (auto x = left - near; x <= left + near; ++x) {
+    for (auto y = top - near; y <= top + near; ++y) {
+      const auto what = land.front(x, y);
+      if (what != core::Tile::ladder && (!core::kind(what).solid || what == core::Tile::trunk)) continue;
+      if (land.changedBy(x, y) == 0 || land.back(x, y) != core::Tile::air) continue;
+      const bool isPart = std::ranges::any_of(
+          sim.goals(), [&](const core::Shared& each) { return each.goal.covers({x, y}); });
+      strays += isPart ? 0 : 1;
+    }
+  }
+  return strays;
+}
 
 /** Takes the same words as a run */
 inline std::optional<Result> make(std::span<const std::string_view> words) {
@@ -303,12 +326,17 @@ inline std::optional<Result> make(std::span<const std::string_view> words) {
     const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
     result.milliseconds.push_back(took.count());
     watcher.after(sim);
+    if (result.housed != 0 || sim.now() % core::ticksPerSecond != 0) continue;
+    const auto now = sim.society();
+    if (now.beds >= now.people) result.housed = sim.now();
   }
+  result.beds = sim.land().all(core::Tile::bed).size();
   result.counts = watcher.soFar();
   result.hauled = sim.chest().total();
   result.stored = sim.chest().count(core::Tile::fruit);
   result.hash = sim.hash();
   constexpr std::int32_t near = 160;
+  result.strays = straysIn(sim, near);
   for (auto x = sim.chestAt().x - near; x <= sim.chestAt().x + near; ++x)
     result.trees += sim.treeIn(x) ? 1 : 0;
   const auto first = core::World::placeOf(sim.chestAt().x - near, sim.chestAt().y - near);
@@ -342,6 +370,7 @@ inline void print(const Result& result) {
   std::println("died {}\nfirst-died {}", counts.died, counts.firstDied);
   std::println("slowed {}\ntrees {}\nlying {}", counts.slowed, result.trees, result.lying);
   std::println("hauled {}", result.hauled);
+  std::println("beds {}\nhoused {}\nstrays {}", result.beds, result.housed, result.strays);
   // Not the first, when they all arrive and the land around them is made
   const auto each = std::span(result.milliseconds).subspan(1);
   std::println("average-ms {:.5f}",

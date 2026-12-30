@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Busywork } from '../../src/busywork.ts';
 import { loadCore, readCrowd, type Order, type Sim } from '../../src/core.ts';
+import { joinCrowd, split } from '../../src/crowd.ts';
 import { Watch, holds } from '../../src/watch.ts';
 
 const core = await loadCore(readFileSync(new URL('../build/wasm/core.wasm', import.meta.url)));
@@ -106,27 +106,30 @@ test('everyone in the chunks being watched is sent, with the chest, and nobody e
   sim.free();
 });
 
-test('a crowd is kept busy, hauls what it digs, and does the same again from its orders alone', () => {
+test('a crowd that is split among the roles has as many of each, and does the same again from its orders alone', () => {
   const sim = core.start(1n);
   const orders: Order[] = [];
-  const work = new Busywork(sim, 40, order => { if (sim.order(order)) orders.push(order); });
+  joinCrowd(sim, 30, split(30), order => { if (sim.order(order)) orders.push(order); });
   const TICKS = 4000; // enough for a few trips each
-  let busy = 0;
-  for (let i = 0; i < TICKS; i++) {
-    work.give();
-    sim.tick();
-    for (let number = 2; number <= 41; number++) {
-      if (sim.person(number)!.doing !== 'nothing') busy++;
-    }
-  }
-  assert.ok(busy / TICKS / 40 > 0.9, `busy ${busy / TICKS / 40}`);
+  sim.tick(TICKS);
   const { people, chest } = readCrowd(sim.crowd(-20, -20, 40, 40));
-  assert.equal(people.length, 41);
-  assert.ok(chest !== undefined && chest.holding > 40 * 45, `hauled ${chest?.holding}`);
+  assert.equal(people.length, 31);
+  assert.equal(sim.person(1)!.role, 'none');
+  for (const role of ['builder', 'miner', 'farmer']) assert.equal(people.filter(each => each.role === role).length, 10);
+  assert.ok(chest !== undefined && chest.holding > 100, `brought ${chest?.holding}`);
   const again = core.start(1n);
   for (const order of orders) again.order(order);
   again.tick(TICKS);
   assert.equal(again.hash(), sim.hash());
   sim.free();
   again.free();
+});
+
+test('a crowd with no roles is idle', () => {
+  const sim = core.start(1n);
+  joinCrowd(sim, 6, [], order => { sim.order(order); });
+  sim.tick(1000);
+  assert.equal(sim.person(7)!.role, 'none');
+  assert.equal(readCrowd(sim.crowd(-20, -20, 40, 40)).chest?.holding, 0);
+  sim.free();
 });

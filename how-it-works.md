@@ -4,7 +4,7 @@ What the simulation does today, and how good it is at it: reference for whoever 
 
 ## The land and getting around
 
-- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. Each step of a way says how it's made, and nothing works that out from where it goes (`How` in `core/src/paths.hpp`). What can be stood on and walked through is `stands` and `blocked`, there too. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`). That lifts everyone standing there. With ladders they go straight up instead, which leaves the way open for anyone. What they put down above ground they take back later (see "No litter").
+- The land is made in chunks from the seed, endless to both sides, with a floor. Digging and building change it. It ticks 20 times a second, with miners in it who walk, dig, unload and place what they carry by order, and dig towards what's buried by looking a little way ahead at a time, 12 tiles for now, though each miner has their own `sight` (`core/src/tunnel.cpp`). They give up when they stop getting closer. To walk or unload with no open way they make one the same way. Each step of a way says how it's made, and nothing works that out from where it goes (`How` in `core/src/paths.hpp`). What can be stood on and walked through is `stands` and `blocked`, there too. As well as digging steps, they place what they carry, under themselves to rise or turn around, or ahead to cross a drop. They rise only where steps cost more, as it fills in the way behind them (`closing` in `core/src/tunnel.cpp`). That lifts everyone standing there. With ladders they go straight up instead, which leaves the way open for anyone. In the open they fill holes and cross small gaps, but place no tile more than 3 rows over the ground as it was made (`highestFill` in `core/src/sim.cpp`), so to go up they need a ladder. And with no open way, whoever is above ground walks to the closest they can get before they make the rest of it (`Search::Closest`), unless a few ladders would mend a whole way. Someone after a tree does the same, where they used to tunnel straight at it, even under a tower. Below ground they dig from where they are: walking closer first there made a crowd haul 7% less, and with it only in the open that's 3%. What they put down above ground they take back later (see "No litter").
 - **Climbing.** Up a bare wall, with something solid right beside them, they climb with no ladder at 30 ticks a tile (`scaling` in `core/src/paths.hpp`), and go all the way to somewhere to stand, as they'd fall if they stopped. The way finding weighs it against digging: in earth steps are mostly quicker, and in stone climbing is. Going to eat with no pickaxe, they count digging at what it takes by hand and place nothing, so they mostly climb. Without that someone 150 deep starved, and with it but still placing tiles, they filled in what others had cleared. A crowd of diggers with no ladders hauls about 8% less in the first 3 minutes than when nobody could climb, and 3% less after 13.
 - With a ladder on them, they mend a way that's there before they dig a new one: a second search, through what's open, that can also place ladders and a few tiles to cross gaps (`mend` in `core/src/tunnel.cpp`). They look for one when they set off, when something is wrong with the way they're on, and every 64 steps closer. Without ladders they don't, as it was tried and made nothing better. The gaps are mostly where a way crosses a cave or someone else's staircase. Filling one with tiles closes the way they came by, so by their third trip nearly everyone was cut off. Two staircases that cross can't both be climbed without a ladder.
 - A ladder is a tile that can be stood on, climbed and walked through. Miners use any that are there. An order to dig any part of one takes all of it down, as far as there's room for it, and `clear` leaves it, as it may be the way out. They keep up to 2 slots of ladders on a trip to make room, which leaves space for a pickaxe, what the next one takes, and food, and leave them all in the chest when told to unload. `give` puts 10 of any material in a bag, from nowhere, for testing.
@@ -43,7 +43,16 @@ What the simulation does today, and how good it is at it: reference for whoever 
 
 - **Not all alike.** What a pair is like goes by the seed and the column of its stairwell (`pairBy` in `core/src/roles.cpp`), so nothing keeps it. Each tower is 3 to 7 wide inside and meant to be of earth, stone or planks. The floors of a pair are all 3 or all 4 high, as both use the same ladder, and it keeps 4 to 8 columns free beside it. Builders get earth and wood by themselves. A floor is only started in stone if the chest has enough for all of it, after what others are building with (`Sim::materialFor`), and is of earth if not. So with no miners there are no stone towers, and nobody waits for any. If the stone runs out partway, whoever is on it waits at the chest like anyone else.
 - **What that costs.** With 30 people, 10 or 30 of them builders, everyone had a bed after 27 minutes on average over 48 seeds, where it was 26 with all of them alike. In 1 of 144 runs of an hour 4 people starved, and before that nobody did. In a room 3 wide, ladders that were left behind could take up all the room for the bed. So with no spot for a thing, those ladders come down first (`has` in `Sim::addLack`).
-- **No litter.** Everyone remembers the last 100 tiles and ladders they put down above ground to get somewhere (`Person::litter`), which is where there's open sky behind. Once they've nothing to do, and before they take on anything new, they take them back, the last first (`Sim::tidyWay` in `core/src/goals.cpp`). What's in a part of a structure by then stays. If what they came by is gone they make a way there, but never through anything built, and up to three rounds of that, as they put down more on the way. Someone last told to walk somewhere or to stop stays put, on whatever they put down for it. When they plan a way, what they'd have to take back counts for 24 ticks more (`takingBack` in `core/src/tunnel.cpp`), so they put down less to begin with. What the dead put down stays. Over 12 seeds, before towers differed, an hour after 30 people start, there are 2 or 3 stray tiles above ground with 5 or 30 builders, and 15 with 10 miners too, where it was 138 to 196, and hardly any ladders, where it was about 50. Everyone has a bed as soon as before, within a few minutes. At any moment about 9% of the beds have no open way to them, where it was 5%.
+- **No litter.** Everyone remembers the last 20 tiles and ladders they put down above ground to get somewhere (`Person::litter`), which is where there's open sky behind. Once they've nothing to do, and before they take on anything new, they take them back, the last first (`Sim::tidyWay` in `core/src/goals.cpp`). What's in a part of a structure by then stays, and so does what they can't walk to any more, which they forget. They never dig or build to tidy up: when they did, most of what they put down was for that. Someone last told to walk somewhere or to stop stays put, on whatever they put down for it. When they plan a way, what they'd have to take back counts for 24 ticks more (`takingBack` in `core/src/tunnel.cpp`), so they put down less to begin with. What the dead put down stays. An hour after they start, over 12 seeds, these are the stray tiles and ladders left in a town on average, and the minutes until there's a bed for everyone, in the middle one of the 12:
+
+  | farmers, builders, miners | strays before | now | minutes before | now |
+  |---|---|---|---|---|
+  | 2, 2, 7 | 9 | 2 | 12.5 | 11 |
+  | 2, 5, 23 | 23 | 16 | 21 | 21 |
+  | 2, 10, 10 | 9 | 6 | 18 | 16.5 |
+  | 0, 30, 0 | 6 | 5 | 27.5 | 25 |
+
+  At any moment about 9% of the beds have no open way to them, where it was 5%.
 - **Ladders that are meant to stay** only come down when someone is told to dig one, and not with another that's joined to them (`Sim::lower`).
 - **Up or along** goes by steps from the chest: a floor costs the columns to its tower and the rows up to it, times `climbing`, which is 100%. Builders list the cheapest floors, as many as there are beds missing, and take the first that's ready to start, so other people's are left to them. With none ready they wait. So a town is as wide as the beds that are missing call for from the start, and highest by the chest. A pair goes on ground that's level to within a row, and trees there are cut. Nothing is planted where one stands or is still to go (`Sim::isBuiltUp`).
 - **How that does,** from when they were all alike. With 30 people over 6 seeds, everyone had a bed after 22 to 55 minutes with 30 builders, and 18 to 27 with 5. When each home stood by itself that was 6 to 31, and 13 to 27. In 3 hours nobody died either way, and as many trees were left near the chest. A tower gets one floor at a time, so many more builders hardly help: 300 of them had about 30 beds after 24 minutes.
@@ -103,59 +112,63 @@ What the simulation does today, and how good it is at it: reference for whoever 
 - Step 1, the core, is done. `/core.html` runs the simulation in a web worker, `src/core-worker.ts`, and shows any part of the world. It's sent only the chunks on screen, and only when they change (`src/watch.ts`), and looking never makes or keeps anything in the simulation. Each chunk lists who is in it (`core/src/presence.hpp`), so everyone on screen is drawn, with the chest. The panel beside it gives anyone any order, from buttons made from `ORDERS` in `src/core.ts` (`src/order-form.ts`), so a new kind shows up there by itself. Most kinds share a button, by the groups in `src/core-page.ts`: a new goal belongs under build, and a single step under steps, so that the bar stays short. It can pause, go on a tick at a time, and play faster, up to as fast as it goes, and draws the chosen miner's jobs and path (`src/plan.ts`, from `sim_plan`), and can follow them (`src/miner-panel.ts` is the panel about them). Their bag is drawn as its slots, and what's in the main chest by material (`src/slots.ts`, from `sim_carried` and `sim_chest`).
 - The kinds of order, and what each takes, are defined in `core/src/orders.hpp`. A new one goes there, in `ORDERS` in `src/core.ts`, and in `Sim::obey`, and the tests or the compiler say so if one is missed. Each says there whether it takes a miner, a tile, a material and a size. `Sim::preview` says what would come of one without giving it: why it would be refused (`Refusal`, there too), and where the door would go. `/core.html` asks it about the order that's held, and draws all of what would be cleared or built, in red with the reason if it can't be (`src/preview.ts`). The largest is 64 by 64 for both, which six miners build in one to two hours of play. `clear` digs out a rectangle, which can be a shaft, a level tunnel or a room, a row at a time from the top, so that there's always a floor to stand on (`Job` in `core/src/sim.hpp`). Where there's a cave under the last row, they place the floor that's missing (`holeUnder` and `aim` in `core/src/sim.cpp`). With nothing to place they come back for it at the end, and if they still have nothing, take tiles from the walls or a low roof. On a trip to the chest from the middle of a room they keep a few tiles for it. They build in what they've cleared only when there's no other way home, and then go over the room again.
 - A world can be saved and carried on in either build, with `save` and `load` in `src/core.ts`. `/core.html` keeps one in the browser and carries on with it (`src/keeper.ts`), saved every 10 seconds and when the page is hidden or paused. It's saved in parts, so only the chunks that changed are written again. The game can use the same file. What's in each thing is listed once, in its `fields()`, for saving, loading and hashing (`core/src/fields.hpp`).
-- `npm run report` says whether a change made miners better. It has the crowd in `src/busywork.ts` dig in WebAssembly, and gives their orders to `lab report`, which counts what they do from outside the simulation (`Watcher` in `core/lab/report.hpp`).
+- `npm run report` says whether a change made people better at what they do. It has a crowd with roles (`src/crowd.ts`), 13 miners, 5 builders and 2 farmers unless it's told otherwise, play in WebAssembly, and gives their orders to `lab report`, which counts what they do from outside the simulation (`Watcher` in `core/lab/report.hpp`). It also counts beds, when there were enough, and stray tiles.
+- A new world in `/core.html` can start with more people, who are idle until they get a role, or are split among all the roles (`split` in `src/crowd.ts`, `roles=split` in the address). The first person is left out of that. Until 30 December 2026 those with no role were kept digging staircases, which is what the figures from before then are of.
 - A run in `/core.html` can be saved as a scenario, a JSON file of the seed and every order (`src/scenario.ts`, with its schema made from `ORDERS`), and played back there or in the lab, with `npm run scenario`, to the same hash. After a change to the rules an old one comes to a different hash, and says so. One with a kind of order that's gone is refused.
 - The game itself is still the TypeScript prototype, in `prototype/` with its tests, and doesn't use the C++. `src/main.ts` is what puts it in the release. Its rules and tests are there to learn from. Build nothing more on it.
 
 ## How it's going
 
-`npm run report` prints these again after a change, for the crowd that `src/busywork.ts` keeps digging, with pictures of what they made. These are from 28 December 2026, since starving kills and they leave for food in time, with no beds. Before that they dug 42996 tiles, with 14990 in the chest. Before grubs went they dug 44732 tiles, with 15520 in the chest, and going to sleep or for food took 0.1% of their time. Before they took fruit down with them 23% of what they ate was fruit, and they dug 42163 tiles, with 16006 in the chest. Over 10 seeds they dig 3% more than before and get 2% less to the chest, as food takes up a slot. Before fruit fell and was worth less they dug 42863 tiles, with 16118 in the chest. Before hunger and the dark they dug 52664 tiles, with 19293 in the chest, and before they slept 61691, with 22207. The ones with ladders below are from the day before, when there were no pickaxes yet. Replace them when a change makes a difference that's meant to last.
+`npm run report` prints these again after a change, with pictures of what they made. These are from 30 December 2026, with 13 miners, 5 builders and 2 farmers besides the first person, who is idle. Replace them when a change makes a difference that's meant to last.
 
 ```
-20 miners, 20 minutes of play                 seed 1    seed 2    seed 3    seed 4       all
-time on trips to the chest and back            42.4%     37.0%     42.1%     39.7%     40.3%
-  going home                                   27.0%     25.3%     30.1%     27.6%     27.5%
-  coming back                                  15.4%     11.7%     12.0%     12.1%     12.8%
-time on trips for wood                          8.1%      7.3%      6.7%      5.6%      6.9%
-time working                                   25.7%     25.8%     25.8%     27.1%     26.1%
-time asleep                                    13.0%     13.7%     12.6%     13.2%     13.1%
-time eating                                     3.7%      3.7%      3.7%      3.7%      3.7%
-time going to sleep or eat, or for food         4.3%      9.0%      5.7%      7.6%      6.6%
-time with nothing to do                         2.9%      3.6%      3.2%      3.1%      3.2%
+20 people, 20 minutes of play                 seed 1    seed 2    seed 3    seed 4       all
+time on trips to the chest and back            12.5%     12.6%     14.9%     12.8%     13.2%
+  going home                                    8.1%      7.1%      8.7%      7.5%      7.9%
+  coming back                                   4.5%      5.5%      6.2%      5.3%      5.4%
+time on trips for wood                         18.1%     19.1%     14.6%     17.7%     17.4%
+time working                                   28.7%     29.2%     31.0%     31.7%     30.1%
+time asleep                                     9.1%      9.6%      9.6%      9.4%      9.4%
+time eating                                     3.6%      3.4%      3.4%      3.4%      3.4%
+time going to sleep or eat, or for food         3.5%      4.2%      4.0%      4.3%      4.0%
+time with nothing to do                        24.6%     21.8%     22.6%     20.6%     22.4%
 
-of the time going home, digging                56.5%     54.8%     55.1%     57.5%     56.0%
-  moving                                       33.0%     35.0%     32.3%     32.3%     33.1%
-  placing                                       8.1%      8.4%     10.6%      8.0%      8.8%
+of the time going home, digging                18.7%     11.9%      3.4%     13.1%     11.6%
+  moving                                       79.1%     86.0%     95.0%     84.4%     86.3%
+  placing                                       1.8%      2.0%      1.3%      2.3%      1.8%
 
-trips home                                       162       146       128       146       582
-  by a way already open                         2.5%      0.0%      0.8%      1.4%      1.2%
-  by mending one, with 10 tiles or fewer        8.6%     13.7%      7.0%     10.3%     10.0%
-  given up on                                   0.0%      0.0%      0.0%      0.0%      0.0%
-tiles dug on each                               23.9      25.7      30.8      24.1      25.9
-tiles placed on each                            13.4      14.3      25.1      15.8      16.8
+trips home                                       110       104       115        99       428
+  by a way already open                        51.8%     58.7%     60.0%     54.5%     56.3%
+  by mending one, with 10 tiles or fewer       35.5%     28.8%     35.7%     28.3%     32.2%
+  given up on                                   2.7%      0.0%      0.0%      0.0%      0.7%
+tiles dug on each                                4.4       2.2       0.9       3.2       2.7
+tiles placed on each                             1.7       1.8       1.4       2.2       1.7
 
-tiles dug                                      11911     11972     11980     11840     47703
-  on the way home                              34.1%     33.5%     35.7%     32.1%     33.8%
-  lost                                         18.4%     18.7%     16.3%     18.0%     17.8%
-pickaxes made                                    107        81       107       121       416
-workbenches made                                  13        10        10         8        41
-fruit planted                                    113       102       102       106       423
-fruit eaten                                      123       129       127       132       511
-  that they had brought                        76.4%     65.9%     77.2%     72.0%     72.8%
-  tiles down they were with that                50.8      56.3      76.4      66.0      62.7
+tiles dug                                       5002      4278      3763      4135     17178
+  on the way home                               9.8%      5.6%      2.8%      7.8%      6.7%
+  lost                                          7.2%      2.5%      1.4%      2.8%      3.7%
+pickaxes made                                     20        20        21        23        84
+workbenches made                                  13         8        13        16        50
+fruit planted                                    217       191       224       220       852
+fruit eaten                                      151       132       140       155       578
+  that they had brought                        48.3%     43.2%     39.3%     32.3%     40.7%
+  tiles down they were with that                19.4      18.3      26.7      14.2      19.7
 starved                                            0         0         0         0         0
   the first, after so many minutes                 -         -         -         -         -
-trees within 160 tiles at the end                  9         8         8        13        38
-  fruit on the ground there                       24         8        13         4        49
-  fruit in the chest                               0         0         0         0         0
-work slowed by being tired and hungry          50.7%     52.9%     50.3%     50.5%     51.1%
-tiles in the chest                              4644      4673      3441      4105     16863
+trees within 160 tiles at the end                 37        31        30        24       122
+  fruit on the ground there                       21        22        29        16        88
+  fruit in the chest                              17         6        14         1        38
+work slowed by being tired and hungry          26.9%     26.1%     22.8%     23.3%     24.8%
+tiles in the chest                              1638      1861      1330      1376      6205
+beds                                              21        21        21        21        84
+  enough for all, after so many minutes         10.5      13.6      14.7      19.0      19.0
+stray tiles above ground                           3         2         1         1         7
 
-average tick, in ms                           0.0034    0.0033    0.0037    0.0032    0.0034
-worst tick, in ms                               0.58      0.42      0.44      0.26      0.58
+average tick, in ms                           0.0067    0.0093    0.0100    0.0122    0.0095
+worst tick, in ms                               3.74      1.76      4.07      5.10      5.10
 ```
 
-- **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it's another game. It's what to expect once they make them by themselves. All four seeds together, before and after they learned to mend:
+- **With ladders,** from `npm run report -- --ladders`, which gives everyone ten every 2 minutes, it was another game for the crowd that only dug, before there were roles. All four seeds together, before and after they learned to mend:
 
   | | before | after |
   |---|---|---|
@@ -168,5 +181,5 @@ worst tick, in ms                               0.58      0.42      0.44      0.
   | average tick for 1,000 miners, given 30 each | 0.16 | 0.19 |
 
 - **Crowds and their woods.** A crowd of 60 cuts nearly every tree within 15 minutes. Over an hour with three seeds, going to sleep or for food takes 24% of their time, and 20 of the 183 starve, the first after 33 minutes. With 20 miners for 20 minutes nobody does. In 12 worlds with no trees within 400 columns of the chest, a crew of 12 found others further out every time. Builders manage as before: 30 people who are each told to make a home of earth have 24 to 30 of them after 30 minutes.
-- **After an hour,** trips to the chest and back take 43% of the time with seed 1, and going to sleep or for food 11%, and 2 of 21 starve, from `npm run report -- --seeds 1 --minutes 60`.
+- **After an hour,** trips to the chest and back take 43% of the time with seed 1, and going to sleep or for food 11%, and 2 of 21 starve, for the crowd that only dug.
 - **A tick for 1,000 miners** is 0.12 ms on average, natively, which the report prints too, and 0.32 in WebAssembly. Just before #51, 10,000 took 2.2 ms on average in WebAssembly, and 29 at worst, not counting the first tick, when they all arrive.

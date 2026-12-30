@@ -3,22 +3,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
 import { IDBFactory } from 'fake-indexeddb';
-import { Busywork } from '../../src/busywork.ts';
 import { loadCore, type Order, type Sim } from '../../src/core.ts';
+import { joinCrowd, split } from '../../src/crowd.ts';
 import { keepNew, loadKept, type Kept } from '../../src/keeper.ts';
 
 const core = await loadCore(readFileSync(new URL('../build/wasm/core.wasm', import.meta.url)));
 const about = { seed: 1n, miners: 8 };
 const any = () => true;
 
-/** A crowd at work, and what it takes to have it carry on */
+/** A crowd at work, and what it takes to have it carry on. The first of them is given something to do each time, so
+ * that there are always new orders. */
 function crowd (sim = core.start(1n), orders: Order[] = [], joined = false) {
-  const busywork = new Busywork(sim, about.miners, order => { if (sim.order(order)) orders.push(order); }, joined);
+  const give = (order: Order) => { if (sim.order(order)) orders.push(order); };
+  if (!joined) joinCrowd(sim, about.miners, split(about.miners), give);
   const run = (ticks: number) => {
-    for (let i = 0; i < ticks; i++) {
-      busywork.give();
-      sim.tick();
-    }
+    give({ tick: sim.now() + 1, person: 1, kind: 'dig', x: orders.length, y: 26 });
+    sim.tick(ticks);
   };
   return { sim, orders, run };
 }

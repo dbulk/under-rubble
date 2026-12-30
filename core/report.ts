@@ -1,12 +1,12 @@
-// Shows whether miners are any better at what they do: how the crowd in /core.html spends its time, with several
-// seeds, and pictures of what they made. The crowd is ordered by src/busywork.ts, in the WebAssembly build, and then
-// the lab plays those orders again and counts, which also checks that both builds come to the same hash.
+// Shows whether people are any better at what they do: how a crowd with roles spends its time, with several seeds,
+// and pictures of what they made. They run in the WebAssembly build, and then the lab plays the same orders again and
+// counts, which also checks that both builds come to the same hash.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { APART, Busywork, ground } from '../src/busywork.ts';
-import { CHUNK, TICKS_PER_SECOND, labOrder, loadCore, type Order, type Sim } from '../src/core.ts';
+import { CHUNK, TICKS_PER_SECOND, labOrder, loadCore, type Order, type Role, type Sim } from '../src/core.ts';
+import { APART, ground, joinCrowd } from '../src/crowd.ts';
 import { draw, takeSnapshot, toPng, type Snapshot } from './picture.ts';
 
 const LADDERS_EVERY = 2 * 60 * TICKS_PER_SECOND; // ticks, for ten to each miner
@@ -22,21 +22,28 @@ function options () {
     const { values } = parseArgs({
       options: {
         seeds: { type: 'string', default: '1,2,3,4' },
-        miners: { type: 'string', default: '20' },
+        miners: { type: 'string', default: '13' },
+        builders: { type: 'string', default: '5' },
+        farmers: { type: 'string', default: '2' },
         minutes: { type: 'string', default: '20' },
         every: { type: 'string', default: '5' },
         ladders: { type: 'boolean', default: false },
         beds: { type: 'boolean', default: false }
       }
     });
-    const [miners, minutes, every] = [values.miners, values.minutes, values.every].map(Number);
+    const [minutes, every] = [values.minutes, values.every].map(Number);
+    const counts = { miner: Number(values.miners), builder: Number(values.builders), farmer: Number(values.farmers) };
+    const roles = (Object.keys(counts) as (keyof typeof counts)[]).flatMap((role): Role[] => {
+      if (!Number.isInteger(counts[role]) || counts[role] < 0) throw new Error(`How many are ${role}s has to be a whole number.`);
+      return Array<Role>(counts[role]).fill(role);
+    });
     const seeds = values.seeds.split(',');
-    if (![miners, minutes, every].every(number => Number.isInteger(number) && number > 0)) throw new Error('Those have to be whole numbers, from 1.');
+    if (roles.length === 0 || ![minutes, every].every(number => Number.isInteger(number) && number > 0)) throw new Error('Those have to be whole numbers, from 1.');
     if (!seeds.every(seed => /^\d+$/.test(seed) && BigInt(seed) < 2n ** 64n)) throw new Error('Seeds are whole numbers, with commas between them.');
-    return { seeds, miners, minutes, every, ladders: values.ladders, beds: values.beds };
+    return { seeds, roles, minutes, every, ladders: values.ladders, beds: values.beds };
   } catch (error) {
     fail(`${(error as Error).message}
-usage: npm run report -- [--seeds 1,2,3,4] [--miners 20] [--minutes 20] [--every 5] [--ladders] [--beds]
+usage: npm run report -- [--seeds 1,2,3,4] [--miners 13] [--builders 5] [--farmers 2] [--minutes 20] [--every 5] [--ladders] [--beds]
   where minutes are of play, with a picture every so many, with --ladders they're given ladders to use, and with
   --beds the first miner, who has nothing else to do, puts out a bed for each of them`);
   }
@@ -50,7 +57,8 @@ function run (args: readonly string[], input = ''): string {
   return stdout;
 }
 
-const { seeds, miners, minutes, every, ladders, beds } = options();
+const { seeds, roles, minutes, every, ladders, beds } = options();
+const people = roles.length;
 run(['wasm']);
 const core = await loadCore(readFileSync(new URL('build/wasm/core.wasm', import.meta.url)));
 const folder = fileURLToPath(new URL('build/report/', import.meta.url));
@@ -60,10 +68,10 @@ mkdirSync(folder, { recursive: true });
 /** On level ground past where the crowd starts, half of them on each side, so that nobody digs there first */
 function putOutBeds (sim: Sim, order: (order: Order) => void): void {
   const give = (kind: Order['kind'], x: number, y: number, material: 'bed') => { order({ tick: 1, person: 1, kind, x, y, material }); };
-  for (let given = 0; given < miners; given += 10) give('give', 0, 0, 'bed');
+  for (let given = 0; given < people; given += 10) give('give', 0, 0, 'bed');
   for (const way of [1, -1]) {
-    let left = way === 1 ? Math.ceil(miners / 2) : Math.floor(miners / 2);
-    for (let x = way * (Math.ceil(miners / 2) * APART + 4); left > 0; x += way) {
+    let left = way === 1 ? Math.ceil(people / 2) : Math.floor(people / 2);
+    for (let x = way * (Math.ceil(people / 2) * APART + 4); left > 0; x += way) {
       const y = ground(sim, x) - 1;
       const { front } = sim.look(Math.floor(x / CHUNK), Math.floor(y / CHUNK));
       const open = [0, 1].every(across => ground(sim, x + across) - 1 === y) && x % CHUNK !== CHUNK - 1 && x % CHUNK !== -1 &&
@@ -88,15 +96,14 @@ function report (seed: string): Counts {
   }
   const start = sim.now();
   const ticks = start + minutes * 60 * TICKS_PER_SECOND;
-  const busywork = new Busywork(sim, miners, order);
+  joinCrowd(sim, people, roles, order);
   const snapshots: Snapshot[] = [];
   const times: number[] = []; // in minutes
   while (sim.now() < ticks) {
     if (ladders && sim.now() % LADDERS_EVERY === 0) {
       // They're numbered from 2, as the first miner has nothing to do
-      for (let person = 2; person < 2 + miners; person++) order({ tick: sim.now() + 1, person, kind: 'give', x: 0, y: 0, material: 'ladder' });
+      for (let person = 2; person < 2 + people; person++) order({ tick: sim.now() + 1, person, kind: 'give', x: 0, y: 0, material: 'ladder' });
     }
-    busywork.give();
     sim.tick();
     const time = (sim.now() - start) / 60 / TICKS_PER_SECOND;
     if (time % every !== 0 && time !== minutes) continue;
@@ -160,6 +167,9 @@ const ROWS: readonly (readonly [name: string, value: (counts: Counts) => string]
   ['  fruit in the chest', counts => String(counts.stored)],
   ['work slowed by being tired and hungry', counts => percent(counts.slowed / 100, all(counts))],
   ['tiles in the chest', counts => String(counts.hauled)],
+  ['beds', counts => String(counts.beds)],
+  ['  enough for all, after so many minutes', counts => counts.housed === 0 ? '-' : (counts.housed / 60 / TICKS_PER_SECOND).toFixed(1)],
+  ['stray tiles above ground', counts => String(counts.strays)],
   undefined,
   ['average tick, in ms', counts => counts['average-ms'].toFixed(4)],
   ['worst tick, in ms', counts => counts['worst-ms'].toFixed(2)]
@@ -170,6 +180,7 @@ const results = seeds.map(report);
 const total = Object.fromEntries(Object.keys(results[0]).map(name => {
   const values = results.map(counts => counts[name]);
   const sum = values.reduce((a, b) => a + b, 0);
+  if (name === 'housed') return [name, values.includes(0) ? 0 : Math.max(...values)]; // the last of them
   if (name === 'first-died') { // 0 is for nobody
     const ticks = values.filter(tick => tick > 0);
     return [name, ticks.length === 0 ? 0 : Math.min(...ticks)];
@@ -181,7 +192,7 @@ const heads = [...seeds.map(seed => `seed ${seed}`), ...seeds.length > 1 ? ['all
 const line = (name: string, values: readonly string[]) =>
   console.log(name.padEnd(42) + values.map((value, i) => value.padStart(Math.max(heads[i].length, 8) + 2)).join(''));
 console.log();
-line(`${miners} miners, ${minutes} minutes of play${ladders ? ', ladders' : ''}${beds ? ', beds' : ''}`, heads);
+line(`${people} people, ${minutes} minutes of play${ladders ? ', ladders' : ''}${beds ? ', beds' : ''}`, heads);
 for (const row of ROWS) {
   if (row === undefined) console.log();
   else line(row[0], columns.map(row[1]));

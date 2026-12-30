@@ -1,6 +1,6 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
 import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Society, type Stack } from './core.ts';
-import { Busywork } from './busywork.ts';
+import { joinCrowd, split } from './crowd.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
 import type { Scenario } from './scenario.ts';
@@ -8,10 +8,10 @@ import { Watch, type Area, type Piece } from './watch.ts';
 
 /** From the page. The first has to be a start, a replay or an open. */
 export type Request =
-  | { readonly type: 'start', readonly wasm: string, readonly seed: bigint, /** How many more to start with, who are kept busy */ readonly miners: number }
+  | { readonly type: 'start', readonly wasm: string, readonly seed: bigint, /** How many more to start with */ readonly miners: number, /** Whether to give them all the roles there are, as many of each */ readonly roles: boolean }
   /** Carries on with the world kept in the browser, if it has this seed and as many miners. With neither given, any
    * will do. Without one that fits, it starts one. */
-  | { readonly type: 'open', readonly wasm: string, readonly seed?: bigint, readonly miners?: number }
+  | { readonly type: 'open', readonly wasm: string, readonly seed?: bigint, readonly miners?: number, readonly roles: boolean }
   /** Starts by playing a scenario, and pauses at the end of it */
   | { readonly type: 'replay', readonly wasm: string, readonly scenario: Scenario }
   | { readonly type: 'watch', readonly area: Area }
@@ -83,7 +83,6 @@ const WORKING = 50; // ms of ticks at a time, when there are more to do, between
 let sim: Sim;
 let about: About;
 let watch: Watch;
-let busywork: Busywork;
 let keeper: Keeper | undefined; // none while a scenario plays, or if storage can't be used
 let keptAt = 0; // when it was last told to save
 let unkept = false; // that the last save failed
@@ -134,8 +133,7 @@ async function keepThis (about: About): Promise<void> {
 
 /** One tick. Returns the hash, when it's time for one. */
 function advance (): News['hash'] {
-  if (playback) playback.before();
-  else busywork.give();
+  playback?.before();
   sim.tick();
   const hash = regularHash();
   if (playback?.after()) {
@@ -195,30 +193,34 @@ function find (number: number): void {
   if (person !== undefined) reply({ type: 'found', at: person.at });
 }
 
-/** With `joined`, its miners are in it already, or will be */
-function begin (joined: boolean): void {
+function begin (): void {
   watch = new Watch(sim);
   foodAt = -Infinity;
-  busywork = new Busywork(sim, about.miners, give, joined);
   due = performance.now() + TICK;
   find(1);
 }
 
-async function start (wasm: string, seed: bigint, miners: number): Promise<void> {
+/** Has a new world's crowd join it */
+function join (roles: boolean): void {
+  joinCrowd(sim, about.miners, roles ? split(about.miners) : [], give);
+}
+
+async function start ({ wasm, seed, miners, roles }: Extract<Request, { type: 'start' }>): Promise<void> {
   sim = (await loadCore(fetch(wasm))).start(seed);
   about = { seed, miners };
-  begin(false);
+  begin();
+  join(roles);
   void keepThis(about);
 }
 
 async function replay (wasm: string, scenario: Scenario): Promise<void> {
   about = { seed: BigInt(scenario.seed), miners: scenario.miners };
   sim = (await loadCore(fetch(wasm))).start(about.seed);
-  begin(true);
+  begin();
   playback = new Playback(sim, scenario, give);
 }
 
-async function open ({ wasm, seed, miners }: Extract<Request, { type: 'open' }>): Promise<void> {
+async function open ({ wasm, seed, miners, roles }: Extract<Request, { type: 'open' }>): Promise<void> {
   const core = await loadCore(fetch(wasm));
   const any = seed === undefined && miners === undefined;
   let refused = false;
@@ -231,7 +233,7 @@ async function open ({ wasm, seed, miners }: Extract<Request, { type: 'open' }>)
       keptAt = performance.now();
       orders = [...given];
       reply({ type: 'opened', about, kept: true, refused });
-      begin(true);
+      begin();
       return;
     }
   } catch (error) { // it may be fine another time, so it's left as it is
@@ -240,7 +242,8 @@ async function open ({ wasm, seed, miners }: Extract<Request, { type: 'open' }>)
   about = { seed: seed ?? 1n, miners: miners ?? 0 };
   sim = core.start(about.seed);
   reply({ type: 'opened', about, kept: false, refused });
-  begin(false);
+  begin();
+  join(roles);
   if (why === undefined) void keepThis(about);
   else reply({ type: 'keeping', why });
 }
@@ -248,7 +251,7 @@ async function open ({ wasm, seed, miners }: Extract<Request, { type: 'open' }>)
 let started: Promise<void> | undefined;
 
 async function handle (request: Request): Promise<void> {
-  if (request.type === 'start') started = start(request.wasm, request.seed, request.miners);
+  if (request.type === 'start') started = start(request);
   if (request.type === 'replay') started = replay(request.wasm, request.scenario);
   if (request.type === 'open') started = open(request);
   await started; // the rest wait for it, and stay in order

@@ -13,7 +13,7 @@ type Packed = Uint8Array<ArrayBuffer>;
 /** What the page needs to know about a world, and can't tell from a save */
 export interface About {
   readonly seed: bigint
-  /** How many, from number 2, are kept busy */
+  /** How many joined at the start, from number 2 */
   readonly miners: number
 }
 

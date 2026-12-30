@@ -809,6 +809,7 @@ std::vector<std::int32_t> treesNear(Sim& sim) {
   }
   for (const auto& [tick, plant] : sim.growing()) {
     const auto [x, y] = plant.at;
+    if (std::ranges::contains(found, x)) continue; // it's in a hollow under a tree
     if (std::abs(x - middle) <= core::farthestTree && sim.land().front(x, y) == Tile::sapling)
       found.push_back(x);
   }

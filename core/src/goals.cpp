@@ -22,11 +22,10 @@ namespace core {
 
 namespace {
 
-constexpr std::int32_t surroundings = 6;   // tiles past the inside, to look for ladders to take down again
-constexpr std::uint32_t mostTidying = 30;  // steps to take back ladders, once a goal is done
-constexpr std::size_t mostLitter = 100;    // tiles that someone remembers they put down
-constexpr std::uint32_t tidyingRounds = 3; // times they make a way to what they put down on the last
-constexpr std::int32_t seesGrain = 24;     // tiles, to look for some that lies loose, to plant
+constexpr std::int32_t surroundings = 6;  // tiles past the inside, to look for ladders to take down again
+constexpr std::uint32_t mostTidying = 30; // steps to take back ladders, once a goal is done
+constexpr std::size_t mostLitter = 20;    // tiles that someone remembers they put down
+constexpr std::int32_t seesGrain = 24;    // tiles, to look for some that lies loose, to plant
 constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // or it's just part of a cave
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
@@ -724,15 +723,13 @@ Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {
 
 void Sim::litterWith(Person& person, Point at) {
   if (world.back(at.x, at.y) != Tile::air) return; // below ground
-  std::erase_if(person.litter, [at](const Litter& each) {
-    return each.at == at;
-  }); // as someone else may have taken it away since
+  std::erase(person.litter, at);                   // as someone else may have taken it away since
   if (person.litter.size() == mostLitter) person.litter.erase(person.litter.begin());
-  person.litter.push_back({.at = at, .round = person.round});
+  person.litter.push_back(at);
 }
 
 void Sim::tidyWay(Person& person, std::uint32_t number) {
-  person.round = 0;
+  person.tidying = false;
   if (person.posted) return;
   const auto isLitter = [&](Point at) {
     const auto [x, y] = at;
@@ -746,17 +743,17 @@ void Sim::tidyWay(Person& person, std::uint32_t number) {
            std::ranges::none_of(goalsAt(at), [&](auto which) { return shared[which].goal.covers(at); });
   };
   while (!person.litter.empty()) {
-    const auto [at, round] = person.litter.back();
+    const auto at = person.litter.back();
     person.litter.pop_back(); // they try each only once
     if (!isLitter(at)) continue;
     // The last first, as the rest may be how they get there. Others have often taken away what they came by,
-    // so they make a way if there's none.
+    // and then it stays, as making a way there would leave more behind than it takes back.
     const Job dig{.kind = Job::Kind::dig, .at = at};
     const auto near = nearest(person, std::span(&dig, 1));
-    if (near) person.jobs.push_back({.kind = Job::Kind::walk, .at = near->from});
-    if (near || round < tidyingRounds) {
+    if (near) {
+      person.jobs.push_back({.kind = Job::Kind::walk, .at = near->from});
       person.jobs.push_back(dig);
-      person.round = round + 1;
+      person.tidying = true;
       startOver(person);
     }
     return; // having looked for a way once

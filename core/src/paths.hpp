@@ -131,14 +131,23 @@ struct Means {
 /** Looks for ways. It keeps nothing from one search to the next but the room they take. */
 class Search {
 public:
+  /** Where to go when there's no way: wherever can be got to with the fewest steps left, if that's fewer than
+   * `within`. The way there is left empty if there's nowhere. */
+  struct Closest {
+    std::uint32_t within;
+    std::vector<Step> path{};
+  };
+
   /**
    * The shortest way to the nearest tile that will do, last move first, so that taking one is a pop_back.
    * It's empty when already there, and nothing when there's no way. It looks no further than a little way
    * around the start and the target, and at a limited number of tiles, so the same search always gives up at
-   * the same point. Without ladders it goes as if there were none.
+   * the same point. Without ladders it goes as if there were none. With no way, it also says how to get
+   * closest, if asked.
    */
   std::optional<std::vector<Step>> find(World& world, Point from, Point target,
-                                        const std::function<bool(Point)>& willDo, bool ladders = true);
+                                        const std::function<bool(Point)>& willDo, bool ladders = true,
+                                        Closest* closest = nullptr);
 
   /**
    * The start of a way to a target by digging and placing, from what can be seen within so many tiles, last
