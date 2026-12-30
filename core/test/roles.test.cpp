@@ -644,3 +644,22 @@ TEST_CASE("miners carry on from a save at any tick") {
     REQUIRE(again->hash() == sim.hash());
   }
 }
+
+TEST_CASE("the town goes around a field") {
+  for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 8, 4);
+    // Where the first pair would go
+    const Point corner{7, core::surface(seed, 7) - 1};
+    sim.order({sim.now() + 1, 8, Kind::give, {}, Tile::grain});
+    sim.order({sim.now() + 1, 8, Kind::field, corner, Tile::air, {6, 1}});
+    untilHoused(sim, 8);
+    const auto fields = partsOf(sim, core::Job::Kind::field);
+    REQUIRE(fields.size() == 1);
+    for (const auto& each : sim.goals()) CHECK_FALSE(each.goal.clashes(fields.front()));
+    for (auto x = corner.x; x < corner.x + 6; ++x) {
+      const auto there = sim.land().front(x, corner.y);
+      CHECK((there == Tile::sprout || there == Tile::grain));
+    }
+  }
+}

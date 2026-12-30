@@ -39,7 +39,13 @@ struct Want {
     /** One of a thing, anywhere inside */
     has,
     /** Everything that another goal says, of the same part */
-    goal
+    goal,
+    /** Level earth under open sky, with nothing on it but what's planted */
+    tilled,
+    /** Nothing ripe left, once all that's planted is */
+    reaped,
+    /** Something planted in each column, but not while others are ripe, or it would hold up the harvest */
+    sown
   };
   What what;
   /** For has */
@@ -75,6 +81,10 @@ inline constexpr auto stairs = std::to_array<Want>({{.what = Want::What::climbed
 /** The parts of a mine. Steps and tunnels differ only in their shape. */
 inline constexpr auto shaft = std::to_array<Want>({{.what = Want::What::sunk}});
 inline constexpr auto tunnel = std::to_array<Want>({{.what = Want::What::stepped}});
+/** It's done while it grows, and isn't as it should be once it's ripe */
+inline constexpr auto field = std::to_array<Want>({{.what = Want::What::tilled},
+                                                   {.what = Want::What::reaped, .then = true},
+                                                   {.what = Want::What::sown, .then = true}});
 }
 
 /** Nothing for a job that isn't a goal */
@@ -87,6 +97,7 @@ constexpr std::span<const Want> wantsOf(Job::Kind kind) {
   case Job::Kind::shaft: return goals::shaft;
   case Job::Kind::tunnel:
   case Job::Kind::steps: return goals::tunnel;
+  case Job::Kind::field: return goals::field;
   default: return {};
   }
 }

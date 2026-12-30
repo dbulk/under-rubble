@@ -33,6 +33,7 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 
 /** Whether a goal has a way in, and each of them is where one can be, and there once */
 bool possibleOpenings(const Job& goal) {
+  if (goal.isField()) return goal.openings.empty();
   const auto [left, top] = goal.corner;
   const auto [wide, tall] = goal.size;
   if (goal.isWay()) {
@@ -71,6 +72,7 @@ bool possible(const Job& job) {
       tall < 1 || tall > longestSide)
     return false;
   if (!job.isGoal()) return job.clears(job.at);
+  if (job.isField() && (tall != 1 || job.material != Tile::grain)) return false;
   // Nothing else goes in the column with a hatch
   const bool hatched = std::ranges::contains(job.openings, Tile::hatch, &Opening::what);
   return fits(job.kind, {hatched ? wide - 1 : wide, tall}) && possibleOpenings(job);

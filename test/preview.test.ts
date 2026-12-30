@@ -36,3 +36,7 @@ test('a house shows its hatch too', () => {
 test('what is to be cleared has no walls', () => {
   assert.deepEqual(outlined({ person: 1, kind: 'clear', x: 1, y: 2, size: { wide: 4, tall: 6 } }, undefined), [[1, 2, 4, 6]]);
 });
+
+test('a field is only the row along the bottom', () => {
+  assert.deepEqual(outlined({ person: 1, kind: 'field', x: 1, y: 2, size: { wide: 4, tall: 6 } }, undefined), [[1, 7, 4, 1]]);
+});

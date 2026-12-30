@@ -26,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 38;
+inline constexpr std::uint32_t saveVersion = 39;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -64,7 +64,8 @@ struct Job {
    * there until someone brings some. Build, home, hall, stairs, shaft, tunnel and steps are goals, as in
    * goals.hpp: they're never done as they are, but by the steps they put in front of them. Pick is to pick up
    * what lies loose in a tile, of a material or of anything, as far as there's room for it. Sleep and eat are
-   * only ever for a need of their own, as in needs.hpp, at a place they've chosen for it. */
+   * only ever for a need of their own, as in needs.hpp, at a place they've chosen for it. Field is one more
+   * goal. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -85,7 +86,8 @@ struct Job {
     steps,
     sleep,
     eat,
-    pick
+    pick,
+    field
   };
   Kind kind;
   Point at;
@@ -118,6 +120,8 @@ struct Job {
   std::uint32_t tries = 0;
   /** To meet a need, which of its ways this is */
   std::uint8_t way = 0;
+  /** For a field, whether they've harvested any of it, to take to the chest once they're done */
+  bool reaped = false;
 
   void fields(this auto& self, auto& visit) {
     visit(self.kind, self.at, self.material, self.part);
@@ -126,17 +130,21 @@ struct Job {
     if (self.kind == Kind::pick) visit(self.left);
     if (self.isGoal()) visit(self.corner, self.size, self.openings, self.left, self.tries);
     if (needFor(self.kind)) visit(self.way);
+    if (self.isField()) visit(self.reaped);
   }
 
   [[nodiscard]] bool isGoal() const {
-    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || kind == Kind::stairs || isWay();
+    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || kind == Kind::stairs ||
+           isWay() || isField();
   }
+  /** Whether it's a row of plants, with no walls and no openings. What it's in counts as part of it. */
+  [[nodiscard]] bool isField() const { return kind == Kind::field; }
   /** Whether it's part of a mine. Those have no walls, and one opening: the tile that they lead on from. */
   [[nodiscard]] bool isWay() const {
     return kind == Kind::shaft || kind == Kind::tunnel || kind == Kind::steps;
   }
-  /** Whether it's somewhere to be, with walls around it, and not a stairwell or part of a mine */
-  [[nodiscard]] bool isRoom() const { return isGoal() && kind != Kind::stairs && !isWay(); }
+  /** Whether it's somewhere to be, with walls around it, and not a stairwell, a field or part of a mine */
+  [[nodiscard]] bool isRoom() const { return isGoal() && kind != Kind::stairs && !isWay() && !isField(); }
   /** For steps and tunnels, the row that someone in a column of it stands in */
   [[nodiscard]] std::int32_t footIn(std::int32_t x) const;
   /** Whether it's the same goal as another, whoever is on it and however far they've got */
@@ -202,6 +210,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::sleep: return "sleep";
   case Job::Kind::eat: return "eat";
   case Job::Kind::pick: return "pick";
+  case Job::Kind::field: return "field";
   }
   return {};
 }
@@ -868,6 +877,14 @@ private:
   /** Whether they could make a pickaxe if only they had the wood, and it's time to go for some. A bench they
    * want takes more. */
   [[nodiscard]] bool wantsWood(const Person& person) const;
+  /** The highest tile that has to be open for something planted here to be under open sky */
+  [[nodiscard]] std::int32_t skyOver(Point at) const;
+  /** What someone does next to get so many grain for a field: takes more where they've just had some, or with
+   * none, goes to the chest or to wild grain, or walks on to look for that. Nothing if they've enough to go
+   * and plant, or there's nowhere left to look, or what there is is far and it isn't worth that. */
+  std::optional<Job> seedFor(const Person& person, std::uint32_t needed, bool far);
+  /** The nearest ripe grain that grew by itself and is in nobody's field, within so many columns */
+  std::optional<Point> nearestWild(Point from, std::int32_t within);
   /** Whether fruit can be planted somewhere, or one there can grow: in earth, under open sky, and not too
    * near another tree */
   bool canGrow(Point at);

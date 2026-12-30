@@ -27,13 +27,14 @@ export function whyNot (why: Refusal, { person, kind, material }: Aimed): string
  * simulation last said of it, which may have been for a tile or two away. */
 export function drawPreview (context: CanvasRenderingContext2D, { across, down, scale }: View, { kind, x, y, size }: Aimed, told: Preview & { readonly order: Aimed } | undefined): void {
   if (size === undefined) return;
-  const { wide, tall } = size;
+  const { wide } = size;
+  const tall = kind === 'field' ? 1 : size.tall; // it's only the row along the bottom
   const box = (left: number, top: number, width: number, height: number) =>
     [across(left), down(top), across(left + width) - across(left), down(top + height) - down(top)] as const;
-  const inside = box(x, y, wide, tall);
+  const inside = box(x, y + size.tall - tall, wide, tall);
   const hasWalls = (ORDERS[kind] as readonly string[]).includes('material');
   context.save();
-  context.fillStyle = context.strokeStyle = told?.refused ? REFUSED : JOB_COLORS[kind === 'house' ? 'hall' : kind as 'clear' | 'build' | 'home'];
+  context.fillStyle = context.strokeStyle = told?.refused ? REFUSED : JOB_COLORS[kind === 'house' ? 'hall' : kind as 'clear' | 'build' | 'home' | 'field'];
   context.lineWidth = Math.max(1, scale / 10);
   context.globalAlpha = 0.2;
   context.fillRect(...inside);
