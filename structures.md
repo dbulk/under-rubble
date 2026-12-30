@@ -63,11 +63,11 @@ Each is about one PR, and is judged by a picture of a town that a crowd built by
 1. **Parts and openings.** Done. Each goal is one part that lists its openings, and a house is two of them. See "Parts and openings" in [how it works](how-it-works.md).
 2. **Growing.** Done. Builders add floors, towers and stairwells by themselves. See "Builders" in [how it works](how-it-works.md).
 3. **The same for ways underground.** Done. Miners dig a shaft with level tunnels off it, and steps and short shafts to what they see. Mending is the same code as for a house, but what a miner goes for next is code of its own. See "Mines" in [how it works](how-it-works.md).
-4. **No litter.** What's placed on the way somewhere is taken back, or becomes part of a structure if others use it. Done when a crowd's town has no bridges to nowhere.
+4. **No litter.** What's placed on the way somewhere is taken back, or becomes part of a structure if others use it. **Dave,** 29 December 2026: yes, they clean up after themselves, but ladders in mines stay. Done when a crowd's town has no bridges to nowhere, and a mine keeps its ladders.
 5. **Not all alike.** Widths and heights that vary with the seed and the place. Small and cheap once parts can be any size, and too early before that.
 
 ## Still open
 
 Ask Dave about each before the step that needs it.
 
-- For 4: does it take more work on finding ways, which Dave has said to leave alone?
+- For 4: is the line between what stays and what's taken back whether it's in a part of a structure? That's Claude's suggestion.
