@@ -193,6 +193,7 @@ Refusal Sim::refusalHere(const Order& order) {
     return kind(world.front(x, y)).solid ? Refusal::solid : Refusal::none;
   }
   if (const auto* who = person(order.person); who == nullptr || !who->alive()) return Refusal::person;
+  if (order.kind == Order::Kind::dig) return isUnderChest(order.at) ? Refusal::chest : Refusal::none;
   if (order.kind == Order::Kind::field) // whatever row it's in, as it needs all of the sky over it
     return home.x >= x - 1 && home.x <= x + order.size.wide ? Refusal::chest : Refusal::none;
   if (floorsOf(order.kind).empty()) return Refusal::none;
@@ -317,7 +318,10 @@ void Sim::obey(const Order& order) {
   case Order::Kind::walk: person.jobs.push_back({Job::Kind::walk, order.at}); break;
   case Order::Kind::dig: person.jobs.push_back({Job::Kind::dig, order.at}); break;
   case Order::Kind::unload: person.jobs.push_back({Job::Kind::unload, home}); break;
-  case Order::Kind::place: person.jobs.push_back({Job::Kind::place, order.at, order.material}); break;
+  case Order::Kind::place:
+    person.jobs.push_back({Job::Kind::place, order.at, order.material});
+    note(person.jobs.back(), order.person);
+    break;
   case Order::Kind::clear: {
     // Which is the way to be rid of one, or builders would only mend it
     const auto gone = std::erase_if(shared, [&order](const Shared& each) {
@@ -759,9 +763,11 @@ bool Sim::isLooking(const Person& person) {
   return canDig(at) && std::abs(at.x - person.at.x) + std::abs(at.y - person.at.y) > arrived;
 }
 
-bool Sim::canDig(Point at) {
+bool Sim::canDig(Point at) { return core::kind(world.front(at.x, at.y)).solid && digsIn(at) > 0; }
+
+std::uint32_t Sim::digsIn(Point at) {
   const auto& there = core::kind(world.front(at.x, at.y));
-  return there.solid && there.digging > 0;
+  return there.solid && isUnderChest(at) ? 0 : there.digging;
 }
 
 bool Sim::findTree(Person& person) {
@@ -797,6 +803,7 @@ bool Sim::isLoose(Tile what, Point at) {
 void Sim::note(const Job& job, std::uint32_t number) {
   if (job.kind == Job::Kind::fetch && job.part == Job::Part::step) asking.insert(number);
   if (job.finds()) gatherers.insert(number);
+  if (job.plantsTree()) planters.insert(number);
 }
 
 bool Sim::isSought(Point at) const {
@@ -1103,6 +1110,7 @@ void Sim::replant(Person& person, std::uint32_t number, Point cut) {
   }();
   if (spot && person.jobs.empty()) {
     person.jobs.push_back(*spot);
+    note(*spot, number);
     // If it presses, they eat before either, and then there may be none left to plant
     if (lying)
       putOff(person.jobs, {.kind = Job::Kind::pick, .at = *lying, .material = Tile::fruit, .left = 1},
@@ -1142,7 +1150,7 @@ std::uint32_t Sim::workAt(const Job& job, Point at) {
   if (job.kind == Job::Kind::dig && at == job.at) {
     if (const auto* thing = world.thingAt(at.x, at.y)) return core::kind(thing->what).digging;
   }
-  return core::kind(world.front(at.x, at.y)).digging;
+  return digsIn(at);
 }
 
 bool Sim::canPlace(const Person& person, const Job& job) {
@@ -1250,7 +1258,7 @@ Sim::Aim Sim::aim(const Person& person) {
     for (const auto y : {job.at.y - 1, job.at.y}) {
       for (auto x = job.corner.x - person.sight; x < job.corner.x + job.size.wide + person.sight; ++x) {
         const auto& there = core::kind(world.front(x, y));
-        if (!there.solid || there.digging == 0 || job.clears({x, y})) continue;
+        if (!there.solid || digsIn({x, y}) == 0 || job.clears({x, y})) continue;
         if (!nearest || stepsLeft(job.at, {x, y}) < stepsLeft(job.at, *nearest)) nearest = Point{x, y};
       }
     }
@@ -1438,7 +1446,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     if (floor || done) return 0U;
     // But not when they have to eat, as they could starve on the way
     const auto what = world.front(at.x, at.y);
-    const auto takes = hurries ? ticksToDig(what, person.carried.tool()) : core::kind(what).digging;
+    const auto ordinarily = digsIn(at);
+    const auto takes = hurries && ordinarily > 0 ? ticksToDig(what, person.carried.tool()) : ordinarily;
     // They may go through a room, and mend it after if they're building it, but they'd rather go around.
     // Until it has a door, that's only what someone put there.
     const bool built = takes > 0 && std::ranges::any_of(rooms, [&](const Job& each) {
@@ -1699,7 +1708,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
     const auto [target, hole, hopeless] = aim(person);
     const auto material = kind == Job::Kind::wall ? Tile::air : job.material; // which is never in the way
     const bool digs = job.digs() && !hole;
-    const auto digging = [this](Point at) { return core::kind(world.front(at.x, at.y)).digging; };
+    const auto digging = [this](Point at) { return digsIn(at); };
     bool pointless = person.at == target;
     if (digs) pointless = workAt(job, target) == 0;
     // Clearing leaves the ladders, which may be the way out. An order to dig one takes it down.
@@ -1761,9 +1770,10 @@ void Sim::choose(Person& person, std::uint32_t number) {
       if (!pointless && reaches(world, person.at, target)) {
         unload(person, number);
         const bool needed = person.jobs.front().part == Job::Part::need;
-        // Whoever has something to build leaves it to others
-        // and a miner chooses when they're done, so that they go by the mine
-        const bool leaves = person.role == Role::miner || std::ranges::any_of(person.jobs, &Job::isGoal);
+        // Whoever has something to build leaves it to others, and so does a farmer. A miner chooses when
+        // they're done, so that they go by the mine.
+        const bool leaves = person.role == Role::miner || person.role == Role::farmer ||
+                            std::ranges::any_of(person.jobs, &Job::isGoal);
         if (const auto what = leaves ? std::nullopt : wanted()) {
           person.jobs.front() = {.kind = Job::Kind::gather,
                                  .at = home,

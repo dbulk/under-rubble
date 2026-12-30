@@ -31,6 +31,9 @@ constexpr std::int32_t tallFrom(std::uint64_t rolled) {
 /** Columns away that people can see a tree from */
 inline constexpr std::int32_t farthestTree = 128;
 
+/** Columns to each tree in the land as it's made */
+inline constexpr std::int32_t treeEvery = 8;
+
 /** Columns from one tree to the next, at least, so that they share no leaves */
 inline constexpr std::int32_t treesApart = 3;
 

@@ -138,8 +138,8 @@ TEST_CASE("what's dug is carried, and unloaded at a chest") {
 
 TEST_CASE("only one of two people digging the same tile gets it") {
   Sim sim(1);
-  const Point target{0, core::surface(1, 0)};
-  sim.order({1, 0, Kind::join, {0, target.y - 1}});
+  const Point target{1, core::surface(1, 1)};
+  sim.order({1, 0, Kind::join, {1, target.y - 1}});
   sim.order({1, 1, Kind::dig, target});
   sim.order({1, 2, Kind::dig, target});
   for (int i = 0; i < 30; ++i) sim.tick();

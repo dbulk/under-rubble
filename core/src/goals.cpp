@@ -437,7 +437,7 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
     break;
   case What::open:
     eachInside([&](Point at) {
-      if (inTheWay(at) && core::kind(world.front(at.x, at.y)).digging > 0) add({.kind = Kind::dig, .at = at});
+      if (inTheWay(at) && digsIn(at) > 0) add({.kind = Kind::dig, .at = at});
     });
     break;
   case What::backed:
@@ -619,11 +619,13 @@ void Sim::list(std::uint32_t which) {
     for (auto x = first.x; x <= last.x; ++x) goalsIn[{x, y}].push_back(which);
   }
   if (goal.left != 0 || broken) unmet.insert(which);
+  if (goal.isField()) fieldColumns += static_cast<std::uint32_t>(goal.size.wide);
 }
 
 void Sim::listAll() {
   goalsIn.clear();
   unmet.clear();
+  fieldColumns = 0;
   for (std::uint32_t which = 0; which < shared.size(); ++which) list(which);
 }
 
