@@ -6,11 +6,14 @@
 #include "paths.hpp"
 #include "roles.hpp"
 #include "sim.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 using core::Point;
@@ -793,4 +796,68 @@ TEST_CASE("nobody digs out what the chest stands on, on their way, by order or t
     crowded.tick();
     REQUIRE(core::stands(crowded.land(), crowded.chestAt()));
   }
+}
+
+namespace {
+
+/** The columns near the chest with a tree, or a young one */
+std::vector<std::int32_t> treesNear(Sim& sim) {
+  std::vector<std::int32_t> found;
+  const auto middle = sim.chestAt().x;
+  for (auto x = middle - core::farthestTree; x <= middle + core::farthestTree; ++x) {
+    if (sim.treeIn(x)) found.push_back(x);
+  }
+  for (const auto& [tick, plant] : sim.growing()) {
+    const auto [x, y] = plant.at;
+    if (std::abs(x - middle) <= core::farthestTree && sim.land().front(x, y) == Tile::sapling)
+      found.push_back(x);
+  }
+  std::ranges::sort(found);
+  return found;
+}
+
+}
+
+TEST_CASE("a farmer keeps as many trees near the chest as there were, and not without one") {
+  const auto after = [](std::uint64_t seed, std::uint32_t count) {
+    auto sim = crowd(seed, 30, 10);
+    const auto before = treesNear(sim).size();
+    for (std::uint32_t i = 0; i < count; ++i) setRole(sim, 11 + i, Role::farmer);
+    run(sim, 72000);
+    const auto trees = treesNear(sim);
+    for (std::size_t i = 1; i < trees.size(); ++i) CHECK(trees[i] - trees[i - 1] >= core::treesApart);
+    return std::pair(before, trees.size());
+  };
+  for (const std::uint64_t seed : {2U, 4U}) {
+    CAPTURE(seed);
+    const auto [before, there] = after(seed, 1);
+    CHECK(there + 2 >= before);
+    CHECK(there <= before + 6); // as whoever cuts one plants one too
+    CHECK(after(seed, 0).second * 4 < before * 3);
+  }
+}
+
+TEST_CASE("food comes before trees, and farmers plant those with fruit from the chest") {
+  auto sim = crowd(1, 2, 0);
+  for (auto x = -core::farthestTree; x <= core::farthestTree; ++x) { // none left, nor any fruit
+    const auto foot = sim.treeIn(sim.chestAt().x + x);
+    if (!foot) continue;
+    for (auto y = foot->y - 10; y <= foot->y; ++y) {
+      for (auto across = -1; across <= 1; ++across) {
+        if (!core::kind(sim.land().front(foot->x + across, y)).solid)
+          sim.land().set(foot->x + across, y, Tile::air, 1);
+        sim.land().pickUp(foot->x + across, y, Tile::fruit, 9);
+      }
+    }
+  }
+  for (const auto what : {Tile::fruit, Tile::grain}) sim.order({sim.now() + 1, 2, Kind::give, {}, what});
+  sim.order({sim.now() + 1, 2, Kind::unload, {}});
+  until(sim, [&] { return sim.chest().count(Tile::grain) > 0; });
+  setRole(sim, 1, Role::farmer);
+  const auto plants = [&] { return std::ranges::any_of(sim.person(1)->jobs, &core::Job::plantsTree); };
+  until(sim, plants);
+  const auto fields = partsOf(sim, core::Job::Kind::field);
+  CHECK(columnsIn(fields) * core::feeds / 100 >= 3); // enough for two, and a quarter more
+  for (const auto& each : sim.goals()) CHECK(each.done());
+  until(sim, [&] { return !treesNear(sim).empty(); });
 }

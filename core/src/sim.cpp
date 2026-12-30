@@ -318,7 +318,10 @@ void Sim::obey(const Order& order) {
   case Order::Kind::walk: person.jobs.push_back({Job::Kind::walk, order.at}); break;
   case Order::Kind::dig: person.jobs.push_back({Job::Kind::dig, order.at}); break;
   case Order::Kind::unload: person.jobs.push_back({Job::Kind::unload, home}); break;
-  case Order::Kind::place: person.jobs.push_back({Job::Kind::place, order.at, order.material}); break;
+  case Order::Kind::place:
+    person.jobs.push_back({Job::Kind::place, order.at, order.material});
+    note(person.jobs.back(), order.person);
+    break;
   case Order::Kind::clear: {
     // Which is the way to be rid of one, or builders would only mend it
     const auto gone = std::erase_if(shared, [&order](const Shared& each) {
@@ -800,6 +803,7 @@ bool Sim::isLoose(Tile what, Point at) {
 void Sim::note(const Job& job, std::uint32_t number) {
   if (job.kind == Job::Kind::fetch && job.part == Job::Part::step) asking.insert(number);
   if (job.finds()) gatherers.insert(number);
+  if (job.plantsTree()) planters.insert(number);
 }
 
 bool Sim::isSought(Point at) const {
@@ -1106,6 +1110,7 @@ void Sim::replant(Person& person, std::uint32_t number, Point cut) {
   }();
   if (spot && person.jobs.empty()) {
     person.jobs.push_back(*spot);
+    note(*spot, number);
     // If it presses, they eat before either, and then there may be none left to plant
     if (lying)
       putOff(person.jobs, {.kind = Job::Kind::pick, .at = *lying, .material = Tile::fruit, .left = 1},

@@ -45,7 +45,6 @@ constexpr std::array<Ore, 3> ores{{{Tile::coal, Purpose::coal, 6, 3400, 3, 9},
                                    {Tile::iron, Purpose::iron, 300, bottom, 2, 6}}};
 constexpr std::int32_t longest = 9; // steps in the longest vein, so how far away one can start
 
-constexpr std::int32_t grove = 8;  // columns to each tree
 constexpr std::int32_t wander = 6; // how many of them it may stand in, which keeps trees 3 apart
 
 /** Smoothly changing numbers from 0 to `one`, with a new one picked every 2^size tiles */
@@ -206,8 +205,8 @@ private:
     for (std::int32_t column = -1; column <= wide; ++column) {
       const auto x = left + column;
       const auto rolled = roll(seed, Purpose::trees, x >> 3, 0);
-      static_assert(grove == 1 << 3);
-      if ((x & (grove - 1)) != below(rolled, wander)) continue;
+      static_assert(treeEvery == 1 << 3);
+      if ((x & (treeEvery - 1)) != below(rolled, wander)) continue;
       const auto high = groundAt(column);
       const auto tree = high - tallFrom(rolled << 32);
       for (auto y = tree; y < high; ++y) grow(column, y, Tile::trunk);

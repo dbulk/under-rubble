@@ -161,6 +161,10 @@ struct Job {
   [[nodiscard]] bool cannotWait() const;
   /** Whether it's to gather a material for the chest, and not wood for themselves */
   [[nodiscard]] bool finds() const { return kind == Kind::gather && material != Tile::air; }
+  /** Whether it's to plant a tree, and not just in place of one they've cut on the way to something else */
+  [[nodiscard]] bool plantsTree() const {
+    return kind == Kind::place && material == Tile::fruit && part == Part::work;
+  }
   /** Whether a tile is in what they're to clear */
   [[nodiscard]] bool clears(Point tile) const;
   /** Whether it needs something on them to put somewhere */
@@ -546,6 +550,8 @@ private:
   /** The same for who may be waiting at the chest for others to bring something, and who may be gathering */
   std::set<std::uint32_t> asking;
   std::set<std::uint32_t> gatherers;
+  /** And who may be about to plant a tree */
+  std::set<std::uint32_t> planters;
   /** Notes someone in those, by a job they've just been given */
   void note(const Job& job, std::uint32_t number);
 
@@ -651,6 +657,14 @@ private:
   std::vector<Job> startFor(const Person& person, const Care& care);
   /** The next field to add: the nearest place to the chest for one that's level and that nobody uses */
   std::vector<Job> newField(const Care& care);
+  /** Where people are about to plant a tree */
+  std::vector<Point> treesComing();
+  /** The columns near the chest with a tree, or a young one, or where one is about to be planted. It looks as
+   * far as people see trees from there, whatever the size of the town. */
+  std::vector<std::int32_t> treesByChest();
+  /** The next few trees for someone to plant: the nearest places to the chest that no tower or field is at,
+   * and not close together while there are others, with fruit for them from the chest or the ground */
+  std::vector<Job> newTrees(const Person& person);
   /** Whether a field somewhere would be in the way of anything of the society's, or have no room to get past
    */
   [[nodiscard]] bool isFieldCrowded(const Job& field) const;

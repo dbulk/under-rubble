@@ -8,6 +8,7 @@
 #include "goals.hpp"
 #include "random.hpp"
 #include "sim.hpp"
+#include "trees.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -35,8 +36,11 @@ constexpr std::int32_t furthestApart = 8;   // and that a pair may keep free at 
 constexpr std::int32_t furthestSite = 2048; // columns from the chest
 constexpr std::uint32_t climbing = 100;     // how much a row up counts for next to a column along, in percent
 constexpr std::uint32_t furthestAhead = 200; // floors to look into, before they wait for one that's ready
-constexpr std::int32_t groundMoves = 8;      // rows up or down that the ground may have moved
-constexpr std::int32_t steepest = 1; // rows that the ground may rise or fall from one end to the other
+constexpr std::int32_t treesAtFirst = 2 * farthestTree / treeEvery; // near the chest, before anyone came
+constexpr std::int32_t roomForTree = 6; // columns from one planted by a farmer to the next, if there's room
+constexpr std::size_t treesAtOnce = 4;  // for a farmer to plant on one trip
+constexpr std::int32_t groundMoves = 8; // rows up or down that the ground may have moved
+constexpr std::int32_t steepest = 1;    // rows that the ground may rise or fall from one end to the other
 
 /** What a pair of towers is like: how wide each is inside, how high their floors are, what each is made of,
  * and how many columns it keeps free beside it. Nothing keeps it, as it goes only by the seed and the column
@@ -144,6 +148,10 @@ std::uint32_t Sim::missingOf(const Care& care) {
     // One that's still to be planted or that someone gave up on counts too, or they'd start another
     const auto wanted = living + (living * toSpare + 99) / 100;
     return wanted - std::min(fieldColumns * feeds / 100, wanted);
+  }
+  case Care::What::trees: {
+    const auto there = static_cast<std::int32_t>(treesByChest().size());
+    return static_cast<std::uint32_t>(treesAtFirst - std::min(there, treesAtFirst));
   }
   }
   return 0;
@@ -378,11 +386,86 @@ std::vector<Job> Sim::newField(const Care& care) {
   return {};
 }
 
+std::vector<Point> Sim::treesComing() {
+  std::vector<Point> found;
+  std::erase_if(planters, [&](std::uint32_t number) {
+    const auto before = found.size();
+    for (const auto& job : people[number - 1].jobs) {
+      if (job.plantsTree()) found.push_back(job.at);
+    }
+    return found.size() == before;
+  });
+  return found;
+}
+
+std::vector<std::int32_t> Sim::treesByChest() {
+  std::vector<std::int32_t> found;
+  for (const auto at : treesComing()) {
+    if (std::abs(at.x - home.x) <= farthestTree) found.push_back(at.x);
+  }
+  for (auto x = home.x - farthestTree; x <= home.x + farthestTree; ++x) {
+    const auto foot = footIn(x);
+    const auto there = world.front(x, foot.y);
+    if (there == Tile::trunk || there == Tile::sapling) found.push_back(x);
+  }
+  std::ranges::sort(found);
+  const auto [again, end] = std::ranges::unique(found); // as an order may be to plant where there's one
+  found.erase(again, end);
+  return found;
+}
+
+std::vector<Job> Sim::newTrees(const Person& person) {
+  auto trees = treesByChest();
+  const auto missing = static_cast<std::size_t>(
+      std::max<std::int32_t>(0, treesAtFirst - static_cast<std::int32_t>(trees.size())));
+  // Fruit first, as with none there's nothing to plant
+  const std::size_t has = person.carried.count(Tile::fruit);
+  auto fruit = has;
+  std::vector<Job> jobs;
+  if (has == 0) {
+    Job get{.kind = Job::Kind::fetch, .at = home, .material = Tile::fruit};
+    fruit = static_cast<std::size_t>(std::min<std::uint64_t>(hoard.count(Tile::fruit), treesAtOnce));
+    if (fruit == 0) {
+      const auto number = static_cast<std::uint32_t>(&person - people.data()) + 1;
+      const auto from = person.at;
+      std::optional<Point> nearest;
+      for (const auto at : lyingInSight(person, number, Tile::fruit)) {
+        if (othersAt(at, number) >= world.lying(at.x, at.y, Tile::fruit) || !stands(world, at)) continue;
+        if (!nearest || stepsLeft(from, at) < stepsLeft(from, *nearest)) nearest = at;
+      }
+      if (!nearest) return {};
+      get = {.kind = Job::Kind::pick, .at = *nearest, .material = Tile::fruit};
+      fruit = world.lying(nearest->x, nearest->y, Tile::fruit) - othersAt(*nearest, number);
+    }
+    fruit = std::min(fruit, treesAtOnce);
+    if (!person.carried.hasRoom(Tile::fruit)) return {{.kind = Job::Kind::unload, .at = home}};
+    get.left = static_cast<std::uint32_t>(fruit);
+    jobs.push_back(get);
+  }
+  const auto most = jobs.size() + std::min({fruit, missing, treesAtOnce});
+  for (const auto room : {roomForTree, treesApart}) {
+    for (auto away = clearOfChest; away <= farthestTree && jobs.size() < most; ++away) {
+      for (const auto x : {home.x + away, home.x - away}) {
+        if (jobs.size() == most) break;
+        if (std::ranges::any_of(trees, [&](std::int32_t each) { return std::abs(each - x) < room; }))
+          continue;
+        const auto foot = footIn(x);
+        if (!hasSpot(Tile::fruit, foot)) continue;
+        jobs.push_back({.kind = Job::Kind::place, .at = foot, .material = Tile::fruit});
+        trees.push_back(x);
+      }
+    }
+  }
+  if (jobs.empty() || !jobs.back().plantsTree()) return {}; // there's no room for any
+  return jobs;
+}
+
 std::vector<Job> Sim::startFor(const Person& person, const Care& care) {
   switch (care.what) {
   case Care::What::beds: return growth(care, missingOf(care));
   case Care::What::ores: return mining(person);
   case Care::What::food: return newField(care);
+  case Care::What::trees: return newTrees(person);
   }
   return {};
 }
