@@ -70,6 +70,7 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 **Living**
 
+- **Long falls kill.** Dave, 29 December 2026: soon, once shafts have ladders (step 3 of [structures.md](structures.md)). People must weigh a drop when they find a way, and towers have open doors and roofs high up. Ask him how far is too far, and whether shorter falls hurt. Done when nobody steps off a deadly drop by choice, and one who's dropped down it dies.
 5. **Curiosity.** People of the same role don't all want the same things, so two in the same spot may do different things, such as look into a cave.
 6. **Loose piles.** What someone digs with no room for it is left lying there, and not lost. Miners can also drop what they carry, by an order that takes a material, and later by their own choice, such as to make room for something better. They don't pick up again what they've just dropped. Fruit and what the dead carried lie about already (`Pile` in `core/src/chunk.hpp`), and whoever walks there with room picks it up, or by an order. A pickaxe can't lie anywhere yet, so one is lost when its owner dies. So what's left is to let the rest lie, pickaxes too, to choose to drop, and to go and get what's seen lying. Done when nothing that's dug is lost, anyone can be told to drop something, and anyone with room who comes to a pile picks it up.
 
@@ -87,7 +88,7 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 Only what's worth fixing for its own sake. Rare failures at doing what they're told don't go here, unless they stop an item above.
 
-- Nothing falls yet: a ladder, the chest and the top of a tree stay up when what holds them is dug. Falling doesn't hurt anyone either.
+- Nothing falls yet: a ladder, the chest and the top of a tree stay up when what holds them is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
 - Before the first release, keep a copy of a saved world that can't be used, as the prototype does, and let a world be saved to a file.
