@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "bench.hpp"
+#include "crops.hpp"
 #include "generate.hpp"
 #include "replay.hpp"
 #include "sim.hpp"
@@ -1463,6 +1464,96 @@ void plant(Sim& sim, Point at) {
 
 constexpr int longestGrowing = 6000;
 
+}
+
+namespace {
+
+/** Plants a row of grain, from a place on */
+void sowRow(Sim& sim, Point from, std::int32_t wide) {
+  giveOf(sim, Tile::grain);
+  for (std::int32_t x = from.x; x < from.x + wide; ++x)
+    sim.order({sim.now() + 1, 1, Kind::place, above(ground(1, x)), Tile::grain});
+  settle(sim);
+}
+
+}
+
+TEST_CASE("grain is planted side by side, ripens in 7 to 8 minutes, and gives 4 for each") {
+  Sim sim(1);
+  const auto at = clearing(sim);
+  sowRow(sim, at, 2);
+  const auto next = above(ground(1, at.x + 1));
+  CHECK(sim.land().front(at.x, at.y) == Tile::sprout);
+  CHECK(sim.land().front(next.x, next.y) == Tile::sprout);
+  CHECK(miner(sim).carried.count(Tile::grain) == core::mostInSlot - 2);
+  CHECK(sim.growing().size() == 2);
+  const auto again = Sim::load(sim.save());
+  REQUIRE(again.has_value());
+  if (again) CHECK(again->hash() == sim.hash());
+  run(sim, 8000);
+  CHECK(sim.land().front(at.x, at.y) == Tile::sprout);
+  run(sim, 1700);
+  CHECK(sim.land().front(at.x, at.y) == Tile::grain);
+  CHECK(sim.land().front(next.x, next.y) == Tile::grain);
+  CHECK(sim.growing().empty());
+  const auto had = miner(sim).carried.count(Tile::grain);
+  sim.order({sim.now() + 1, 1, Kind::dig, at});
+  settle(sim);
+  CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  CHECK(miner(sim).carried.count(Tile::grain) == had + core::harvest);
+}
+
+TEST_CASE("grain that isn't ripe gives back the one that was planted, and so does digging out what it's in") {
+  Sim sim(1);
+  const auto at = clearing(sim);
+  sowRow(sim, at, 2);
+  const auto next = above(ground(1, at.x + 1));
+  const auto had = miner(sim).carried.count(Tile::grain);
+  sim.order({sim.now() + 1, 1, Kind::dig, at});
+  sim.order({sim.now() + 1, 1, Kind::dig, {next.x, next.y + 1}});
+  settle(sim);
+  CHECK(sim.land().front(next.x, next.y) == Tile::air);
+  CHECK(miner(sim).carried.count(Tile::grain) == had + 2);
+  CHECK(sim.growing().empty());
+}
+
+TEST_CASE("grain only grows in earth, under open sky, and nobody has a sprout") {
+  Sim sim(1);
+  giveOf(sim, Tile::grain);
+  const auto at = clearing(sim);
+  sim.land().set(at.x, at.y + 1, Tile::stone, 2);
+  sim.order({sim.now() + 1, 1, Kind::place, at, Tile::grain});
+  settle(sim);
+  CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  sim.land().set(at.x, at.y + 1, Tile::earth, 2);
+  sim.land().set(at.x, at.y - 4, Tile::earth, 2); // a roof over it
+  sim.order({sim.now() + 1, 1, Kind::place, at, Tile::grain});
+  settle(sim);
+  CHECK(sim.land().front(at.x, at.y) == Tile::air);
+  CHECK_FALSE(sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::sprout}));
+}
+
+TEST_CASE("wild grain stands on the surface, and is where the first seed comes from") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    std::optional<Point> nearest;
+    int all = 0;
+    for (std::int32_t x = -512; x <= 512; ++x) {
+      const Point at{x, core::surface(seed, x) - 1};
+      if (sim.land().front(x, at.y) != Tile::grain) continue;
+      ++all;
+      CHECK(std::abs(x) >= core::wildFrom);
+      CHECK(sim.land().front(x, at.y + 1) == Tile::earth);
+      if (!nearest || std::abs(x) < std::abs(nearest->x)) nearest = at;
+    }
+    CHECK(all >= 6);
+    CHECK(all <= 48);
+    REQUIRE(nearest.has_value());
+    sim.order({1, 1, Kind::dig, nearest.value_or(Point{})});
+    settle(sim);
+    CHECK(sim.person(1)->carried.count(Tile::grain) == core::harvest);
+  }
 }
 
 TEST_CASE("fruit goes in the earth and nowhere else, and nobody has a sapling") {

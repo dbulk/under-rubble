@@ -159,10 +159,11 @@ std::optional<Point> Sim::cornerAt(std::int32_t left, Size size) {
   }
   const Point corner{left, lowest - size.tall + 1};
   for (auto x = left - 1; x <= right + 1; ++x) {
-    // Trees come down for it, but not where someone has put something
+    // Trees and wild grain make way for it, but not what someone has put there
     for (auto y = corner.y - 1; y <= footIn(x).y; ++y) {
       const auto there = world.front(x, y);
-      if (there != Tile::trunk && there != Tile::sapling && !vacant({x, y})) return std::nullopt;
+      const bool wild = there == Tile::grain && world.changedBy(x, y) == 0;
+      if (there != Tile::trunk && there != Tile::sapling && !wild && !vacant({x, y})) return std::nullopt;
     }
   }
   return corner;

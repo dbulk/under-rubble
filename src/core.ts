@@ -61,8 +61,8 @@ export type OrderKind = keyof typeof ORDERS;
 const KINDS = Object.keys(ORDERS) as OrderKind[];
 
 /** In the order of their numbers in core/src/tiles.hpp. Those in THINGS are never in a tile, and a sapling is a fruit that was
- * planted, so nobody carries one. */
-export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch', 'hatch', 'fruit'] as const;
+ * planted and a sprout is grain, so nobody carries either. */
+export const TILES = ['air', 'earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk', 'bedrock', 'ladder', 'bench', 'leaves', 'sapling', 'planks', 'door', 'bed', 'torch', 'hatch', 'fruit', 'sprout', 'grain'] as const;
 export type Material = Exclude<typeof TILES[number], 'air'>;
 
 /** In the order of their numbers in core/src/sim.hpp */
@@ -75,7 +75,7 @@ export const TOOLS = ['hands', 'stone', 'copper', 'iron'] as const;
  * and the ways to, best first */
 export const NEEDS = {
   tiredness: { job: 'sleep', ways: ['house-bed', 'bed', 'house', 'ground'] },
-  hunger: { job: 'eat', ways: ['fruit', 'chest-fruit', 'bag-fruit'] }
+  hunger: { job: 'eat', ways: ['grain', 'chest-grain', 'bag-grain', 'fruit', 'chest-fruit', 'bag-fruit'] }
 } as const satisfies Record<string, { readonly job: typeof JOBS[number], readonly ways: readonly string[] }>;
 export type Need = keyof typeof NEEDS;
 const NEED_NAMES = Object.keys(NEEDS) as Need[];
@@ -96,7 +96,7 @@ export const SOLIDS = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'p
 export const GATHERED = ['earth', 'stone', 'coal', 'copper', 'iron', 'granite', 'trunk'] as const satisfies readonly Material[];
 
 /** What can be on someone, and so can be given and placed */
-export const CARRIED = TILES.filter(tile => tile !== 'air' && tile !== 'sapling');
+export const CARRIED = TILES.filter(tile => tile !== 'air' && tile !== 'sapling' && tile !== 'sprout');
 
 /** What there's a recipe for, in the order of core/src/recipes.hpp, which has what each takes */
 export const RECIPES = ['ladder', 'planks', 'bench', 'door', 'bed', 'torch', 'hatch'] as const satisfies readonly Material[];
@@ -258,7 +258,7 @@ export interface Food {
   /** How many are alive */
   readonly people: number
   readonly dead: number
-  /** How many fruit are in the main chest, in bags, and on the ground around the chest */
+  /** How much there is to eat in the main chest, in bags, and on the ground around the chest */
   readonly stored: number
   readonly carried: number
   readonly lying: number

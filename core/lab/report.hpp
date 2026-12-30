@@ -126,9 +126,8 @@ public:
       if (!changes || person->end != sim.now() + 1) continue;
       const auto what = sim.land().front(person->to.x, person->to.y);
       // Cutting a tree brings down all of it that's above
-      const bool plants = person->doing == Doing::digging
-                              ? what == core::Tile::sapling
-                              : person->jobs.front().material == core::Tile::fruit;
+      const bool plants = person->doing == Doing::digging ? core::isYoung(what) || what == core::Tile::grain
+                                                          : core::isSeed(person->jobs.front().material);
       std::uint32_t tiles = !plants && (core::kept(what) || person->doing == Doing::placing) ? 1 : 0;
       while (what == core::Tile::trunk &&
              sim.land().front(person->to.x, person->to.y - static_cast<std::int32_t>(tiles)) == what)
@@ -151,7 +150,7 @@ public:
       // Someone else may have got there first, or it couldn't be done any more
       if (sim.land().front(at.x, at.y) == was || std::ranges::contains(changed, at)) continue;
       changed.push_back(at);
-      if (!digging && sim.land().front(at.x, at.y) == core::Tile::sapling) {
+      if (!digging && core::isYoung(sim.land().front(at.x, at.y))) {
         ++counts.planted;
         continue;
       }

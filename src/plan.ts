@@ -15,7 +15,7 @@ export interface Summary {
 }
 
 /** What someone is doing while they meet a need, by the way they do */
-const MEETING = { 'house-bed': 'Asleep in a bed, indoors', bed: 'Asleep in a bed, with no house', house: 'Asleep on a floor indoors', ground: 'Asleep on the ground', fruit: 'Eating fruit off the ground', 'chest-fruit': 'Eating fruit from the chest', 'bag-fruit': 'Eating fruit they brought' } as const;
+const MEETING = { 'house-bed': 'Asleep in a bed, indoors', bed: 'Asleep in a bed, with no house', house: 'Asleep on a floor indoors', ground: 'Asleep on the ground', grain: 'Eating grain off the ground', 'chest-grain': 'Eating grain from the chest', 'bag-grain': 'Eating grain they brought', fruit: 'Eating fruit off the ground', 'chest-fruit': 'Eating fruit from the chest', 'bag-fruit': 'Eating fruit they brought' } as const;
 /** From this much of a need, as a percentage, it shows. It's where people start to get slower. */
 export const SHOWS = 50;
 

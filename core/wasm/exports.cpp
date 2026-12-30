@@ -297,7 +297,7 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_chest(Handle* handle) {
   }
   return counts.data();
 }
-/** How many people there are and how many have died, how many fruit are in the chest, in bags and on the
+/** How many people there are and how many have died, how much food is in the chest, in bags and on the
  * ground around the chest, and in how many ticks the first of them starves if there's no more, or -1 if
  * there's nobody left */
 EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_food(Handle* handle) {

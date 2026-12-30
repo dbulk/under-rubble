@@ -1,10 +1,12 @@
 #include "generate.hpp"
 
+#include "crops.hpp"
 #include "random.hpp"
 #include "trees.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 
 namespace core {
 
@@ -84,6 +86,7 @@ public:
     fill();
     for (const auto& ore : ores) mine(ore);
     plant();
+    sow();
     return std::move(land);
   }
 
@@ -211,6 +214,21 @@ private:
       for (const auto& leaf : crown) grow(column + leaf.across, tree + leaf.down, Tile::leaves);
       grow(column + fruiting.across, tree + fruiting.down, Tile::fruit);
       drop(column + fruiting.across, tree + fruiting.down);
+    }
+  }
+
+  /** Wild grain, wherever there's no tree in the way */
+  void sow() {
+    static_assert(wildEvery == 1 << 6);
+    for (std::int32_t column = 0; column < wide; ++column) {
+      const auto x = left + column;
+      const auto rolled = roll(seed, Purpose::wild, x >> 6, 0);
+      const auto from = below(rolled, wildEvery - wildWide + 1);
+      const auto into = (x & (wildEvery - 1)) - from;
+      if (below(rolled << 32, 2) == 0 || into < 0 || into >= wildWide || std::abs(x) < wildFrom) continue;
+      const auto y = groundAt(column) - 1;
+      if (y >= top && y < top + tall && land.front[inner(column, y - top)] == Tile::air)
+        grow(column, y, Tile::grain);
     }
   }
 

@@ -26,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 37;
+inline constexpr std::uint32_t saveVersion = 38;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -241,9 +241,10 @@ void giveUpGoal(std::deque<Job>& jobs);
  * goal */
 [[nodiscard]] bool inOrder(const std::deque<Job>& jobs);
 
-/** A fruit in the ground, or the part of a tree where one grows. Nothing happens to it until its tick. */
+/** A fruit or grain in the ground, or the part of a tree where fruit grows. Nothing happens to it until its
+ * tick. */
 struct Plant {
-  /** When it becomes a tree, or tries to, or when the fruit is ripe, or falls */
+  /** When it becomes a tree or ripe grain, or tries to, or when the fruit is ripe, or falls */
   std::uint64_t tick = 0;
   Point at{};
   /** The number of whoever planted it, whose tree it is too, or of whoever took what fell before */
@@ -443,7 +444,8 @@ public:
     /** How many people there are to feed, and how many have died */
     std::uint32_t people = 0;
     std::uint32_t dead = 0;
-    /** How many fruit are in the chest, in bags, and on the ground as far as anyone sees from the chest */
+    /** How much there is to eat in the chest, in bags, and on the ground as far as anyone sees from the chest
+     */
     std::uint64_t stored = 0;
     std::uint64_t carried = 0;
     std::uint64_t lying = 0;
@@ -869,10 +871,12 @@ private:
   /** Whether fruit can be planted somewhere, or one there can grow: in earth, under open sky, and not too
    * near another tree */
   bool canGrow(Point at);
+  /** The same for grain, which can be side by side */
+  bool canSow(Point at);
   /** Makes trees of what was planted, once its time has come. One with something in its way tries again
    * later.
    */
-  void growTrees();
+  void growPlants();
   /** Has fruit come where there are only leaves now, after a while, or what's ripe there fall */
   void bearLater(Point at, std::uint32_t by);
   /** Ripens the fruit whose time has come, or drops it, unless there's enough on the ground already */
@@ -882,11 +886,12 @@ private:
   /** Has someone pick up what lies loose in a tile, of a material, or of anything for air */
   void takeUp(Person& person, std::uint32_t number, Point at, Tile what = Tile::air,
               std::uint32_t most = UINT32_MAX);
-  /** Has someone who comes to a tile pick up what lies there, as far as they've room. Not fruit, which may be
+  /** Has someone who comes to a tile pick up what lies there, as far as they've room. Not food, which may be
    * kept for others, and which they go for when they want it. */
   void collect(Person& person, std::uint32_t number);
-  /** Gives someone the fruit that was planted in a tile, or leaves it lying there if they've no room */
-  void unplant(Person& person, Point at);
+  /** Gives someone what a plant in a tile gives, or leaves it lying there if they've no room: what was
+   * planted, or a harvest of ripe grain */
+  void unplant(Person& person, Point at, Tile grew);
   /** Takes what's no longer planted there off the list */
   void uproot(Point at);
   /** Where the nearest of something lies that isn't kept for others, within so many tiles each way */
