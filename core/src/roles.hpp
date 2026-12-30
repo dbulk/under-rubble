@@ -24,31 +24,37 @@ struct Care {
   };
   What what;
   /** For beds, the goal for each floor of a tower, but for the one on the ground, and the one between two
-   * towers. How big a floor is inside, and what it's made of. That has to be something they can get for
-   * themselves, or they'd wait for others to bring it. */
+   * towers. How big a floor is inside, at least and at most, which differs from place to place. */
   Job::Kind goal;
   Job::Kind ground;
   Job::Kind between;
-  Size size;
-  Tile material;
+  Size smallest;
+  Size largest;
+  /** What it's made of, of which a tower is as likely to be any. What only a miner brings is used only when
+   * there's enough of it in the chest, and otherwise the first, which they have to be able to get for
+   * themselves. */
+  std::array<Tile, 3> materials;
   /** How much it counts next to the others, as a percentage */
   std::uint32_t counts = 100;
 };
 
 namespace roles {
-// The size is a first guess: room for a bed, the ladder up, and somewhere to stand
-inline constexpr auto builder = std::to_array<Care>({{.what = Care::What::beds,
-                                                      .goal = Job::Kind::home,
-                                                      .ground = Job::Kind::hall,
-                                                      .between = Job::Kind::stairs,
-                                                      .size = {4, 3},
-                                                      .material = Tile::earth}});
+// Dave chose the sizes. The smallest has room for a bed and the ladder up.
+inline constexpr auto builder =
+    std::to_array<Care>({{.what = Care::What::beds,
+                          .goal = Job::Kind::home,
+                          .ground = Job::Kind::hall,
+                          .between = Job::Kind::stairs,
+                          .smallest = {3, 3},
+                          .largest = {7, 4},
+                          .materials = {Tile::earth, Tile::stone, Tile::planks}}});
 inline constexpr auto miner = std::to_array<Care>({{.what = Care::What::ores,
                                                     .goal = Job::Kind::tunnel,
                                                     .ground = Job::Kind::tunnel,
                                                     .between = Job::Kind::shaft,
-                                                    .size = {1, 1},
-                                                    .material = Tile::earth}});
+                                                    .smallest = {1, 1},
+                                                    .largest = {1, 1},
+                                                    .materials = {Tile::earth, Tile::earth, Tile::earth}}});
 }
 
 /** Nothing for someone with no role, who is idle but for their needs */
@@ -77,8 +83,10 @@ constexpr bool seesTo(Role role, Job::Kind goal) {
 static_assert([] {
   for (std::uint8_t i = 0; i <= static_cast<std::uint8_t>(lastOf(Role{})); ++i) {
     const auto possible = [](const Care& care) {
-      return fits(care.goal, care.size) && !wantsOf(care.goal).empty() && kind(care.material).solid &&
-             !kind(care.material).rock;
+      return fits(care.goal, care.smallest) && care.smallest.wide <= care.largest.wide &&
+             care.smallest.tall <= care.largest.tall && !wantsOf(care.goal).empty() &&
+             std::ranges::all_of(care.materials, [](Tile what) { return kind(what).solid; }) &&
+             !kind(care.materials.front()).rock;
     };
     if (!std::ranges::all_of(caresOf(static_cast<Role>(i)), possible)) return false;
   }

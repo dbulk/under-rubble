@@ -354,6 +354,18 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
     return !empty(there) && there != Tile::ladder;
   };
 
+  // Every ladder inside that isn't meant to stay, from the top. One with another over it waits, as that may
+  // be on its way up to the other.
+  const auto takeDown = [&](const auto& found) {
+    eachInside([&](Point at) {
+      if (world.front(at.x, at.y) != Tile::ladder || stays(at)) return;
+      auto over = at.y;
+      while (over >= top && climbs(world, {at.x, over})) --over;
+      while (over >= top && !climbs(world, {at.x, over})) --over;
+      found(Job{.kind = Kind::dig, .at = at}, over < top);
+    });
+  };
+
   switch (want.what) {
   case What::closed: {
     // A corner that's closed off already can't be reached, and nothing gets in by it
@@ -429,14 +441,9 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
     }
     break;
   case What::bare:
-    // One with another over it waits, as that may be on its way up to the other
-    eachInside([&](Point at) {
-      if (world.front(at.x, at.y) != Tile::ladder || stays(at)) return;
+    takeDown([&](const Job& job, bool first) {
       ++lack.count;
-      auto over = at.y;
-      while (over >= top && climbs(world, {at.x, over})) --over;
-      while (over >= top && !climbs(world, {at.x, over})) --over;
-      if (over < top) lack.jobs.push_back({.kind = Kind::dig, .at = at});
+      if (first) lack.jobs.push_back(job);
     });
     break;
   case What::has: {
@@ -450,6 +457,12 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
         spots.push_back({.kind = Kind::place, .at = at, .material = want.thing});
     });
     if (there) break;
+    // A room can be done with ladders left in it, and in a small one they may be all that's in the way
+    if (spots.empty()) {
+      takeDown([&](const Job& job, bool first) {
+        if (first) spots.push_back(job);
+      });
+    }
     lack.jobs.insert(lack.jobs.end(), spots.begin(), spots.end());
     ++lack.count;
     break;
