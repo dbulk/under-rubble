@@ -46,6 +46,7 @@ Building comes first, and then food, so that roles have something at stake. On 2
 
 **Tools to try things with,** in `/core.html`, from Dave. Do one whenever it helps with an item above. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
 
+- Set roles from a list: a section of the panel with everyone in it, a row each, and option circles for idle, builder and miner. Idle is the role `none`. Picking one gives the `role` order there is already, and the circles follow when a role changes some other way. Dave, 29 December 2026. Done when a crowd can be split into builders and miners with one click each, without the order form, and the list still scrolls smoothly with 1,000 people.
 - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
 - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
 - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
