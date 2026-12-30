@@ -252,9 +252,9 @@ TEST_CASE("a bed that someone was on the way to is free again when they're told 
   tire(sim);
   addBed(sim, bed);
   until(sim, [&] { return !sim.person(1)->jobs.empty(); });
-  // Shut in, with no way there any more
+  // Shut in, by walls too high to climb
   for (const auto x : {sim.person(1)->at.x - 2, sim.person(1)->at.x + 2}) {
-    for (auto y = row - 40; y <= row + 3; ++y) sim.land().set(x, y, Tile::bedrock, 99);
+    for (auto y = row - 80; y <= row + 3; ++y) sim.land().set(x, y, Tile::bedrock, 99);
   }
   for (auto x = sim.person(1)->at.x - 1; x <= sim.person(1)->at.x + 1; ++x)
     sim.land().set(x, row + 1, Tile::bedrock, 99);
@@ -593,6 +593,8 @@ TEST_CASE("a hungry crowd whose woods are gone finds others, and then gets on wi
       const auto there = what == "bag-fruit"     ? bagged(sim, number)
                          : what == "chest-fruit" ? sim.chest().count(Tile::fruit)
                                                  : lying(sim, sim.person(number)->at);
+      // Unless someone just dug the ground out from under them, and it fell
+      if (!core::stands(sim.land(), sim.person(number)->at)) continue;
       REQUIRE(there >= 1);
     }
   }

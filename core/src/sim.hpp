@@ -26,7 +26,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 35;
+inline constexpr std::uint32_t saveVersion = 36;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -36,8 +36,8 @@ template <typename Named> constexpr Named lastNamed() {
 }
 
 /** Where a part of what people build meets another, or the land: a door in a side, by its bottom left, or a
- * hatch in the floor or the roof, or a ladder there, for a stairwell. It belongs to the parts on both sides,
- * and each lists it. */
+ * hatch in the floor or the roof, or a ladder there, for a stairwell. For a mine it's only a gap, with air.
+ * It belongs to the parts on both sides, and each lists it. */
 struct Opening {
   Tile what = Tile::door;
   Point at{};
@@ -61,10 +61,10 @@ struct Job {
    * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
-   * there until someone brings some. Build, home, hall and stairs are goals, as in goals.hpp: they're never
-   * done as they are, but by the steps they put in front of them. Pick is to pick up what lies loose in a
-   * tile, of a material or of anything, as far as there's room for it. Sleep and eat are only ever for a need
-   * of their own, as in needs.hpp, at a place they've chosen for it. */
+   * there until someone brings some. Build, home, hall, stairs, shaft, tunnel and steps are goals, as in
+   * goals.hpp: they're never done as they are, but by the steps they put in front of them. Pick is to pick up
+   * what lies loose in a tile, of a material or of anything, as far as there's room for it. Sleep and eat are
+   * only ever for a need of their own, as in needs.hpp, at a place they've chosen for it. */
   enum class Kind : std::uint8_t {
     walk,
     dig,
@@ -80,6 +80,9 @@ struct Job {
     home,
     hall,
     stairs,
+    shaft,
+    tunnel,
+    steps,
     sleep,
     eat,
     pick
@@ -126,8 +129,16 @@ struct Job {
   }
 
   [[nodiscard]] bool isGoal() const {
-    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || kind == Kind::stairs;
+    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || kind == Kind::stairs || isWay();
   }
+  /** Whether it's part of a mine. Those have no walls, and one opening: the tile that they lead on from. */
+  [[nodiscard]] bool isWay() const {
+    return kind == Kind::shaft || kind == Kind::tunnel || kind == Kind::steps;
+  }
+  /** Whether it's somewhere to be, with walls around it, and not a stairwell or part of a mine */
+  [[nodiscard]] bool isRoom() const { return isGoal() && kind != Kind::stairs && !isWay(); }
+  /** For steps and tunnels, the row that someone in a column of it stands in */
+  [[nodiscard]] std::int32_t footIn(std::int32_t x) const;
   /** Whether it's the same goal as another, whoever is on it and however far they've got */
   [[nodiscard]] bool isSame(const Job& other) const {
     return isGoal() && kind == other.kind && corner == other.corner && size == other.size;
@@ -185,6 +196,9 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::home: return "home";
   case Job::Kind::hall: return "hall";
   case Job::Kind::stairs: return "stairs";
+  case Job::Kind::shaft: return "shaft";
+  case Job::Kind::tunnel: return "tunnel";
+  case Job::Kind::steps: return "steps";
   case Job::Kind::sleep: return "sleep";
   case Job::Kind::eat: return "eat";
   case Job::Kind::pick: return "pick";
@@ -239,6 +253,7 @@ struct Plant {
 };
 
 inline constexpr std::int32_t usualSight = 12; // a first guess
+inline constexpr std::uint32_t usualJudgment = 100;
 
 /** A goal that someone gave up on */
 struct GaveUp {
@@ -279,6 +294,9 @@ struct Person {
   /** How many tiles away they can see when they make a way, each way. Seeing further makes for better ways.
    */
   std::int32_t sight = usualSight;
+  /** How well they judge which way to dig, in percent of how much the walking still to come counts. A novice
+   * would have less, and dig whatever is the least work now. Everyone has the same for now. */
+  std::uint32_t judgment = usualJudgment;
   /** What they dug and still have, which is also what they can place. When they come to a tile they've no
    * room for, they go and unload first. On the way there they dig it anyway, and it's lost. Their pickaxe is
    * in here too. When it breaks they make the best they can from what they carry, or go up for wood. */
@@ -298,8 +316,8 @@ struct Person {
     visit(self.at, self.doing);
     // What's left over from before makes no difference
     if (self.doing != Doing::nothing) visit(self.to, self.start, self.end);
-    visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.carried,
-          self.nextWood, self.gaveUp, self.levels, self.role);
+    visit(self.jobs, self.path, self.making, self.closest, self.tries, self.waited, self.sight, self.judgment,
+          self.carried, self.nextWood, self.gaveUp, self.levels, self.role);
   }
 };
 /** Forgets someone's way, and how it was going */
@@ -493,6 +511,11 @@ private:
   /** Who has a goal to work on, or had one, which underway() looks into. It goes by their jobs, so it isn't
    * hashed or saved either. */
   std::set<std::uint32_t> building;
+  /** The same for who may be waiting at the chest for others to bring something, and who may be gathering */
+  std::set<std::uint32_t> asking;
+  std::set<std::uint32_t> gatherers;
+  /** Notes someone in those, by a job they've just been given */
+  void note(const Job& job, std::uint32_t number);
 
   /** All but the land, and what's worked out from the rest */
   void fields(this auto& self, auto& visit) {
@@ -637,6 +660,31 @@ private:
   /** Goes on with that job, if they're where it's to be done. False once they've had all it can give, or if
    * there turns out to be nothing there. */
   bool meet(Person& person);
+  // The mine, which is all in mines.cpp
+  /** A part of it, and how many steps it is from the top of the mine to where it begins */
+  struct Reached {
+    Job part;
+    std::int32_t away = 0;
+  };
+  /** The ways that are done and are for everyone, and the parts that could be added to them next */
+  struct Mine {
+    std::vector<Reached> done;
+    std::vector<Reached> next;
+  };
+  /** It goes from one part to the next, so it costs what the mine is, and not what the world is. */
+  Mine mine();
+  /** Where a mine could start, by the first tile of its shaft */
+  std::optional<Point> pitHead();
+  /** What a miner does by themselves: fetches what builders are waiting for, or else what's worth most for
+   * the time it takes, or adds to the mine to look for it */
+  std::vector<Job> mining(const Person& person);
+  /** The ways from a part of the mine to next to a tile, in the mix that takes the least time, digging and
+   * walking. None if they can just dig there. */
+  std::vector<Job> linkTo(const Job& part, Point to, std::uint32_t judgment);
+  /** The nearest tile of the mine that someone could see, if they aren't in it. Only what's done counts. */
+  [[nodiscard]] std::optional<Point> nearestWay(const Person& person) const;
+  /** Whether someone else is on their way to dig a tile for what it is */
+  [[nodiscard]] bool isSought(Point at) const;
   /** What they've had from it since they began */
   void ease(Person& person, std::uint32_t number);
   /** Takes away what someone has just had, for a way that's used up */
@@ -680,9 +728,9 @@ private:
   /** Whether there's a door with its bottom left here, and whether a goal has all of its own */
   bool isDoor(Point at);
   bool hasDoors(const Job& goal);
-  /** The part that a goal is got to through, by a hatch or a ladder in its floor, if the society has one
-   * there */
-  [[nodiscard]] const Shared* partBelow(const Job& part) const;
+  /** The part that a goal is got to through, by a hatch or a ladder in its floor, or for a mine, the one that
+   * it leads on from, if the society has one there */
+  [[nodiscard]] const Shared* partBefore(const Job& part) const;
   /** Where to go in from outside to get to a goal: the first door of the lowest part, or the foot of a
    * stairwell. With neither it's the hatch in its floor. */
   [[nodiscard]] Point wayIn(const Job& goal) const;

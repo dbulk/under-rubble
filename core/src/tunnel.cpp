@@ -9,6 +9,9 @@
 // Rising closes the way behind them, so they'd rather dig steps, which others can use too. With ladders they
 // can go straight up and leave the way open.
 //
+// Where there's a wall beside them they can also climb it with nothing, but so slowly that it's for getting
+// out of somewhere, or for where digging takes longer still. They go all the way up in one go.
+//
 // So with ladders it's worth mending a way that's there already, which is mostly broken where it crosses a
 // cave or someone else's. Without any it isn't: they would fill one gap after another with tiles, and close
 // the ways they mend.
@@ -106,6 +109,22 @@ Search::Next Search::closest() {
   return next;
 }
 
+void Search::scaleFrom(World& world, Point from, const std::function<void(Point, std::uint32_t)>& off) {
+  auto takes = scaling;
+  for (auto at = above(from); from.y - at.y <= furthestSight && grips(world, at); at = above(at)) {
+    if (stands(world, at)) { // there's a ladder from here
+      off(at, takes);
+      return;
+    }
+    if (!blocked(world, above(at))) {
+      for (const auto x : {at.x - 1, at.x + 1}) {
+        if (blocked(world, {x, at.y}) && !blocked(world, {x, at.y - 1})) off({x, at.y - 1}, takes + walking);
+      }
+    }
+    takes += scaling;
+  }
+}
+
 std::vector<Step> Search::wayTo(std::uint32_t place) const {
   std::vector<Step> path;
   for (auto at = place; at != 0; at = seen[at].before) {
@@ -114,6 +133,12 @@ std::vector<Step> Search::wayTo(std::uint32_t place) const {
     const auto how = seen[at].how;
     if (how == How::climb) { // which is never the start of a fall
       addBefore(path, {to, how});
+      continue;
+    }
+    if (how == How::scale) {
+      const bool aside = to.x != last.x;
+      if (aside) addBefore(path, {to, How::up});
+      for (auto y = aside ? to.y + 1 : to.y; y < last.y; ++y) addBefore(path, {{last.x, y}, How::scale});
       continue;
     }
     for (auto y = to.y; y > last.y; --y) addBefore(path, {{to.x, y}, How::fall});
@@ -152,7 +177,7 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
 
     if (stepsLeft(here, target) < stepsLeft(tileOf(seen[end].at), target)) end = place;
     arrives = means.willDo(here);
-    const bool edge = distance(here) == sight;
+    const bool edge = distance(here) >= sight; // or past it, up a wall
     if (arrives || (edge && stepsLeft(here, target) < means.within)) {
       end = place;
       break;
@@ -202,6 +227,9 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
       build({above(here), How::ladder}, here, walking, Mode::either);
     }
     build({above(here), How::rise}, here, closing, Mode::either);
+    scaleFrom(world, here, [&](Point to, std::uint32_t takes) {
+      reach(pack(to, Mode::either), How::scale, place, costs[place] + takes, spares[place]);
+    });
     for (const auto way : {Mode::left, Mode::right}) {
       if (mode != Mode::either && mode != way) continue;
       const Point side{way == Mode::left ? here.x - 1 : here.x + 1, here.y};
@@ -218,7 +246,8 @@ std::optional<std::vector<Step>> Search::ahead(World& world, Point from, Point t
   // around, or they could go back and forth between two that look as good.
   if (!arrives && means.within == UINT32_MAX && path.size() > 4) {
     auto rest = path.begin() + static_cast<std::ptrdiff_t>(path.size() / 2);
-    while (rest != path.begin() && std::prev(rest)->how == How::fall) --rest; // nor stop in mid-air
+    // nor stop in mid-air
+    while (rest != path.begin() && (std::prev(rest)->how == How::fall || rest->how == How::scale)) --rest;
     path.erase(path.begin(), rest);
   }
   return path;
@@ -262,6 +291,10 @@ std::optional<std::vector<Step>> Search::mend(World& world, Point from, Point ta
     if (headroom && spare.tiles > 0 && means.fills(here)) {
       reach(above(here), How::rise, place, cost + (leavesOpen(world, here) ? risingBeside : risingClosed),
             {.tiles = spare.tiles - 1, .ladders = spare.ladders});
+    }
+    if (means.scales) {
+      scaleFrom(world, here,
+                [&](Point to, std::uint32_t takes) { reach(to, How::scale, place, cost + takes, spare); });
     }
     for (const auto x : {here.x - 1, here.x + 1}) {
       const Point side{x, here.y};

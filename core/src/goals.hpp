@@ -10,6 +10,9 @@
 
 namespace core {
 
+/** Rows that are open over each step in a mine, so that people can go up to the next */
+inline constexpr std::int32_t headroom = 3;
+
 /** One thing that a goal says should be so, of the part it's for: its size, its openings and its material */
 struct Want {
   enum class What : std::uint8_t {
@@ -26,6 +29,11 @@ struct Want {
     laddered,
     /** A ladder all the way up it, and on through its openings */
     climbed,
+    /** The same, from the top down, so that nobody digs further than they can climb back */
+    sunk,
+    /** A step down or up in each column, with room to walk, and a floor under it. With no difference in
+     * height it's a level tunnel. */
+    stepped,
     /** No ladders left inside, but for those */
     bare,
     /** One of a thing, anywhere inside */
@@ -64,6 +72,9 @@ inline constexpr auto hall =
                          {.what = Want::What::has, .thing = Tile::torch, .then = true, .needed = false}});
 /** One floor's worth of a stairwell. It has no walls of its own, only those of the towers beside it. */
 inline constexpr auto stairs = std::to_array<Want>({{.what = Want::What::climbed}});
+/** The parts of a mine. Steps and tunnels differ only in their shape. */
+inline constexpr auto shaft = std::to_array<Want>({{.what = Want::What::sunk}});
+inline constexpr auto tunnel = std::to_array<Want>({{.what = Want::What::stepped}});
 }
 
 /** Nothing for a job that isn't a goal */
@@ -73,6 +84,9 @@ constexpr std::span<const Want> wantsOf(Job::Kind kind) {
   case Job::Kind::home: return goals::home;
   case Job::Kind::hall: return goals::hall;
   case Job::Kind::stairs: return goals::stairs;
+  case Job::Kind::shaft: return goals::shaft;
+  case Job::Kind::tunnel:
+  case Job::Kind::steps: return goals::tunnel;
   default: return {};
   }
 }

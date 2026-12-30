@@ -15,6 +15,8 @@ namespace core {
 inline constexpr std::uint32_t walking = 3; // ticks a tile
 inline constexpr std::uint32_t falling = 1;
 inline constexpr std::uint32_t placing = 3; // ticks
+/** Up a bare wall, ten times what a ladder takes, so that ladders are well worth building. Dave chose it. */
+inline constexpr std::uint32_t scaling = 30;
 /** The furthest anyone can see, in tiles, so that a search can't run out of room. What a look costs goes up
  * with the square of how far it is. */
 inline constexpr std::int32_t furthestSight = 64;
@@ -38,9 +40,11 @@ enum class How : std::uint8_t {
   /** Straight up or down a ladder that's there */
   climb,
   /** Straight up, by placing a ladder where they stand and climbing it */
-  ladder
+  ladder,
+  /** Straight up a bare wall, very slowly. They can't stop until they're somewhere to stand. */
+  scale
 };
-constexpr How lastOf(How) { return How::ladder; }
+constexpr How lastOf(How) { return How::scale; }
 
 /** One step of a way */
 struct Step {
@@ -59,6 +63,9 @@ bool climbs(World& world, Point at);
 /** Whether someone here stays up, on the ground, on a ladder or on top of one. Without ladders it's as if
  * there were none. */
 bool stands(World& world, Point at, bool ladders = true);
+
+/** Whether someone can hold on here to climb with no ladder, by something solid right beside them */
+bool grips(World& world, Point at);
 
 /** The few moves there are from a tile. Not a vector, as a search makes one for every tile it looks at. */
 class Moves {
@@ -88,6 +95,9 @@ std::optional<Point> inTheWay(World& world, Point from, Step step);
 /** Whether a step of its kind goes from one tile to the other */
 bool follows(Point from, Step step);
 
+/** Whether someone on a bare wall can take a step, further up it or off it at the top */
+bool climbsOn(World& world, Point from, Step step);
+
 /** Roughly how many steps are left. Up counts for more, as it takes room along the way, and what's too steep
  * for steps straight there for a little more again. */
 std::uint32_t stepsLeft(Point from, Point target);
@@ -113,6 +123,9 @@ struct Means {
   std::uint32_t within = UINT32_MAX;
   /** Whether going through the target on the way down will do. If not, they fall on past it. */
   bool passing = true;
+  /** For mend(), whether to go up bare walls. It doesn't know if digging would be quicker, as ahead() does,
+   * so it's only for where they don't dig. */
+  bool scales = false;
 };
 
 /** Looks for ways. It keeps nothing from one search to the next but the room they take. */
@@ -143,6 +156,9 @@ public:
   std::optional<std::vector<Step>> mend(World& world, Point from, Point target, const Means& means);
 
 private:
+  /** Calls back with everywhere to get off when climbing the bare wall here, and how many ticks it takes.
+   * That's onto the ground beside it, or a ladder further up. */
+  static void scaleFrom(World& world, Point from, const std::function<void(Point, std::uint32_t)>& off);
   struct Seen {
     Point at;
     /** Where in `seen` it was come to from, and how. For ahead(), any fall after it is part of the same. */

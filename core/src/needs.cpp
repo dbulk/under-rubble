@@ -197,7 +197,7 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
       break;
     case Way::Where::indoors:
       for (const auto& each : shared) {
-        if (!each.done()) continue;
+        if (!each.done() || !each.goal.isRoom()) continue;
         const auto& [corner, size] = std::tie(each.goal.corner, each.goal.size);
         for (auto x = corner.x; x < corner.x + size.wide; ++x) {
           const Point at{x, corner.y + size.tall - 1};
@@ -375,8 +375,8 @@ void Sim::useUp(Person& person, const Way& way, Point at, std::uint32_t number) 
 bool Sim::isHome(Point at) const {
   return std::ranges::any_of(goalsAt(at), [&](std::uint32_t which) {
     const auto& each = shared[which];
-    return each.done() && each.goal.kind != Job::Kind::stairs && each.goal.covers(at) &&
-           !each.goal.keeps(at) && !each.goal.doorway(at);
+    return each.done() && each.goal.isRoom() && each.goal.covers(at) && !each.goal.keeps(at) &&
+           !each.goal.doorway(at);
   });
 }
 

@@ -24,6 +24,10 @@ struct Land {
   std::vector<std::array<std::int32_t, 2>> fallen;
 };
 
+/** How far under the ground there starts to be some of what's in it, for those who go looking for it. It says
+ * nothing of where. */
+std::int32_t shallowest(Tile what);
+
 /** The first row of ground in a column */
 std::int32_t surface(std::uint64_t seed, std::int32_t x);
 

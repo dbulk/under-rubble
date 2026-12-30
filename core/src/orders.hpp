@@ -22,17 +22,18 @@ inline constexpr std::int32_t longestSide = 64; // tiles, of what one order can 
 
 /** What someone does when they've seen to their needs and were told nothing else. roles.hpp has what each
  * cares about. Saves hold these: add to the end. */
-enum class Role : std::uint8_t { none, builder };
+enum class Role : std::uint8_t { none, builder, miner };
 /** What it's called. ROLES in src/core.ts has to say the same, in the same order, which test/wasm.test.ts
  * checks. */
 constexpr std::string_view nameOf(Role role) {
   switch (role) {
   case Role::none: return "none";
   case Role::builder: return "builder";
+  case Role::miner: return "miner";
   }
   return {};
 }
-constexpr Role lastOf(Role) { return Role::builder; }
+constexpr Role lastOf(Role) { return Role::miner; }
 
 /** What someone outside asks for, which is all that a replay needs besides the seed */
 struct Order {

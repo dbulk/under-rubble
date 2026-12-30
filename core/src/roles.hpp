@@ -18,12 +18,14 @@ namespace core {
 struct Care {
   enum class What : std::uint8_t {
     /** A bed for everyone */
-    beds
+    beds,
+    /** Some of everything that's in the ground, and first what builders ask for */
+    ores
   };
   What what;
-  /** The goal for each floor of a tower, but for the one on the ground, and the one between two towers. How
-   * big a floor is inside, and what it's made of. That has to be something they can get for themselves, or
-   * they'd wait for others to bring it. */
+  /** For beds, the goal for each floor of a tower, but for the one on the ground, and the one between two
+   * towers. How big a floor is inside, and what it's made of. That has to be something they can get for
+   * themselves, or they'd wait for others to bring it. */
   Job::Kind goal;
   Job::Kind ground;
   Job::Kind between;
@@ -41,6 +43,12 @@ inline constexpr auto builder = std::to_array<Care>({{.what = Care::What::beds,
                                                       .between = Job::Kind::stairs,
                                                       .size = {4, 3},
                                                       .material = Tile::earth}});
+inline constexpr auto miner = std::to_array<Care>({{.what = Care::What::ores,
+                                                    .goal = Job::Kind::tunnel,
+                                                    .ground = Job::Kind::tunnel,
+                                                    .between = Job::Kind::shaft,
+                                                    .size = {1, 1},
+                                                    .material = Tile::earth}});
 }
 
 /** Nothing for someone with no role, who is idle but for their needs */
@@ -48,6 +56,7 @@ constexpr std::span<const Care> caresOf(Role role) {
   switch (role) {
   case Role::none: return {};
   case Role::builder: return roles::builder;
+  case Role::miner: return roles::miner;
   }
   return {};
 }
@@ -60,6 +69,7 @@ constexpr bool seesTo(Role role, Job::Kind goal) {
   case Role::builder:
     return goal == Job::Kind::stairs || goal == Job::Kind::build || goal == Job::Kind::home ||
            goal == Job::Kind::hall;
+  case Role::miner: return goal == Job::Kind::shaft || goal == Job::Kind::tunnel || goal == Job::Kind::steps;
   }
   return false;
 }

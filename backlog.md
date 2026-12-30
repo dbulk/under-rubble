@@ -26,7 +26,7 @@ Building comes first, and then food, so that roles have something at stake. On 2
 
 1. **Structures.** Dave, 29 December 2026: builders improve before there are more roles, and houses and ways underground share one architecture. It takes several PRs, which are in [structures.md](structures.md), in order. Done when a crowd builds itself a town of a few towers that everyone can get around, a mine is made of the same parts, and that file is gone.
 2. **Nobody goes through everyone.** Dave asked on 29 December 2026 for scale to be kept in mind always. What anyone does may cost what's near them, and never what's in the whole world: people, homes, beds or changed tiles. With 10,000 people who each make a home, a tick takes half a second, and most of that is `Sim::isLoose`, which goes through everyone's jobs for each tile that someone looks at. These still do it too:
-   - `Sim::nearestLoose`, `Sim::wanted` and `Sim::food` go through everyone. Miners who choose (6) replace `wanted`.
+   - `Sim::isLoose` and `Sim::food` go through everyone. `Sim::wanted` goes only through who is waiting or gathering now.
    - `Sim::underway`, `Sim::society` and `Sim::unfinished` go through all who build. The society should keep running totals, as the plan says.
    - `Sim::wayFor` goes through every bed and every home for each person who's tired.
    - `Sim::inspect` looks at each changed tile. That's only against the goals in its chunk now, but it looks a whole goal over again when one tile in it changes, which won't do for a tall building.
@@ -36,17 +36,17 @@ Building comes first, and then food, so that roles have something at stake. On 2
    - The core reads no files, so whoever starts a simulation passes the values in. Then the page and the lab can try others with no build. The checks that the compiler makes now, such as that every way to sleep helps, are made when they're read, with an error that says which value is wrong.
    - A run depends on them, so a save and a scenario have to say which they were made with, or they'd play back differently and not say why.
    - Done when changing how fast people tire in the file shows in `/core.html` without building the C++, and the same values still give the same hash in both builds.
-4. **Crops and farmers.** Crops are planted, grown and harvested, as trees are, and are a much better way to meet hunger than fruit. Farmers are the second role, and the test of whether roles are a system: a second entry, and no change to how anyone chooses. If it takes one, fix that first. Goals will have to want things that aren't about a room, such as a field. Done when a crowd too big for its woods goes hungry with too few farmers, and more of them fixes it.
+4. **Crops and farmers.** Crops are planted, grown and harvested, as trees are, and are a much better way to meet hunger than fruit. Farmers are the third role, and the test of whether roles are a system: another entry, and no change to how anyone chooses. If it takes one, fix that first. Goals will have to want things that aren't about a room, such as a field. Done when a crowd too big for its woods goes hungry with too few farmers, and more of them fixes it.
 5. **Fewer broken walls.** Dave asked for it on 28 December 2026. People go much further around before they dig through a wall. Now that's only 10 seconds (`mending` in `core/src/sim.cpp`). They still can when there's no other way, so that nobody is stuck. Done when a wall is only broken when going around would take minutes.
-6. **Miners who choose.** They bring what builders are waiting for, or else what the chest is shortest of, until told otherwise. Builders never mine, and people with no role stop bringing things. The page says when builders are waiting and nobody is mining. What's needed is a running total, in place of `Sim::wanted`, which goes through everyone. They also take the place of `src/busywork.ts`, which keeps the crowd digging in `/core.html` and `npm run report` until people find things to do by themselves. Done when stone homes get finished with a few miners, without telling anyone to gather, and don't with no miners, and the busywork is gone.
+6. **Miners take over from the busywork.** They choose for themselves already. What's left is that people with no role stop bringing things, and that the page says when builders are waiting and nobody is mining. Miners also take the place of `src/busywork.ts`, which keeps the crowd digging in `/core.html` and `npm run report` until people find things to do by themselves. Done when stone homes get finished with a few miners, without telling anyone to gather, and don't with no miners, and the busywork is gone.
 7. **Draw `/core.html` with the prototype's art:** its tiles, light and digger (in `prototype/`: `looks.ts`, `textures.ts`, `light.ts`, `digger.ts` and `pose.ts`). Yellow squares make it hard to tell what's worth watching. Done when a crowd on screen looks like the prototype, and flat colors still show when zoomed far out.
 8. **Cooking, and then hunting.** Cooked food is better than raw. Cooking could use coal, which miners bring, and needs no animals, so it can come first. The core has no animals yet, so hunting is several PRs: break it up when it's next, once Dave has settled what there is to hunt and who does it.
 9. **Making things better.** Once everyone has a bed, builders improve what's there, and miners weigh fetching more now against a better way to it, such as a shaft with ladders. Both go by the time it would save. Done when the same people choose differently in two different worlds, and the page can say why.
     - Dave settles what the first improvements are when this is near. Claude's suggestion is a place deep down with beds and a second chest, as trips to the chest take 40% of the crowd's time and a bed in a home is already the best sleep there is.
-    - The shaft is a goal, so whoever digs it works out how many ladders it needs, and gets them with `obtain`. With no wood in reach they cut steps, so nobody is stuck for want of it.
 
 **Tools to try things with,** in `/core.html`, from Dave. Do one whenever it helps with an item above. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
 
+- Set roles from a list: a section of the panel with everyone in it, a row each, and option circles for idle, builder and miner. Idle is the role `none`. Picking one gives the `role` order there is already, and the circles follow when a role changes some other way. Dave, 29 December 2026. Done when a crowd can be split into builders and miners with one click each, without the order form, and the list still scrolls smoothly with 1,000 people.
 - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
 - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
 - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
@@ -65,11 +65,12 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 **Digging and places**
 
-3. **Digging with a plan.** A crowd left digging makes a mesh, with no places in it. Have them share main shafts with ladders, dig level tunnels off them, and turn off for ore they see. It builds on the shaft in 9 under Next. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
+3. **Places in a mine.** Miners share a shaft with tunnels, but there are no rooms down there, and every mine looks alike. Done when a picture from the lab shows shafts, tunnels and rooms, and not all alike.
 4. **Rooms that are for something.** A room can be built and recognized, but nothing says what it's for. It could go by what's in it, such as a bed or a second chest. Done when miners can be told to make one, and others find and use it.
 
 **Living**
 
+- **Hit points, and falls that take them.** Dave, 29 December 2026: a long fall takes some, and a longer one more. It can come later. In the prototype (`prototype/falls.ts`) there are 10, each tile past 4 takes one, and one comes back every 6 seconds. People must weigh a drop when they find a way, and towers have open doors and roofs high up. Someone climbing a bare wall falls if they're told to stop halfway, or the wall is dug away. Ask Dave for the numbers. Done when nobody takes a harmful drop if there's another way, and one who loses their last hit point dies.
 5. **Curiosity.** People of the same role don't all want the same things, so two in the same spot may do different things, such as look into a cave.
 6. **Loose piles.** What someone digs with no room for it is left lying there, and not lost. Miners can also drop what they carry, by an order that takes a material, and later by their own choice, such as to make room for something better. They don't pick up again what they've just dropped. Fruit and what the dead carried lie about already (`Pile` in `core/src/chunk.hpp`), and whoever walks there with room picks it up, or by an order. A pickaxe can't lie anywhere yet, so one is lost when its owner dies. So what's left is to let the rest lie, pickaxes too, to choose to drop, and to go and get what's seen lying. Done when nothing that's dug is lost, anyone can be told to drop something, and anyone with room who comes to a pile picks it up.
 
@@ -87,7 +88,7 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 Only what's worth fixing for its own sake. Rare failures at doing what they're told don't go here, unless they stop an item above.
 
-- Nothing falls yet: a ladder, the chest and the top of a tree stay up when what holds them is dug. Falling doesn't hurt anyone either.
+- Nothing falls yet: a ladder, the chest and the top of a tree stay up when what holds them is dug.
 - Pools, which the prototype has, wait until water moves. They fill caves across the edges of chunks, so they are the hardest thing to make in any order.
 - A budget for searching in each tick, for when one does run long. Whoever is left over waits, and goes first in the next. Count it in tiles looked at and never in time, so that replays come out the same, and keep the line in saves.
 - Before the first release, keep a copy of a saved world that can't be used, as the prototype does, and let a world be saved to a file.

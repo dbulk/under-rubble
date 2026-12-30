@@ -354,6 +354,7 @@ void Sim::obey(const Order& order) {
   case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
     person.jobs.push_back(
         {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
+    note(person.jobs.back(), order.person);
     break;
   case Order::Kind::pick: person.jobs.push_back({Job::Kind::pick, order.at}); break;
   case Order::Kind::role: person.role = order.role; break;
@@ -764,6 +765,18 @@ bool Sim::isLoose(Tile what, Point at) {
                               [&](const Person& each) { return std::ranges::any_of(each.jobs, covers); });
 }
 
+void Sim::note(const Job& job, std::uint32_t number) {
+  if (job.kind == Job::Kind::fetch && job.part == Job::Part::step) asking.insert(number);
+  if (job.finds()) gatherers.insert(number);
+}
+
+bool Sim::isSought(Point at) const {
+  return std::ranges::any_of(gatherers, [&](std::uint32_t number) {
+    const auto& jobs = people[number - 1].jobs;
+    return !jobs.empty() && jobs.front().finds() && jobs.front().at == at;
+  });
+}
+
 std::optional<Point> Sim::nearestLoose(const Person& person, Tile what) {
   std::optional<Point> nearest;
   const auto away = [&](Point at) { return std::abs(at.x - person.at.x) + std::abs(at.y - person.at.y); };
@@ -771,10 +784,7 @@ std::optional<Point> Sim::nearestLoose(const Person& person, Tile what) {
     for (auto x = person.at.x - person.sight; x <= person.at.x + person.sight; ++x) {
       const Point at{x, y};
       if ((nearest && away(at) >= away(*nearest)) || !isLoose(what, at)) continue;
-      const bool others = std::ranges::any_of(people, [at](const Person& each) {
-        return !each.jobs.empty() && each.jobs.front().finds() && each.jobs.front().at == at;
-      });
-      if (!others) nearest = at;
+      if (!isSought(at)) nearest = at;
     }
   }
   return nearest;
@@ -794,6 +804,8 @@ bool Sim::seek(Person& person) {
   }
   if (isLoose(job.material, job.at)) return true;
   if (const auto found = nearestLoose(person, job.material)) return headFor(*found);
+  // A miner leaves it at that, and goes by the mine to wherever is next
+  if (person.role == Role::miner && job.part == Job::Part::work) return false;
   if (canDig(job.at)) return true; // on their way there still
   if (job.material == Tile::earth) {
     // The nearest ground that nobody has touched, as they may be up a tower, with a town all around it
@@ -830,15 +842,25 @@ const Job* Sim::waitsFor(const Person& person) {
 }
 
 std::optional<Tile> Sim::wanted() {
-  for (const auto& waiting : people) {
-    const auto* job = waitsFor(waiting);
+  std::erase_if(asking, [&](std::uint32_t number) {
+    return std::ranges::none_of(people[number - 1].jobs, [](const Job& job) {
+      return job.kind == Job::Kind::fetch && job.part == Job::Part::step;
+    });
+  });
+  std::erase_if(gatherers, [&](std::uint32_t number) {
+    return std::ranges::none_of(people[number - 1].jobs, &Job::finds);
+  });
+  for (const auto waiting : asking) {
+    const auto* job = waitsFor(people[waiting - 1]);
     if (job == nullptr) continue;
     const auto what = job->material;
     std::uint64_t needed = 0, coming = hoard.count(what);
-    for (const auto& each : people) {
-      if (const auto* other = waitsFor(each); other != nullptr && other->material == what)
+    for (const auto each : asking) {
+      if (const auto* other = waitsFor(people[each - 1]); other != nullptr && other->material == what)
         needed += std::min(other->left, mostInSlot);
-      for (const auto& theirs : each.jobs) {
+    }
+    for (const auto each : gatherers) {
+      for (const auto& theirs : people[each - 1].jobs) {
         if (theirs.finds() && theirs.material == what) coming += theirs.left;
       }
     }
@@ -1206,6 +1228,7 @@ std::optional<Sim::Missing> Sim::missing(const Person& person) {
   case How::up:
   case How::drop:
   case How::climb:
+  case How::scale:
   case How::fall: return std::nullopt;
   }
   return std::nullopt;
@@ -1253,26 +1276,56 @@ void Sim::lift(Point at, std::uint32_t by) {
   }
 }
 
+namespace {
+
+/** For a way with nothing dug or placed, only climbed */
+Means climbing(std::function<bool(Point)> willDo) {
+  return {.digging = [](Point) { return 0U; },
+          .fills = [](Point) { return false; },
+          .tiles = 0,
+          .ladders = 0,
+          .hangs = [](Point) { return false; },
+          .willDo = std::move(willDo),
+          .scales = true};
+}
+
+}
+
 std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number) {
   const auto& job = person.jobs.front();
   const auto kind = job.kind;
-  const auto [target, hole, hopeless] = aim(person);
+  auto [target, hole, hopeless] = aim(person);
   const bool places = job.places();
   const auto material = kind == Job::Kind::wall ? Tile::air : job.material; // which is never in the way
   const bool digs = job.digs();
-  const bool into = kind == Job::Kind::walk || needFor(kind); // the tile itself, and not just next to it
+  bool into =
+      kind == Job::Kind::walk || needFor(kind).has_value(); // the tile itself, and not just next to it
   if (!digs) {
     auto open = search.find(world, person.at, target, [&](Point at) {
       if (places) return placesFrom(world, at, target, material);
       return into ? at == target : stands(world, at) && reaches(world, at, target);
     });
     person.making = false;
-    // Nor is anything they pick up along the way worth digging for
-    if (open || places || (kind == Job::Kind::pick && job.part == Job::Part::need)) return open;
+    if (open) return open;
+    // Nor is anything they pick up along the way worth digging for, but they may climb
+    if (places || (kind == Job::Kind::pick && job.part == Job::Part::need)) {
+      const auto willDo = [&](Point at) {
+        return places ? placesFrom(world, at, target, material) : reaches(world, at, target);
+      };
+      return search.mend(world, person.at, target, climbing(willDo));
+    }
+    // Back to the mine first, if there's some near, as that has a way to everywhere else
+    if (const auto way = nearestWay(person)) {
+      target = *way;
+      into = true;
+    }
   }
   person.making = true;
   const bool goesUp =
       kind == Job::Kind::unload || kind == Job::Kind::gather || kind == Job::Kind::fetch || job.cannotWait();
+  const bool hurries = !digs && job.cannotWait();
+  // With no pickaxe they climb then, or by comparison with digging they'd fill everything in
+  const bool byHand = hurries && person.carried.tool() == Tool::hands;
   const auto left = stepsLeft(person.at, target);
   // With no way to mend the last time, there's hardly ever one a few steps on, and it takes long to look. So
   // they do when they set off, when something is wrong with the way they're on, and each time they've come a
@@ -1323,7 +1376,9 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
         clearing && std::ranges::any_of(person.jobs, [at](const Job& each) { return each.floored(at); });
     // As if they had a pickaxe, or by hand they'd rather go anywhere than through rock, and get nowhere
     if (floor || done) return 0U;
-    const auto takes = core::kind(world.front(at.x, at.y)).digging;
+    // But not when they have to eat, as they could starve on the way
+    const auto what = world.front(at.x, at.y);
+    const auto takes = hurries ? ticksToDig(what, person.carried.tool()) : core::kind(what).digging;
     // They may go through a room, and mend it after if they're building it, but they'd rather go around.
     // Until it has a door, that's only what someone put there.
     const bool built = takes > 0 && std::ranges::any_of(rooms, [&](const Job& each) {
@@ -1358,7 +1413,7 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
   };
   const Means means{.digging = digging,
                     .fills = free,
-                    .tiles = tilesToPlace(person),
+                    .tiles = byHand ? 0 : tilesToPlace(person),
                     .ladders = person.carried.count(Tile::ladder),
                     .hangs = [this](Point at) { return fills(at); },
                     .willDo = willDo,
@@ -1470,6 +1525,13 @@ void Sim::choose(Person& person, std::uint32_t number) {
   using Doing = Person::Doing;
   if (!stands(world, person.at)) {
     const Point below{person.at.x, person.at.y + 1};
+    // Up a wall they go on to the top, whatever else comes up, or they'd fall
+    if (!person.path.empty() && climbsOn(world, person.at, person.path.back())) {
+      const auto next = person.path.back();
+      person.path.pop_back();
+      begin(person, Doing::moving, next.at, next.how == How::scale ? scaling : walking);
+      return;
+    }
     if (!person.path.empty() && person.path.back().how == How::fall) {
       person.path.pop_back();
     } else {
@@ -1497,6 +1559,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
       if (next.what == Next::What::wait) return;
       if (next.what == Next::What::step) {
         person.jobs.push_front(next.step);
+        note(next.step, number);
       } else if (next.what == Next::What::done) {
         drop(person);
       } else {
@@ -1509,8 +1572,8 @@ void Sim::choose(Person& person, std::uint32_t number) {
         }
         // And on what they'd have got to through it
         std::erase_if(person.jobs, [&, given = goal](const Job& job) {
-          const auto* below = job.isUnderway() ? partBelow(job) : nullptr;
-          while (below != nullptr && !below->goal.isSame(given)) below = partBelow(below->goal);
+          const auto* below = job.isUnderway() ? partBefore(job) : nullptr;
+          while (below != nullptr && !below->goal.isSame(given)) below = partBefore(below->goal);
           return below != nullptr;
         });
         startOver(person);
@@ -1539,6 +1602,12 @@ void Sim::choose(Person& person, std::uint32_t number) {
       if (enough) {
         goUnload(person);
       } else if (!seek(person)) {
+        if (person.role == Role::miner && job.part == Job::Part::work) {
+          const Job unload{.kind = Job::Kind::unload, .at = home};
+          person.jobs.front() = unload;
+          startOver(person);
+          continue;
+        }
         giveUp(person);
         continue;
       }
@@ -1621,12 +1690,15 @@ void Sim::choose(Person& person, std::uint32_t number) {
         unload(person, number);
         const bool needed = person.jobs.front().part == Job::Part::need;
         // Whoever has something to build leaves it to others
-        if (const auto what = std::ranges::any_of(person.jobs, &Job::isGoal) ? std::nullopt : wanted()) {
+        // and a miner chooses when they're done, so that they go by the mine
+        const bool leaves = person.role == Role::miner || std::ranges::any_of(person.jobs, &Job::isGoal);
+        if (const auto what = leaves ? std::nullopt : wanted()) {
           person.jobs.front() = {.kind = Job::Kind::gather,
                                  .at = home,
                                  .material = *what,
                                  .part = person.jobs.front().part,
                                  .left = mostInSlot};
+          note(person.jobs.front(), number);
           startOver(person);
           continue;
         }
@@ -1683,7 +1755,9 @@ void Sim::choose(Person& person, std::uint32_t number) {
     if (!person.path.empty()) {
       const auto next = person.path.back();
       const auto block = person.making ? inTheWay(world, person.at, next) : std::nullopt;
-      if (block) {
+      if (next.how == How::scale) {
+        good = climbsOn(world, person.at, next);
+      } else if (block) {
         // A step up needs something to climb onto
         good = digging(*block) > 0 && (next.how != How::up || blocked(world, {next.at.x, person.at.y}));
       } else if (const auto needed = missing(person)) {
@@ -1711,7 +1785,10 @@ void Sim::choose(Person& person, std::uint32_t number) {
       return;
     }
     person.path.pop_back();
-    begin(person, Doing::moving, next.at, next.how == How::fall ? falling : walking);
+    begin(person, Doing::moving, next.at,
+          next.how == How::fall    ? falling
+          : next.how == How::scale ? scaling
+                                   : walking);
     return;
   }
 }
