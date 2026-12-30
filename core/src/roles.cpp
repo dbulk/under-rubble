@@ -38,6 +38,10 @@ constexpr std::int32_t steepest = 1; // rows that the ground may rise or fall fr
 /** Whether something would be in the way of what's to go in a size, with room to get past. A stairwell stands
  * for both of its towers, as one of them may still be to come. */
 bool crowds(const Job& goal, Point corner, Size size, std::int32_t pair) {
+  // A mine only has to stay out from under their walls
+  if (goal.isWay())
+    return corner.x - 1 < goal.corner.x + goal.size.wide && goal.corner.x < corner.x + size.wide + 1 &&
+           goal.corner.y <= corner.y + size.tall + 1;
   const bool stairs = goal.kind == Job::Kind::stairs;
   const auto left = stairs ? goal.corner.x - pair / 2 : goal.corner.x;
   const auto wide = stairs ? pair : goal.size.wide;
@@ -90,6 +94,7 @@ std::uint32_t Sim::missingOf(const Care& care) {
     const auto has = now.beds + now.bedsComing;
     return now.people - std::min(has, now.people);
   }
+  case Care::What::ores: return living; // there's never enough
   }
   return 0;
 }
@@ -262,7 +267,7 @@ std::optional<Job> Sim::unfinished(const Person& person) {
   for (const auto which : unmet) {
     const auto& each = shared[which];
     if (ticks < each.from || !seesTo(person.role, each.goal.kind)) continue;
-    if (const auto* below = partBelow(each.goal); below != nullptr && !below->done()) continue;
+    if (const auto* below = partBefore(each.goal); below != nullptr && !below->done()) continue;
     found.emplace_back(stepsLeft(person.at, wayIn(each.goal)), &each.goal);
   }
   std::ranges::stable_sort(found, std::ranges::less{}, [](const auto& each) { return each.first; });
@@ -300,8 +305,15 @@ void Sim::takeOn(Person& person, std::uint32_t number) {
   }
   std::ranges::stable_sort(wanted, std::ranges::greater{}, [](const auto& each) { return each.first; });
   for (const auto& [much, care] : wanted) {
-    const auto parts = growth(*care, missingOf(*care));
-    for (const auto& part : parts) pursue(person, number, part);
+    const auto parts = care->what == Care::What::ores ? mining(person) : growth(*care, missingOf(*care));
+    for (const auto& part : parts) {
+      if (part.isGoal()) {
+        pursue(person, number, part);
+      } else {
+        person.jobs.push_back(part);
+        note(part, number);
+      }
+    }
     if (!parts.empty()) return;
   }
 }

@@ -25,7 +25,10 @@ constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // o
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
 bool around(const Job& job, Point at) {
-  // A stairwell has none, but for where its ladder goes on
+  // A mine has only the floor, and a stairwell nothing but where its ladder goes on
+  if (job.kind == Job::Kind::shaft) return false;
+  if (job.isWay())
+    return at.x >= job.corner.x && at.x < job.corner.x + job.size.wide && at.y == job.footIn(at.x) + 1;
   if (job.kind == Job::Kind::stairs)
     return std::ranges::contains(job.openings, Opening{.what = Tile::ladder, .at = at});
   const auto [left, top] = job.corner;
@@ -67,9 +70,20 @@ bool Job::hatchway(Point tile) const {
   return std::ranges::contains(openings, Opening{.what = Tile::hatch, .at = tile});
 }
 
+std::int32_t Job::footIn(std::int32_t x) const {
+  const auto low = corner.y + size.tall - 1;
+  if (kind != Kind::steps) return low;
+  // It begins on one side, a step down from the opening or a step up from it
+  const auto [across, row] = openings.front().at;
+  const auto in = across < corner.x ? x - corner.x : corner.x + size.wide - 1 - x;
+  return row < low - size.wide + 1 ? row + 1 + in : row - 1 - in;
+}
+
 bool Job::covers(Point tile) const {
   const bool inside = tile.x >= corner.x && tile.x < corner.x + size.wide && tile.y >= corner.y &&
                       tile.y < corner.y + size.tall;
+  if (isWay() && kind != Kind::shaft)
+    return (inside && tile.y <= footIn(tile.x) && tile.y > footIn(tile.x) - headroom) || around(*this, tile);
   return isGoal() && (inside || around(*this, tile));
 }
 
@@ -78,6 +92,21 @@ bool Job::keeps(Point tile) const {
 }
 
 bool Job::clashes(const Job& other) const {
+  if (isWay() && other.isWay()) {
+    // They may meet and cross anywhere but where one would take away the other's floor. A ladder can be stood
+    // on as well as a floor can.
+    if (kind == Kind::shaft || other.kind == Kind::shaft) return false;
+    const auto undercuts = [](const Job& one, const Job& floor) {
+      const auto first = std::max(one.corner.x, floor.corner.x);
+      const auto last = std::min(one.corner.x + one.size.wide, floor.corner.x + floor.size.wide);
+      for (auto x = first; x < last; ++x) {
+        const Point under{x, floor.footIn(x) + 1};
+        if (one.covers(under) && !one.keeps(under)) return true;
+      }
+      return false;
+    };
+    return undercuts(*this, other) || undercuts(other, *this);
+  }
   if (corner == other.corner && size == other.size) return openings != other.openings;
   const bool within = corner.x <= other.corner.x + other.size.wide &&
                       other.corner.x <= corner.x + size.wide &&
@@ -106,7 +135,15 @@ bool Sim::hasDoors(const Job& goal) {
       goal.openings, [this](const Opening& each) { return each.what != Tile::door || isDoor(each.at); });
 }
 
-const Shared* Sim::partBelow(const Job& part) const {
+const Shared* Sim::partBefore(const Job& part) const {
+  if (part.isWay()) {
+    const auto from = part.openings.front().at;
+    for (const auto which : goalsAt(from)) {
+      const auto& goal = shared[which].goal;
+      if (goal.isWay() && !goal.isSame(part) && goal.covers(from) && !goal.keeps(from)) return &shared[which];
+    }
+    return nullptr;
+  }
   for (const auto& way : part.openings) {
     if (way.what == Tile::door || way.at.y < part.corner.y) continue; // it's in a side or the roof
     for (const auto which : goalsAt(way.at)) {
@@ -118,8 +155,9 @@ const Shared* Sim::partBelow(const Job& part) const {
 }
 
 Point Sim::wayIn(const Job& goal) const {
+  if (goal.isWay()) return goal.openings.front().at;
   const auto* part = &goal;
-  while (const auto* below = partBelow(*part)) part = &below->goal; // which ends, as each is further down
+  while (const auto* below = partBefore(*part)) part = &below->goal; // which ends, as each is further down
   const auto door = std::ranges::find(part->openings, Tile::door, &Opening::what);
   if (door != part->openings.end()) return door->at;
   if (part->kind == Job::Kind::stairs) return {part->corner.x, part->corner.y + part->size.tall - 1};
@@ -255,7 +293,7 @@ bool Sim::stays(Point at) {
   const auto [x, y] = at;
   if (std::ranges::any_of(goalsAt(at), [&](auto which) {
         const auto& goal = shared[which].goal;
-        return goal.kind == Job::Kind::stairs && goal.covers(at);
+        return (goal.kind == Job::Kind::stairs || goal.kind == Job::Kind::shaft) && goal.covers(at);
       }))
     return true;
   auto top = y;
@@ -369,6 +407,25 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
     }
     break;
   }
+  case What::sunk:
+    for (auto y = top; y <= bottom; ++y) {
+      const Point rung{left, y};
+      if (world.front(left, y) == Tile::ladder) continue;
+      ++lack.count;
+      if (lack.count == 1) lack.jobs.push_back(put(rung, Tile::ladder));
+    }
+    break;
+  case What::stepped:
+    for (auto x = left; x <= right; ++x) {
+      const auto foot = goal.footIn(x);
+      for (auto y = foot; y >= top && y > foot - headroom; --y) {
+        if (blocked(world, {x, y})) add({.kind = Kind::dig, .at = {x, y}});
+      }
+      // A shaft may go on down from here
+      if (const Point under{x, foot + 1}; !blocked(world, under) && !climbs(world, under))
+        add(put(under, goal.material));
+    }
+    break;
   case What::bare:
     // One with another over it waits, as that may be on its way up to the other
     eachInside([&](Point at) {
@@ -421,7 +478,7 @@ Sim::Next Sim::nextStep(Person& person, std::uint32_t number) {
   auto& goal = person.jobs.front();
   if (goal.left != 0) {
     // They'd only have to break into it, or climb up from outside, with nothing under it that they can use
-    if (const auto* below = goal.part == Job::Part::work ? partBelow(goal) : nullptr; below != nullptr) {
+    if (const auto* below = goal.part == Job::Part::work ? partBefore(goal) : nullptr; below != nullptr) {
       auto first = below->goal;
       const bool known = below->done() && !below->broken;
       if (!achieved(first)) {
@@ -556,7 +613,7 @@ Sim::Next Sim::tidyUp(Person& person, std::uint32_t number) {
     ladders.push_back({.kind = Job::Kind::dig, .at = at, .part = Job::Part::step});
   // Those in the parts below first, as without the ones outside they may not get back in
   const auto isBelow = [&](const Job& ladder) {
-    for (const auto* below = partBelow(goal); below != nullptr; below = partBelow(below->goal)) {
+    for (const auto* below = partBefore(goal); below != nullptr; below = partBefore(below->goal)) {
       if (below->goal.covers(ladder.at)) return true;
     }
     return false;

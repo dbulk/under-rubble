@@ -240,6 +240,13 @@ std::int32_t surface(std::uint64_t seed, std::int32_t x) {
   return static_cast<std::int32_t>(sum >> 15);
 }
 
+std::int32_t shallowest(Tile what) {
+  if (what == Tile::stone) return stoneDepth / 2;
+  if (what == Tile::granite) return graniteDepth;
+  const auto ore = std::ranges::find(ores, what, &Ore::tile);
+  return ore == ores.end() ? 0 : ore->from;
+}
+
 Land generate(std::uint64_t seed, std::int32_t left, std::int32_t top, std::int32_t wide, std::int32_t tall) {
   return Generator(seed, left, top, wide, tall).make();
 }

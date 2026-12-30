@@ -117,7 +117,9 @@ public:
       if (lights && person->doing != Doing::nothing && person->end == sim.now() + 1)
         lighting.push_back({.who = number, .had = person->carried.count(core::Tile::torch)});
       if (person->doing == Doing::crafting && !follows && person->end == sim.now() + 1)
-        makers.push_back({.who = number, .benches = person->carried.count(core::Tile::bench)});
+        makers.push_back({.who = number,
+                          .benches = person->carried.count(core::Tile::bench),
+                          .had = person->carried.tool()});
       if (person->doing == Doing::eating && person->end == sim.now() + 1)
         eating.push_back({.who = number, .way = person->jobs.front().way, .had = hunger(sim, *person)});
       const bool changes = person->doing == Doing::digging || person->doing == Doing::placing;
@@ -180,14 +182,14 @@ public:
         ++counts.lights;
       }
     }
-    for (const auto& [who, benches] : makers) {
+    for (const auto& [who, benches, had] : makers) {
       const auto& bag = sim.person(who)->carried;
       if (bag.count(core::Tile::bench) > benches) {
         ++counts.benches;
         counts.used += core::woodInBench - 1; // as they carry the bench itself
         continue;
       }
-      if (bag.tool() == core::Tool::hands) continue;
+      if (bag.tool() == had) continue; // it came to nothing
       ++counts.tools;
       counts.used += core::woodInTool + core::headInTool;
     }
@@ -245,10 +247,11 @@ private:
   };
   std::vector<Known> people;
   std::vector<Done> done;
-  /** Who finishes making something in this tick, and how many benches they had */
+  /** Who finishes making something in this tick, and how many benches they had, and what to dig with */
   struct Maker {
     std::uint32_t who;
     std::uint32_t benches;
+    core::Tool had;
   };
   std::vector<Maker> makers;
   /** Who finishes making torches or putting one up in this tick, and how many they had */

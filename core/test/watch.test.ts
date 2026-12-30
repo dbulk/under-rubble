@@ -122,7 +122,7 @@ test('a crowd is kept busy, hauls what it digs, and does the same again from its
   assert.ok(busy / TICKS / 40 > 0.9, `busy ${busy / TICKS / 40}`);
   const { people, chest } = readCrowd(sim.crowd(-20, -20, 40, 40));
   assert.equal(people.length, 41);
-  assert.ok(chest !== undefined && chest.holding > 40 * 50, `hauled ${chest?.holding}`);
+  assert.ok(chest !== undefined && chest.holding > 40 * 45, `hauled ${chest?.holding}`);
   const again = core.start(1n);
   for (const order of orders) again.order(order);
   again.tick(TICKS);

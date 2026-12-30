@@ -35,6 +35,14 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 bool possibleOpenings(const Job& goal) {
   const auto [left, top] = goal.corner;
   const auto [wide, tall] = goal.size;
+  if (goal.isWay()) {
+    if (goal.openings.size() != 1 || goal.openings.front().what != Tile::air) return false;
+    const auto [x, y] = goal.openings.front().at;
+    const bool beside = (x == left - 1 || x == left + wide) && y >= top - 1 && y <= top + tall;
+    const bool steps = goal.kind == Job::Kind::steps;
+    if (goal.kind == Job::Kind::shaft) return wide == 1 && x == left && y == top - 1;
+    return beside && (steps ? tall == wide + 2 && (y == top + 1 || y == top + tall) : y == top + tall - 1);
+  }
   return !goal.openings.empty() && std::ranges::all_of(goal.openings, [&](const Opening& each) {
     const auto [x, y] = each.at;
     if (std::ranges::count(goal.openings, each) != 1) return false;
@@ -128,7 +136,7 @@ bool possible(const Person& person, std::uint64_t now) {
     if (!follows(from, person.path[i])) return false;
   }
   return possible(person.levels, now) && person.sight >= 1 && person.sight <= furthestSight &&
-         possible(person.carried) && busyWithJob(person);
+         person.judgment <= 1000 && possible(person.carried) && busyWithJob(person);
 }
 
 bool possible(const Chunk& chunk) {
@@ -280,7 +288,10 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
       ++sim.living;
     }
     if (std::ranges::any_of(person.jobs, &Job::isUnderway)) sim.building.insert(number);
-    for (const auto& job : person.jobs) sim.claim(job, number);
+    for (const auto& job : person.jobs) {
+      sim.claim(job, number);
+      sim.note(job, number);
+    }
   }
   return sim;
 }

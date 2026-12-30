@@ -475,3 +475,93 @@ TEST_CASE("someone idle who can't get to the only bed doesn't spend all their ti
   }
   CHECK(busy < 3000);
 }
+
+namespace {
+
+/** So many people at the chest, all of them miners but the first few, who are builders */
+Sim miners(std::uint64_t seed, std::uint32_t people, std::uint32_t builders = 0) {
+  auto sim = crowd(seed, people, builders);
+  for (auto i = builders + 1; i <= people; ++i) setRole(sim, i, Role::miner);
+  return sim;
+}
+
+std::vector<core::Job> doneOf(const Sim& sim, core::Job::Kind kind) {
+  std::vector<core::Job> found;
+  for (const auto& goal : sim.finished()) {
+    if (goal.kind == kind) found.push_back(goal);
+  }
+  return found;
+}
+
+}
+
+TEST_CASE("miners make a shaft with ladders all the way and level tunnels off it, and bring some of all") {
+  using enum core::Job::Kind;
+  for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+    CAPTURE(seed);
+    auto sim = miners(seed, 8);
+    run(sim, 24000);
+    CHECK(sim.society().people == 8);
+    for (const auto what : {Tile::stone, Tile::coal, Tile::copper}) {
+      CAPTURE(core::kind(what).name);
+      CHECK(sim.chest().count(what) > 0);
+    }
+    const auto shafts = doneOf(sim, shaft), tunnels = doneOf(sim, tunnel);
+    CHECK(shafts.size() >= 4);
+    CHECK(tunnels.size() >= 4);
+    for (const auto& each : shafts) {
+      for (auto y = each.corner.y; y < each.corner.y + each.size.tall; ++y)
+        CHECK(sim.land().front(each.corner.x, y) == Tile::ladder);
+    }
+    // Someone may have just dug through one, but they're soon mended
+    const auto open = [&] {
+      return std::ranges::all_of(doneOf(sim, tunnel), [&](const core::Job& each) {
+        const Point end{each.corner.x + each.size.wide - 1, each.corner.y + each.size.tall - 1};
+        return leads(sim, sim.chestAt(), end);
+      });
+    };
+    for (int i = 0; i < 100 && !open(); ++i) run(sim, 50);
+    CHECK(open());
+  }
+}
+
+TEST_CASE("a rung that's lost from the shaft is put back by whichever miner is free") {
+  auto sim = miners(1, 4);
+  until(sim, [&] { return !doneOf(sim, core::Job::Kind::shaft).empty(); });
+  const auto top = doneOf(sim, core::Job::Kind::shaft).front().corner;
+  const Point rung{top.x, top.y + 3};
+  sim.land().set(rung.x, rung.y, Tile::air, 99);
+  until(sim, [&] { return sim.land().front(rung.x, rung.y) == Tile::ladder; });
+}
+
+TEST_CASE("steps go down or up a tile in each column, away from where they start") {
+  const auto steps = [](Point from) {
+    return core::Job{.kind = core::Job::Kind::steps,
+                     .at = {10, 20},
+                     .material = Tile::earth,
+                     .corner = {10, 20},
+                     .size = {4, 6},
+                     .openings = {{Tile::air, from}}};
+  };
+  const auto down = steps({9, 21}), up = steps({9, 26}), left = steps({14, 21});
+  for (std::int32_t i = 0; i < 4; ++i) {
+    CHECK(down.footIn(10 + i) == 22 + i);
+    CHECK(up.footIn(10 + i) == 25 - i);
+    CHECK(left.footIn(13 - i) == 22 + i);
+  }
+  CHECK(down.keeps({10, 23}));
+  CHECK_FALSE(down.keeps({10, 22}));
+}
+
+TEST_CASE("miners carry on from a save at any tick") {
+  auto sim = miners(2, 5, 1);
+  run(sim, 6000);
+  for (int i = 0; i < 40; ++i) {
+    auto again = Sim::load(sim.save());
+    REQUIRE(again.has_value());
+    if (!again) return;
+    run(*again, 53);
+    run(sim, 53);
+    REQUIRE(again->hash() == sim.hash());
+  }
+}

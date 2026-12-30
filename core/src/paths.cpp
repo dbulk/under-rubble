@@ -34,11 +34,21 @@ bool stands(World& world, Point at, bool ladders) {
   return under.solid || (ladders && (under.climbs || climbs(world, at)));
 }
 
+bool grips(World& world, Point at) {
+  return !blocked(world, at) && (blocked(world, {at.x - 1, at.y}) || blocked(world, {at.x + 1, at.y}));
+}
+
 std::optional<Point> inTheWay(World& world, Point from, Step step) {
   const Point above{from.x, from.y - 1};
   if (step.how == How::up && blocked(world, above)) return above; // room for their head
   if (blocked(world, step.at)) return step.at;
   return std::nullopt;
+}
+
+bool climbsOn(World& world, Point from, Step step) {
+  if (step.how == How::scale) return grips(world, step.at);
+  return step.how == How::up && grips(world, from) && blocked(world, {step.at.x, from.y}) &&
+         !inTheWay(world, from, step);
 }
 
 bool follows(Point from, Step step) {
@@ -51,6 +61,7 @@ bool follows(Point from, Step step) {
   case How::up: return across == 1 && down == -1;
   case How::fall: return across == 0 && down == 1;
   case How::rise:
+  case How::scale:
   case How::ladder: return across == 0 && down == -1;
   case How::climb: return across == 0 && std::abs(down) == 1;
   }

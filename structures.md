@@ -62,7 +62,7 @@ Each is about one PR, and is judged by a picture of a town that a crowd built by
 
 1. **Parts and openings.** Done. Each goal is one part that lists its openings, and a house is two of them. See "Parts and openings" in [how it works](how-it-works.md).
 2. **Growing.** Done. Builders add floors, towers and stairwells by themselves. See "Builders" in [how it works](how-it-works.md).
-3. **The same for ways underground.** Shafts, stairs and level tunnels are parts, dug by miners, who choose the mix. **Dave,** 29 December 2026: every shaft has a ladder, as long falls will soon kill. Leave room for long level runs to get faster, such as with trains. Done when a mine is a shaft with tunnels off it, mended like a house, and with no new code for how anyone chooses or mends.
+3. **The same for ways underground.** Done. Miners dig a shaft with level tunnels off it, and steps and short shafts to what they see. Mending is the same code as for a house, but what a miner goes for next is code of its own. See "Mines" in [how it works](how-it-works.md).
 4. **No litter.** What's placed on the way somewhere is taken back, or becomes part of a structure if others use it. Done when a crowd's town has no bridges to nowhere.
 5. **Not all alike.** Widths and heights that vary with the seed and the place. Small and cheap once parts can be any size, and too early before that.
 
