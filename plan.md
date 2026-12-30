@@ -68,6 +68,8 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
   - Fields go on level earth under open sky, just past the towers, so they compete with houses and woods for the land near the chest.
   - One farmer feeds about 5 people, and a column of crop about 2.
   - Farmers only plant and harvest. In between it grows by itself.
+  - A field is harvested when all of it is ripe, planted again in the same visit, and the rest goes to the chest in one trip. Dave, 30 December 2026.
+  - The town goes around fields. One stays where it is, and towers go up beyond it, so no food is lost to building. Dave, 30 December 2026.
   - Hungry people may eat the seed, and then wild plants are the slow way back.
   - Farmers also plant trees near the town, and a lot of them, as crowds use them up fast. Once there's grain, trees are mostly for wood, and later there will be tools that don't need it.
 - **The population grows.** A game never starts with hundreds of people at once, so it's fine that a sudden crowd of 500 starves. Dave, 29 December 2026.
@@ -175,5 +177,5 @@ Dave decides these. Move each into the design above once it's settled.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
 - Who changed a tile that nobody touched directly? A tree is its planter's, and what comes down with a tree is marked as whoever cut it. Suggested for the rest: a roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything falls or flows.
-- How are goals written? Dave settled the idea: instructions, wrapped in goals, wrapped in broader ones. `build` and `home` are lists of what should be so, checked against the world at each step. Still open: whether a player writes one or picks from a list, and how a miner's own wants ("if hungry, eat") are put in order with the goals they're given. On 28 December Dave settled that needs come first when they press. Also open: what a goal can want is only ever about a room so far, and a farm or a path will need more.
+- How are goals written? Dave settled the idea: instructions, wrapped in goals, wrapped in broader ones. `build` and `home` are lists of what should be so, checked against the world at each step. Still open: whether a player writes one or picks from a list, and how a miner's own wants ("if hungry, eat") are put in order with the goals they're given. On 28 December Dave settled that needs come first when they press. A goal can want a field as well as a room or a way.
 - What does taking control of a manager mean? Not needed until step 4.

@@ -21,6 +21,9 @@ constexpr std::uint32_t ripeIn(std::uint64_t seed, std::int32_t x, std::int32_t 
   return least + static_cast<std::uint32_t>(below(roll(seed, Purpose::crops, x, y, tick), more + 1));
 }
 
+/** Columns to look for more in when someone gets seed, which is the rest of the patch they're at */
+inline constexpr std::int32_t samePatch = 8;
+
 /** Wild grain, which is where the first seed comes from: in every other stretch of so many columns there's a
  * patch of a few, side by side */
 inline constexpr std::int32_t wildEvery = 64;

@@ -35,7 +35,9 @@ public:
   [[nodiscard]] std::uint32_t emptySlots() const;
   /** How many things there are in all, but for the pickaxe */
   [[nodiscard]] std::uint32_t total() const;
-  [[nodiscard]] bool hasRoom(Tile what) const;
+  [[nodiscard]] bool hasRoom(Tile what) const { return roomFor(what) > 0; }
+  /** How many more of something there's room for */
+  [[nodiscard]] std::uint32_t roomFor(Tile what) const;
   [[nodiscard]] bool has(Tile what) const;
   [[nodiscard]] std::uint32_t count(Tile what) const;
 

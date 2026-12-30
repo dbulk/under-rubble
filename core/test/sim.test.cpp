@@ -1556,6 +1556,145 @@ TEST_CASE("wild grain stands on the surface, and is where the first seed comes f
   }
 }
 
+namespace {
+
+/** Has the first miner see to a field, until they've nothing to do */
+void farm(Sim& sim, Point corner, std::int32_t wide) {
+  REQUIRE(sim.order({sim.now() + 1, 1, Kind::field, corner, Tile::air, {wide, 1}}));
+  settle(sim);
+}
+
+/** How many columns of a field have a tile in them */
+int columnsOf(Sim& sim, Point corner, std::int32_t wide, Tile what) {
+  int count = 0;
+  for (auto x = corner.x; x < corner.x + wide; ++x) count += sim.land().front(x, corner.y) == what ? 1 : 0;
+  return count;
+}
+
+}
+
+TEST_CASE("a field is planted, and harvested once all of it is ripe, planted again, and the rest brought") {
+  Sim sim(1);
+  const auto corner = clearing(sim);
+  constexpr std::int32_t wide = 5;
+  giveOf(sim, Tile::grain);
+  farm(sim, corner, wide);
+  CHECK(columnsOf(sim, corner, wide, Tile::sprout) == wide);
+  REQUIRE(sim.goals().size() == 1);
+  CHECK(sim.goals().front().done());
+  CHECK_FALSE(sim.goals().front().broken);
+  const auto again = Sim::load(sim.save());
+  REQUIRE(again.has_value());
+  if (again) CHECK(again->hash() == sim.hash());
+
+  // Told to see to it all the time, they leave it be until all of it is ripe
+  bool someRipe = false, early = false;
+  for (int i = 0; i < 12000 && columnsOf(sim, corner, wide, Tile::grain) < wide; ++i) {
+    if (miner(sim).jobs.empty()) sim.order({sim.now() + 1, 1, Kind::field, corner, Tile::air, {wide, 1}});
+    sim.tick();
+    const auto growing = columnsOf(sim, corner, wide, Tile::sprout);
+    const auto ripe = columnsOf(sim, corner, wide, Tile::grain);
+    someRipe |= growing > 0 && ripe > 0;
+    early |= growing + ripe < wide;
+  }
+  CHECK(someRipe);
+  CHECK_FALSE(early);
+  CHECK(sim.goals().front().broken);
+  // With only that to do, or they'd take some along as food for the next
+  sim.order({sim.now() + 1, 1, Kind::stop, {}});
+  farm(sim, corner, wide);
+  CHECK(columnsOf(sim, corner, wide, Tile::sprout) == wide);
+  CHECK_FALSE(sim.goals().front().broken);
+  CHECK(sim.chest().count(Tile::grain) >= wide * (core::harvest - 1));
+  CHECK_FALSE(miner(sim).carried.has(Tile::grain));
+}
+
+TEST_CASE("a field is made level first, and what grows there or is over it goes") {
+  Sim sim(1);
+  const auto corner = clearing(sim);
+  constexpr std::int32_t wide = 5;
+  const auto set = [&](std::int32_t x, std::int32_t y, Tile what) { sim.land().set(x, y, what, 2); };
+  for (auto x = corner.x; x < corner.x + wide; ++x) {
+    set(x, corner.y, Tile::air);
+    set(x, corner.y + 1, Tile::earth);
+  }
+  set(corner.x, corner.y, Tile::earth);         // a bump
+  set(corner.x + 1, corner.y + 1, Tile::air);   // a hole
+  set(corner.x + 2, corner.y + 1, Tile::stone); // where nothing grows
+  set(corner.x + 3, corner.y, Tile::sapling);
+  set(corner.x + 4, corner.y - 4, Tile::earth); // in the way of the light
+  giveOf(sim, Tile::grain);
+  farm(sim, corner, wide);
+  CHECK(columnsOf(sim, corner, wide, Tile::sprout) == wide);
+  for (auto x = corner.x; x < corner.x + wide; ++x) CHECK(sim.land().front(x, corner.y + 1) == Tile::earth);
+}
+
+TEST_CASE("a field can go out over lower ground, and gets a floor of earth there") {
+  Sim sim(2);
+  const Point corner{8, core::surface(2, 8) - 1}; // the ground is 4 lower at the far end
+  constexpr std::int32_t wide = 12;
+  REQUIRE(core::surface(2, corner.x + wide) >= corner.y + 4);
+  giveOf(sim, Tile::grain);
+  giveOf(sim, Tile::grain);
+  farm(sim, corner, wide);
+  CHECK(columnsOf(sim, corner, wide, Tile::sprout) == wide);
+}
+
+TEST_CASE("with no seed in the chest they go and look for wild grain, and plant what they find") {
+  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    // Past what's cleared around the chest, wherever the ground is by then
+    const Point corner{6, core::surface(seed, 6) - 1};
+    REQUIRE(sim.order({1, 1, Kind::field, corner, Tile::air, {4, 1}}));
+    int most = 0;
+    for (int i = 0; i < 12000 && most < 4; ++i) {
+      sim.tick();
+      if (i % 20 == 0) most = std::max(most, columnsOf(sim, corner, 4, Tile::sprout));
+    }
+    CHECK(most == 4);
+  }
+}
+
+TEST_CASE("seed for a field comes from the chest if there's any, and more than a slot of it") {
+  Sim sim(1);
+  const auto corner = clearing(sim);
+  giveOf(sim, Tile::grain);
+  giveOf(sim, Tile::grain);
+  sim.order({sim.now() + 1, 1, Kind::unload, {}});
+  settle(sim);
+  REQUIRE(sim.chest().count(Tile::grain) == 2 * core::mostInSlot);
+  farm(sim, corner, 12);
+  CHECK(columnsOf(sim, corner, 12, Tile::sprout) == 12);
+}
+
+TEST_CASE("nothing is built over a field, dug under it or planted in it, and clearing it is the way to be "
+          "rid of it") {
+  Sim sim(1);
+  const auto corner = clearing(sim);
+  giveOf(sim, Tile::grain);
+  farm(sim, corner, 4);
+  const auto& field = sim.goals().front().goal;
+  const auto part = [](core::Job::Kind kind, Point at, core::Size size) {
+    return core::Job{.kind = kind, .at = at, .material = Tile::earth, .corner = at, .size = size};
+  };
+  const Point beside{corner.x + 4, corner.y};
+  CHECK_FALSE(field.clashes(part(core::Job::Kind::field, beside, {4, 1})));
+  CHECK(field.clashes(part(core::Job::Kind::field, {corner.x + 3, corner.y}, {4, 1})));
+  // A wall may stand right by it, and not in it
+  CHECK_FALSE(field.clashes(part(core::Job::Kind::home, {beside.x + 1, corner.y - 2}, {3, 3})));
+  CHECK(field.clashes(part(core::Job::Kind::home, {beside.x, corner.y - 2}, {3, 3})));
+  CHECK(part(core::Job::Kind::shaft, {corner.x, corner.y + 1}, {1, 8}).clashes(field));
+  CHECK_FALSE(part(core::Job::Kind::shaft, {corner.x, corner.y + 2}, {1, 8}).clashes(field));
+
+  CHECK(sim.preview({sim.now() + 1, 1, Kind::field, {-2, corner.y}, Tile::air, {4, 1}}).why ==
+        core::Refusal::chest);
+  sim.order({sim.now() + 1, 1, Kind::clear, corner, Tile::air, {4, 1}});
+  settle(sim);
+  CHECK(sim.goals().empty());
+  CHECK(columnsOf(sim, corner, 4, Tile::air) == 4);
+}
+
 TEST_CASE("fruit goes in the earth and nowhere else, and nobody has a sapling") {
   Sim sim(1);
   giveOf(sim, Tile::fruit);

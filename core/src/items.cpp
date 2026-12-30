@@ -21,10 +21,10 @@ std::uint32_t Inventory::count(Tile what) const {
   return sum;
 }
 
-bool Inventory::hasRoom(Tile what) const {
-  return emptySlots() > 0 || std::ranges::any_of(used, [what](const Stack& stack) {
-           return stack.what == what && stack.count < mostInSlot;
-         });
+std::uint32_t Inventory::roomFor(Tile what) const {
+  auto room = emptySlots() * mostInSlot;
+  for (const auto& stack : used) room += stack.what == what ? mostInSlot - stack.count : 0;
+  return room;
 }
 
 bool Inventory::has(Tile what) const { return std::ranges::contains(used, what, &Stack::what); }

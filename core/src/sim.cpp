@@ -193,6 +193,8 @@ Refusal Sim::refusalHere(const Order& order) {
     return kind(world.front(x, y)).solid ? Refusal::solid : Refusal::none;
   }
   if (const auto* who = person(order.person); who == nullptr || !who->alive()) return Refusal::person;
+  if (order.kind == Order::Kind::field) // whatever row it's in, as it needs all of the sky over it
+    return home.x >= x - 1 && home.x <= x + order.size.wide ? Refusal::chest : Refusal::none;
   if (floorsOf(order.kind).empty()) return Refusal::none;
   const bool overChest =
       home.x >= x - 1 && home.x <= x + order.size.wide && home.y >= y - 1 && home.y <= y + order.size.tall;
@@ -320,6 +322,9 @@ void Sim::obey(const Order& order) {
     // Which is the way to be rid of one, or builders would only mend it
     const auto gone = std::erase_if(shared, [&order](const Shared& each) {
       const auto& [corner, size] = std::tie(each.goal.corner, each.goal.size);
+      if (each.goal.isField()) // which has no walls
+        return corner.x >= order.at.x && corner.x + size.wide <= order.at.x + order.size.wide &&
+               corner.y >= order.at.y && corner.y < order.at.y + order.size.tall;
       return corner.x > order.at.x && corner.x + size.wide < order.at.x + order.size.wide &&
              corner.y > order.at.y && corner.y + size.tall <= order.at.y + order.size.tall;
     });
@@ -354,6 +359,16 @@ void Sim::obey(const Order& order) {
     for (const auto& part : partsAt(floorsOf(order.kind), order.at, order.size, order.material))
       pursue(person, order.person, part);
     break;
+  case Order::Kind::field: {
+    const Point corner{order.at.x, order.at.y + order.size.tall - 1};
+    pursue(person, order.person,
+           {.kind = Job::Kind::field,
+            .at = corner,
+            .material = Tile::grain,
+            .corner = corner,
+            .size = {order.size.wide, 1}});
+    break;
+  }
   case Order::Kind::gather: // from the chest, which is nowhere to look, so they choose where when they start
     person.jobs.push_back(
         {.kind = Job::Kind::gather, .at = home, .material = order.material, .left = mostInSlot});
@@ -496,6 +511,11 @@ void Sim::finish(Person& person, std::uint32_t number) {
     if (dug == Tile::trunk) fell(person, number, person.to);
     if (dug == Tile::ladder) lower(person, number, person.to);
     if (isYoung(dug) || dug == Tile::grain) unplant(person, person.to, dug);
+    if (dug == Tile::grain) {
+      const auto field = std::ranges::find_if(
+          person.jobs, [&](const Job& each) { return each.isField() && each.covers(person.to); });
+      if (field != person.jobs.end()) field->reaped = true;
+    }
     // What was growing in it comes up with it
     if (const auto grew = world.front(over.x, over.y);
         core::kind(dug).solid && (isYoung(grew) || grew == Tile::grain)) {
@@ -915,9 +935,17 @@ void Sim::lower(Person& person, std::uint32_t number, Point dug) {
   }
 }
 
+std::int32_t Sim::skyOver(Point at) const {
+  return std::min(at.y, surface(world.from(), at.x)) - tallest - 2;
+}
+
 bool Sim::canGrow(Point at) {
   const auto [x, y] = at;
   if (world.front(x, y + 1) != Tile::earth || isBuiltUp(at)) return false;
+  if (std::ranges::any_of(goalsAt(at), [&](auto which) {
+        return shared[which].goal.isField() && shared[which].goal.covers(at);
+      }))
+    return false;
   for (auto across = 1 - treesApart; across < treesApart; ++across) {
     if (across == 0) continue;
     for (auto down = -tallest - 2; down <= tallest + 2; ++down) {
@@ -926,7 +954,7 @@ bool Sim::canGrow(Point at) {
     }
   }
   // Open sky goes up from the ground there was, and a tree needs room over that
-  const auto high = std::min(y, surface(world.from(), x)) - tallest - 2;
+  const auto high = skyOver(at);
   for (auto up = y - 1; up >= high; --up) {
     if (!vacant({x, up})) return false;
   }
@@ -937,7 +965,7 @@ bool Sim::canSow(Point at) {
   const auto [x, y] = at;
   if (world.front(x, y + 1) != Tile::earth || isBuiltUp(at)) return false;
   // Under open sky, as for a tree, but leaves let enough light through
-  const auto high = std::min(y, surface(world.from(), x)) - tallest - 2;
+  const auto high = skyOver(at);
   for (auto up = y; up >= high; --up) {
     if (blocked(world, {x, up})) return false;
   }
@@ -1414,7 +1442,8 @@ std::optional<std::vector<Step>> Sim::look(Person& person, std::uint32_t number)
     // They may go through a room, and mend it after if they're building it, but they'd rather go around.
     // Until it has a door, that's only what someone put there.
     const bool built = takes > 0 && std::ranges::any_of(rooms, [&](const Job& each) {
-                         return each.keeps(at) && (world.changedBy(at.x, at.y) != 0 || isDoor(wayIn(each)));
+                         return each.keeps(at) &&
+                                (each.isField() || world.changedBy(at.x, at.y) != 0 || isDoor(wayIn(each)));
                        });
     const bool holding = takes > 0 && std::ranges::contains(footings, at);
     // For the sake of tidying up they'd rather leave it
@@ -1510,7 +1539,9 @@ void Sim::startDigging(Person& person, Point at) {
   const auto what = thing != nullptr ? thing->what : world.front(at.x, at.y);
   // Someone hungry doesn't go by the chest first, or they might not get to eat for minutes
   const bool lets = job.kind == Job::Kind::unload || job.cannotWait();
-  if (!kept(what) || person.carried.hasRoom(givenBy(what)) || lets) {
+  // Or some of the harvest would be left lying there
+  const auto gives = what == Tile::grain ? harvest : 1;
+  if (!kept(what) || person.carried.roomFor(givenBy(what)) >= gives || lets) {
     if (kind(what).rock && person.carried.tool() == Tool::hands) {
       const bool near = nearBench(person.at);
       if (const auto spot = near ? std::nullopt : spotForBench(person)) {
@@ -1596,7 +1627,13 @@ void Sim::choose(Person& person, std::uint32_t number) {
         person.jobs.push_front(next.step);
         note(next.step, number);
       } else if (next.what == Next::What::done) {
-        drop(person);
+        const bool brings = person.jobs.front().reaped && person.carried.has(Tile::grain);
+        if (brings) {
+          person.jobs.front() = {.kind = Job::Kind::unload, .at = home};
+          startOver(person);
+        } else {
+          drop(person);
+        }
       } else {
         giveUpGoal(person.jobs);
         const auto& goal = person.jobs.front();

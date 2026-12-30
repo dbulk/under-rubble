@@ -4,6 +4,9 @@
 // same one, and it copes with whatever changes.
 #include "goals.hpp"
 
+#include "crops.hpp"
+#include "trees.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -23,13 +26,14 @@ constexpr std::int32_t surroundings = 6;   // tiles past the inside, to look for
 constexpr std::uint32_t mostTidying = 30;  // steps to take back ladders, once a goal is done
 constexpr std::size_t mostLitter = 100;    // tiles that someone remembers they put down
 constexpr std::uint32_t tidyingRounds = 3; // times they make a way to what they put down on the last
+constexpr std::int32_t seesGrain = 24;     // tiles, to look for some that lies loose, to plant
 constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // or it's just part of a cave
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
 bool around(const Job& job, Point at) {
-  // A mine has only the floor, and a stairwell nothing but where its ladder goes on
+  // A mine and a field have only the floor, and a stairwell nothing but where its ladder goes on
   if (job.kind == Job::Kind::shaft) return false;
-  if (job.isWay())
+  if (job.isWay() || job.isField())
     return at.x >= job.corner.x && at.x < job.corner.x + job.size.wide && at.y == job.footIn(at.x) + 1;
   if (job.kind == Job::Kind::stairs)
     return std::ranges::contains(job.openings, Opening{.what = Tile::ladder, .at = at});
@@ -94,6 +98,16 @@ bool Job::keeps(Point tile) const {
 }
 
 bool Job::clashes(const Job& other) const {
+  if (isField() || other.isField()) {
+    const auto& field = isField() ? *this : other;
+    const auto& each = isField() ? other : *this;
+    if (each.isSame(field)) return false;
+    // They may be side by side, but nothing goes over a field or in its earth
+    const auto walls = each.isRoom() ? 1 : 0;
+    return each.corner.x - walls < field.corner.x + field.size.wide &&
+           field.corner.x < each.corner.x + each.size.wide + walls &&
+           each.corner.y - walls <= field.corner.y + field.size.tall;
+  }
   if (isWay() && other.isWay()) {
     // They may meet and cross anywhere but where one would take away the other's floor. A ladder can be stood
     // on as well as a floor can.
@@ -157,6 +171,7 @@ const Shared* Sim::partBefore(const Job& part) const {
 }
 
 Point Sim::wayIn(const Job& goal) const {
+  if (goal.isField()) return goal.corner;
   if (goal.isWay()) return goal.openings.front().at;
   const auto* part = &goal;
   while (const auto* below = partBefore(*part)) part = &below->goal; // which ends, as each is further down
@@ -238,6 +253,38 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what, bool waits
   const auto tree = towardsTrees(person.at);
   if (!tree) return std::unexpected(what);
   return step({.kind = Job::Kind::gather, .at = *tree});
+}
+
+std::optional<Point> Sim::nearestWild(Point from, std::int32_t within) {
+  for (std::int32_t away = 0; away <= within; ++away) {
+    for (const auto x : {from.x - away, from.x + away}) {
+      if (!World::holds(World::placeOf(x, from.y))) continue;
+      const auto foot = footIn(x);
+      if (world.front(x, foot.y) != Tile::grain || world.changedBy(x, foot.y) != 0) continue;
+      if (std::ranges::none_of(goalsAt(foot), [&](auto which) { return shared[which].goal.covers(foot); }))
+        return foot;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<Job> Sim::seedFor(const Person& person, std::uint32_t needed, bool far) {
+  const auto has = person.carried.count(Tile::grain);
+  if (has >= needed) return std::nullopt;
+  const auto inChest = hoard.count(Tile::grain) > 0;
+  const Job unload{.kind = Job::Kind::unload, .at = home};
+  Job fetch{.kind = Job::Kind::fetch, .at = home, .material = Tile::grain, .left = needed - has};
+  if (!person.carried.hasRoom(Tile::grain)) return has > 0 ? std::nullopt : std::optional(unload);
+  if (inChest && (has == 0 || reaches(world, person.at, home))) return fetch;
+  const auto number = static_cast<std::uint32_t>(&person - people.data()) + 1;
+  far &= has == 0;
+  if (const auto lies = nearestLying(person.at, far ? seesGrain : samePatch, Tile::grain, number))
+    return Job{.kind = Job::Kind::pick, .at = *lies, .material = Tile::grain, .left = needed - has};
+  if (const auto wild = nearestWild(person.at, far ? farthestTree : samePatch))
+    return Job{.kind = Job::Kind::dig, .at = *wild};
+  if (!far) return std::nullopt;
+  if (const auto further = furtherOut(person.at)) return Job{.kind = Job::Kind::walk, .at = *further};
+  return std::nullopt;
 }
 
 std::optional<Sim::Near> Sim::nearest(const Person& person, std::span<const Job> jobs,
@@ -475,6 +522,36 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
                     .size = goal.size,
                     .openings = goal.openings};
     if (!achieved(inner)) add(inner);
+    break;
+  }
+  case What::tilled:
+    for (auto x = left; x <= right; ++x) {
+      const Point at{x, bottom}, under{x, bottom + 1};
+      const auto there = world.front(x, bottom);
+      const bool planted = there == plantedAs(goal.material) || there == goal.material;
+      if ((!planted && !empty(there)) || world.thingAt(x, bottom) != nullptr)
+        add({.kind = Kind::dig, .at = at});
+      for (auto y = bottom - 1; y >= skyOver(at); --y) {
+        if (blocked(world, {x, y})) add({.kind = Kind::dig, .at = {x, y}});
+      }
+      if (world.front(under.x, under.y) != Tile::earth) add(put(under, Tile::earth));
+    }
+    break;
+  case What::reaped:
+  case What::sown: {
+    std::vector<Point> ripe, bare;
+    bool growing = false;
+    eachInside([&](Point at) {
+      const auto there = world.front(at.x, at.y);
+      growing |= there == plantedAs(goal.material);
+      if (there == goal.material) ripe.push_back(at);
+      if (empty(there)) bare.push_back(at);
+    });
+    if (want.what == What::reaped && !growing) {
+      for (const auto at : ripe) add({.kind = Kind::dig, .at = at});
+    } else if (want.what == What::sown && ripe.empty()) {
+      for (const auto at : bare) add({.kind = Kind::place, .at = at, .material = goal.material});
+    }
     break;
   }
   }
@@ -795,8 +872,32 @@ Sim::Next Sim::towards(Person& person, std::uint32_t number) {
     const auto job = obtain(person, what, now->needed);
     return job ? step(*job) : Next{.what = noMore, .lacks = job.error()};
   };
-  if (next->kind != Kind::dig && !person.carried.has(next->material)) return get(next->material);
+  if (next->kind != Kind::dig && next->material == Tile::grain) {
+    const auto needed = static_cast<std::uint32_t>(std::ranges::count(todo, Tile::grain, &Job::material));
+    // Once some of it grows, that gives enough for the rest, so they don't go far
+    const bool grows = std::cmp_less(needed, wide);
+    if (const auto seed = seedFor(person, needed, !grows)) return step(*seed);
+    if (!person.carried.has(Tile::grain))
+      return grows ? Next{.what = What::done} : Next{.what = noMore, .lacks = Tile::grain};
+  } else if (next->kind != Kind::dig && !person.carried.has(next->material)) {
+    return get(next->material);
+  }
   if (near) return stepTo(person, *near);
+  if (goal.isField()) {
+    if (next->kind == Kind::dig) return step(*next); // which digs its own way
+    // To the nearest place that's level with it, or if there's none yet, wherever the ground is
+    for (const bool level : {true, false}) {
+      for (auto away = 0; away <= wide; ++away) {
+        for (const auto x : {next->at.x - away, next->at.x + away}) {
+          if (x < left - 1 || x > right + 1) continue;
+          const auto foot = level ? Point{x, bottom} : footIn(x);
+          if (foot != person.at && !blocked(world, foot) && stands(world, foot))
+            return step({.kind = Kind::walk, .at = foot});
+        }
+      }
+    }
+    return {.what = noMore};
+  }
   // From inside they can get to all of it, with a ladder for what's high up
   if (!inside(person.at)) {
     std::optional<Point> entry;

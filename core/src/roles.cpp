@@ -78,6 +78,8 @@ bool crowds(const Job& goal, Point corner, Size size, std::uint64_t seed, const 
     return corner.x - 1 < goal.corner.x + goal.size.wide && goal.corner.x < corner.x + size.wide + 1 &&
            goal.corner.y <= corner.y + size.tall + 1;
   auto left = goal.corner.x, right = left + goal.size.wide - 1, free = apart;
+  // A field is no wall to get past, and the town goes around it, which Dave chose
+  if (goal.isField()) free = 1;
   if (goal.kind == Job::Kind::stairs) {
     const auto pair = pairBy(seed, goal.corner.x, care);
     left -= pair.toLeft();
