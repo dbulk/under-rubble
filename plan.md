@@ -70,6 +70,10 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
   - Farmers only plant and harvest. In between it grows by itself.
   - A field is harvested when all of it is ripe, planted again in the same visit, and the rest goes to the chest in one trip. Dave, 30 December 2026.
   - The town goes around fields. One stays where it is, and towers go up beyond it, so no food is lost to building. Dave, 30 December 2026.
+  - A field that farmers make is 4 to 8 columns wide, which differs by place, as towers do. Dave, 30 December 2026.
+  - Farmers add fields until there's enough for everyone and a quarter more, so that a steady town slowly fills its chest, and growing fast still uses it up. Dave, 30 December 2026. The quarter is a first guess.
+  - Food comes before trees. They plant trees only when no field is ripe or missing. Dave, 30 December 2026.
+  - They only plant trees, and whoever needs wood cuts it. They keep about as many near the chest as the land began with, in gaps that no tower or field needs, nearest first, and not in a grove. Dave, 30 December 2026.
   - Hungry people may eat the seed, and then wild plants are the slow way back.
   - Farmers also plant trees near the town, and a lot of them, as crowds use them up fast. Once there's grain, trees are mostly for wood, and later there will be tools that don't need it.
 - **The population grows.** A game never starts with hundreds of people at once, so it's fine that a sudden crowd of 500 starves. Dave, 29 December 2026.
@@ -172,7 +176,6 @@ Dave decides these. Move each into the design above once it's settled.
 - Which new materials are there, how deep, and what is each for? Coal is for torches, as in the prototype, and could be for smelting ore too. Needed for the game.
 - Are the numbers for sleep and hunger right? How fast people tire, how much slower they work, and how much better each way to sleep is are first guesses, all in `core/src/needs.hpp`. Dave settled only that each way is better than the next.
 - Do they die of no sleep? Dave said maybe. Of hunger they do.
-- How do farmers look after the wood? Dave settled that they do. Still open: how many trees they keep, for which Claude suggests going by how much wood is used, whether those are in a grove of their own, and whether they cut them too or only plant.
 - The one chest is temporary, Dave said on 28 December 2026. What comes next is open. With it, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Ways are mended now, for those with ladders, and trips still take 57% of their time. Claude's suggestion is a place deep down with beds and a second chest, as the first thing that builders improve.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
