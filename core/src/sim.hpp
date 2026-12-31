@@ -526,8 +526,6 @@ private:
   /** Which of those have any of their tiles in each chunk, walls and all, by where they are in the list. So
    * nobody has to go through them all. Worked out from the list, so it isn't hashed or saved. */
   std::unordered_map<Place, std::vector<std::uint32_t>, World::Spread> goalsIn;
-  /** How many columns of field there are in all of them, kept up in the same way */
-  std::uint32_t fieldColumns = 0;
   /** Who has chosen each place to meet a need at, by its x and y. They may be done with it, which othersAt()
    * looks into. It goes by their jobs, so it isn't hashed or saved. */
   std::map<std::pair<std::int32_t, std::int32_t>, std::vector<std::uint32_t>> keptFor;
@@ -636,25 +634,26 @@ private:
   /** What someone with nothing to do does, once a second: rests if there's a good way to, or else takes on
    * what their role is for */
   void beIdle(Person& person, std::uint32_t number);
-  /** Has them start on whatever their role cares about that's needed most, if anything is */
+  /** Has them start on something that their role cares about, first what the chest has the least for */
   void takeOn(Person& person, std::uint32_t number);
-  /** How much of what a role cares about is missing, in thousandths of what everyone would need. What
-   * someone is seeing to counts as there. */
-  std::uint32_t shortOf(const Care& care);
-  /** The same as a number of things, such as beds */
-  std::uint32_t missingOf(const Care& care);
+  /** How much the chest has of what a role's care is for, to tell which to see to first. 0 if there's never
+   * enough of it. */
+  [[nodiscard]] std::uint64_t stockFor(const Care& care) const;
   /** What someone could start on for something that their role cares about, one part after another. None if
    * there's nowhere to, or they're to wait. */
   std::vector<Job> startFor(const Person& person, const Care& care);
-  /** The next field to add: the nearest place to the chest for one that's level and that nobody uses */
-  std::vector<Job> newField(const Care& care);
+  /** Whether there's seed around someone, or in the chest, for more than the fields around them that are
+   * still to be planted. With no fields there it's always so. */
+  bool hasSeedToSpare(const Person& person);
+  /** The next field for someone to add: the least trouble from where they are, beside what fields they see,
+   * where it's level and nobody uses it. None without seed for it. */
+  std::vector<Job> newField(const Person& person, const Care& care);
   /** Where people are about to plant a tree */
   std::vector<Point> treesComing();
-  /** The columns near the chest with a tree, or a young one, or where one is about to be planted. It looks as
-   * far as people see trees from there, whatever the size of the town. */
-  std::vector<std::int32_t> treesByChest();
-  /** The next few trees for someone to plant: the nearest places to the chest that no tower or field is at,
-   * and not close together while there are others, with fruit for them from the chest or the ground */
+  /** The columns that people see from one with a tree, or a young one, or where one is about to be planted */
+  std::vector<std::int32_t> treesAround(std::int32_t middle);
+  /** The next few trees for someone to plant: the nearest places to them that no tower or field is at, and
+   * not close to other trees, with fruit for them from the chest or the ground */
   std::vector<Job> newTrees(const Person& person);
   /** Whether a field somewhere would be in the way of anything of the society's, or have no room to get past
    */

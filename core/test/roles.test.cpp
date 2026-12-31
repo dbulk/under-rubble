@@ -724,34 +724,53 @@ std::uint32_t columnsIn(const std::vector<core::Job>& fields) {
 
 }
 
-TEST_CASE("farmers make fields for everyone and a quarter more, 4 to 8 wide, and then no more") {
+TEST_CASE("farmers add fields 4 to 8 wide, and go on however many people there are to feed") {
   std::set<std::int32_t> widths;
   for (std::uint64_t seed = 1; seed <= 3; ++seed) {
     CAPTURE(seed);
-    auto sim = crowd(seed, 20, 0);
+    auto sim = crowd(seed, 6, 0);
     for (const auto each : {1U, 2U, 3U}) setRole(sim, each, Role::farmer);
-    const auto enough = [&] {
-      return columnsIn(partsOf(sim, core::Job::Kind::field)) * core::feeds / 100 >= 25;
-    };
-    until(sim, enough);
-    const auto count = partsOf(sim, core::Job::Kind::field).size();
-    run(sim, 12000);
+    until(sim, [&] { return columnsIn(partsOf(sim, core::Job::Kind::field)) >= 40; }); // for 60 or so
     const auto fields = partsOf(sim, core::Job::Kind::field);
-    CHECK(fields.size() == count);
-    CHECK(columnsIn(fields) * core::feeds / 100 < 25 + 8 * core::feeds / 100 + 1); // with one fewer it isn't
     for (const auto& field : fields) {
       widths.insert(field.size.wide);
       CHECK(field.size.wide >= 4);
       CHECK(field.size.wide <= 8);
       for (const auto& each : sim.goals()) CHECK_FALSE(each.goal.clashes(field));
     }
-    // They harvest them too, and bring what's left
-    CHECK(sim.society().people == 20);
-    CHECK(std::ranges::any_of(fields, [&](const core::Job& each) {
-      return sim.land().front(each.corner.x, each.corner.y) == Tile::sprout;
-    }));
+    CHECK(sim.society().people == 6);
   }
   CHECK(widths.size() >= 3);
+}
+
+TEST_CASE("farmers far from the chest farm where they are, beside the field there is") {
+  Sim sim(1);
+  constexpr std::int32_t far = 600;
+  for (std::uint32_t i = 2; i <= 4; ++i) {
+    const auto x = far + static_cast<std::int32_t>(i);
+    REQUIRE(sim.order({sim.now() + 1, 0, Kind::join, {x, core::surface(1, x) - 1}}));
+    sim.tick();
+    sim.order({sim.now() + 1, i, Kind::give, {}, Tile::grain});
+    setRole(sim, i, Role::farmer);
+  }
+  until(sim, [&] { return partsOf(sim, core::Job::Kind::field).size() >= 3; });
+  const auto fields = partsOf(sim, core::Job::Kind::field);
+  for (const auto& field : fields) {
+    CHECK(std::abs(field.corner.x - far) < core::lookAround);
+    CHECK(std::ranges::any_of(fields, [&](const core::Job& each) {
+      return !each.isSame(field) && std::abs(each.corner.x - field.corner.x) <= 24;
+    }));
+  }
+}
+
+TEST_CASE("farmers with no seed don't leave bare fields behind them") {
+  auto sim = crowd(1, 30, 0);
+  for (std::uint32_t i = 1; i <= 30; ++i) setRole(sim, i, Role::farmer);
+  run(sim, 2400);
+  std::size_t bare = 0;
+  for (const auto& each : sim.goals()) bare += each.goal.isField() && !each.done() ? 1 : 0;
+  CHECK(!partsOf(sim, core::Job::Kind::field).empty());
+  CHECK(bare <= 4);
 }
 
 TEST_CASE("nobody but a farmer sees to a field, and one who's a farmer builds and gathers nothing") {
@@ -858,48 +877,37 @@ std::vector<std::int32_t> treesNear(Sim& sim) {
 
 }
 
-TEST_CASE("a farmer keeps as many trees near the chest as there were, and not without one") {
+TEST_CASE("farmers plant trees where they've been cut, and not in a grove") {
   const auto after = [](std::uint64_t seed, std::uint32_t count) {
     auto sim = crowd(seed, 30, 10);
-    const auto before = treesNear(sim).size();
     for (std::uint32_t i = 0; i < count; ++i) setRole(sim, 11 + i, Role::farmer);
     run(sim, 36000);
     for (std::uint32_t i = 1; i <= 10; ++i) setRole(sim, i, Role::none); // who'd cut them as fast
     run(sim, 36000);
     const auto trees = treesNear(sim);
     for (std::size_t i = 1; i < trees.size(); ++i) CHECK(trees[i] - trees[i - 1] >= core::treesApart);
-    return std::pair(before, trees.size());
+    return trees.size();
   };
   for (const std::uint64_t seed : {2U, 4U}) {
     CAPTURE(seed);
-    const auto [before, there] = after(seed, 1);
-    CHECK(there + 2 >= before);
-    CHECK(there <= before + 6); // as whoever cuts one plants one too
-    CHECK(after(seed, 0).second * 4 < before * 3);
+    CHECK(after(seed, 1) > after(seed, 0));
   }
 }
 
-TEST_CASE("food comes before trees, and farmers plant those with fruit from the chest") {
-  auto sim = crowd(1, 2, 0);
-  for (auto x = -core::farthestTree; x <= core::farthestTree; ++x) { // none left, nor any fruit
-    const auto foot = sim.treeIn(sim.chestAt().x + x);
-    if (!foot) continue;
-    for (auto y = foot->y - 10; y <= foot->y; ++y) {
-      for (auto across = -1; across <= 1; ++across) {
-        if (!core::kind(sim.land().front(foot->x + across, y)).solid)
-          sim.land().set(foot->x + across, y, Tile::air, 1);
-        sim.land().pickUp(foot->x + across, y, Tile::fruit, 9);
-      }
-    }
+TEST_CASE("a farmer sees to whichever the chest has less of, food or wood") {
+  for (const bool wood : {false, true}) {
+    CAPTURE(wood);
+    auto sim = crowd(1, 2, 0);
+    std::vector<Tile> brought{Tile::fruit, Tile::grain};
+    if (wood) brought.insert(brought.end(), 5, Tile::trunk);
+    for (const auto what : brought) sim.order({sim.now() + 1, 2, Kind::give, {}, what});
+    sim.order({sim.now() + 1, 2, Kind::unload, {}});
+    until(sim, [&] { return sim.chest().count(brought.back()) > 0; });
+    setRole(sim, 1, Role::farmer);
+    const auto plants = [&] { return std::ranges::any_of(sim.person(1)->jobs, &core::Job::plantsTree); };
+    const auto farms = [&] { return !partsOf(sim, core::Job::Kind::field).empty(); };
+    until(sim, [&] { return plants() || farms(); });
+    CHECK(farms() == wood);
+    CHECK(plants() != wood);
   }
-  for (const auto what : {Tile::fruit, Tile::grain}) sim.order({sim.now() + 1, 2, Kind::give, {}, what});
-  sim.order({sim.now() + 1, 2, Kind::unload, {}});
-  until(sim, [&] { return sim.chest().count(Tile::grain) > 0; });
-  setRole(sim, 1, Role::farmer);
-  const auto plants = [&] { return std::ranges::any_of(sim.person(1)->jobs, &core::Job::plantsTree); };
-  until(sim, plants);
-  const auto fields = partsOf(sim, core::Job::Kind::field);
-  CHECK(columnsIn(fields) * core::feeds / 100 >= 3); // enough for two, and a quarter more
-  for (const auto& each : sim.goals()) CHECK(each.done());
-  until(sim, [&] { return !treesNear(sim).empty(); });
 }

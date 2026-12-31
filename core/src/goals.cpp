@@ -25,7 +25,6 @@ namespace {
 constexpr std::int32_t surroundings = 6;  // tiles past the inside, to look for ladders to take down again
 constexpr std::uint32_t mostTidying = 30; // steps to take back ladders, once a goal is done
 constexpr std::size_t mostLitter = 20;    // tiles that someone remembers they put down
-constexpr std::int32_t seesGrain = 24;    // tiles, to look for some that lies loose, to plant
 constexpr std::size_t largestRoom = std::size_t{longestSide} * longestSide; // or it's just part of a cave
 
 /** Whether a tile is in the ring around what a build job makes, which is its floor, walls and roof */
@@ -548,16 +547,18 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
   case What::reaped:
   case What::sown: {
     std::vector<Point> ripe, bare;
-    bool growing = false;
+    std::int32_t growing = 0;
     eachInside([&](Point at) {
       const auto there = world.front(at.x, at.y);
-      growing |= there == plantedAs(goal.material);
+      growing += there == plantedAs(goal.material) ? 1 : 0;
       if (there == goal.material) ripe.push_back(at);
       if (empty(there)) bare.push_back(at);
     });
-    if (want.what == What::reaped && !growing) {
+    // By what still grows and not by what's ripe, or they'd stop halfway through the harvest
+    const bool due = !ripe.empty() && 2 * growing <= goal.size.wide;
+    if (want.what == What::reaped && due) {
       for (const auto at : ripe) add({.kind = Kind::dig, .at = at});
-    } else if (want.what == What::sown && ripe.empty()) {
+    } else if (want.what == What::sown && !due) {
       for (const auto at : bare) add({.kind = Kind::place, .at = at, .material = goal.material});
     }
     break;
@@ -625,12 +626,10 @@ void Sim::list(std::uint32_t which) {
   for (auto y = first.y; y <= last.y; ++y) {
     for (auto x = first.x; x <= last.x; ++x) goalsIn[{x, y}].push_back(which);
   }
-  if (goal.isField()) fieldColumns += static_cast<std::uint32_t>(goal.size.wide);
 }
 
 void Sim::listAll() {
   goalsIn.clear();
-  fieldColumns = 0;
   for (std::uint32_t which = 0; which < shared.size(); ++which) list(which);
 }
 
