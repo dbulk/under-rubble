@@ -1609,7 +1609,7 @@ int columnsOf(Sim& sim, Point corner, std::int32_t wide, Tile what) {
 
 }
 
-TEST_CASE("a field is planted, and harvested once all of it is ripe, planted again, and the rest brought") {
+TEST_CASE("a field is planted, and harvested once half of it is ripe, planted again, and the rest brought") {
   Sim sim(1);
   const auto corner = clearing(sim);
   constexpr std::int32_t wide = 5;
@@ -1623,9 +1623,9 @@ TEST_CASE("a field is planted, and harvested once all of it is ripe, planted aga
   REQUIRE(again.has_value());
   if (again) CHECK(again->hash() == sim.hash());
 
-  // Told to see to it all the time, they leave it be until all of it is ripe
+  // Told to see to it all the time, they leave it be until half of it is ripe
   bool someRipe = false, early = false;
-  for (int i = 0; i < 12000 && columnsOf(sim, corner, wide, Tile::grain) < wide; ++i) {
+  for (int i = 0; i < 12000 && 2 * columnsOf(sim, corner, wide, Tile::grain) < wide; ++i) {
     if (miner(sim).jobs.empty()) sim.order({sim.now() + 1, 1, Kind::field, corner, Tile::air, {wide, 1}});
     sim.tick();
     const auto growing = columnsOf(sim, corner, wide, Tile::sprout);
@@ -1635,13 +1635,15 @@ TEST_CASE("a field is planted, and harvested once all of it is ripe, planted aga
   }
   CHECK(someRipe);
   CHECK_FALSE(early);
+  const auto ripe = columnsOf(sim, corner, wide, Tile::grain);
+  CHECK(ripe < wide);
   CHECK(sim.goals().front().broken);
   // With only that to do, or they'd take some along as food for the next
   sim.order({sim.now() + 1, 1, Kind::stop, {}});
   farm(sim, corner, wide);
-  CHECK(columnsOf(sim, corner, wide, Tile::sprout) == wide);
+  CHECK(columnsOf(sim, corner, wide, Tile::air) == 0);
   CHECK_FALSE(sim.goals().front().broken);
-  CHECK(sim.chest().count(Tile::grain) >= wide * (core::harvest - 1));
+  CHECK(sim.chest().count(Tile::grain) >= static_cast<std::uint32_t>(ripe) * (core::harvest - 1));
   CHECK_FALSE(miner(sim).carried.has(Tile::grain));
 }
 

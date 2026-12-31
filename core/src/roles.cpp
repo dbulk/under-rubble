@@ -1,6 +1,6 @@
-// How people choose what to do by themselves, which goes only by the lists in roles.hpp. They read what the
-// society keeps count of, and never go through everyone. What others are seeing to already counts as done, so
-// they don't all run at the same thing.
+// How people choose what to do by themselves, which goes only by the lists in roles.hpp. They go by what is
+// around them and what is in the chest, and never go through everyone. What others are seeing to already
+// counts as done, so they don't all run at the same thing.
 #include "roles.hpp"
 
 #include "crops.hpp"
@@ -25,15 +25,13 @@ namespace core {
 
 namespace {
 
-constexpr std::uint32_t everyone = 1000;                     // how short they are when nobody has any
 constexpr std::uint32_t afterGivingUp = 60 * ticksPerSecond; // ticks, before they take on something else
 constexpr std::uint32_t enoughToShare = 14; // things missing from a goal, for each one more to join in
 constexpr std::int32_t roomToShare =
     24; // tiles inside it, for each one more, or they'd be in each other's way
-constexpr std::int32_t clearOfChest = 6;    // columns, so that people can get to it
-constexpr std::int32_t apart = 4;           // columns between two pairs of towers at least, to get past
-constexpr std::int32_t furthestApart = 8;   // and that a pair may keep free at most
-constexpr std::int32_t furthestSite = 2048; // columns from the chest
+constexpr std::int32_t clearOfChest = 6;  // columns, so that people can get to it
+constexpr std::int32_t apart = 4;         // columns between two pairs of towers at least, to get past
+constexpr std::int32_t furthestApart = 8; // and that a pair may keep free at most
 // What a builder counts in steps, next to walking there, to choose what to do next. Together they say how
 // tall and how close together a town gets.
 constexpr std::int32_t elbowRoom = 12;    // for each one who's on it already
@@ -42,9 +40,14 @@ constexpr std::int32_t startingNew = 30;  // to start another pair of towers, an
 constexpr std::int32_t apartFromTown = 2; // for each column from there to the nearest pair, or they'd scatter
 constexpr std::uint32_t enoughForOne = 6; // things missing for each of those on it, or they'd only wait
 constexpr std::int32_t highestTown = 128; // rows over the ground that they look for what's begun
-constexpr std::int32_t deepestCellar = 32;                          // and under it
-constexpr std::int32_t treesAtFirst = 2 * farthestTree / treeEvery; // near the chest, before anyone came
-constexpr std::int32_t roomForTree = 6; // columns from one planted by a farmer to the next, if there's room
+constexpr std::int32_t deepestCellar = 32; // and under it
+// What farmers go by to tell which there's less of in the chest, food or wood, in meals of fruit. First
+// guesses, to be tuned.
+constexpr std::uint64_t mealsInGrain = 2; // as nobody is hungry again for twice as long
+constexpr std::uint64_t mealsInWood = 1;
+constexpr std::int32_t apartFromFields = 2; // steps, for each column from a new field to the nearest
+constexpr std::int32_t roomForTree =
+    6; // columns from one planted by a farmer to the next, or it would be a grove
 constexpr std::size_t treesAtOnce = 4;  // for a farmer to plant on one trip
 constexpr std::int32_t groundMoves = 8; // rows up or down that the ground may have moved
 constexpr std::int32_t steepest = 1;    // rows that the ground may rise or fall from one end to the other
@@ -143,27 +146,15 @@ Sim::Society Sim::society() {
   return found;
 }
 
-std::uint32_t Sim::missingOf(const Care& care) {
+std::uint64_t Sim::stockFor(const Care& care) const {
   switch (care.what) {
-  case Care::What::beds:                // a builder builds, whether anyone needs it or not, which Dave chose
-  case Care::What::ores: return living; // there's never enough
-  case Care::What::food: {
-    // One that's still to be planted or that someone gave up on counts too, or they'd start another
-    const auto wanted = living + (living * toSpare + 99) / 100;
-    return wanted - std::min(fieldColumns * feeds / 100, wanted);
-  }
-  case Care::What::trees: {
-    const auto there = static_cast<std::int32_t>(treesByChest().size());
-    return static_cast<std::uint32_t>(treesAtFirst - std::min(there, treesAtFirst));
-  }
+  case Care::What::beds:           // a builder builds, whether anyone needs it or not, which Dave chose
+  case Care::What::ores: return 0; // there's never enough
+  case Care::What::food:
+    return (std::uint64_t{hoard.count(Tile::grain)} * mealsInGrain) + hoard.count(Tile::fruit);
+  case Care::What::trees: return std::uint64_t{hoard.count(Tile::trunk)} * mealsInWood;
   }
   return 0;
-}
-
-std::uint32_t Sim::shortOf(const Care& care) {
-  const auto missing = missingOf(care);
-  if (missing == 0) return 0;
-  return std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::uint64_t{missing} * everyone / living));
 }
 
 std::optional<Point> Sim::cornerAt(std::int32_t left, Size size) {
@@ -397,13 +388,49 @@ bool Sim::isFieldCrowded(const Job& field) const {
   });
 }
 
-std::vector<Job> Sim::newField(const Care& care) {
-  for (auto away = clearOfChest; away <= furthestSite; ++away) {
+bool Sim::hasSeedToSpare(const Person& person) {
+  // What's for the fields that are still to be planted isn't to spare
+  std::uint64_t spoken = 0;
+  bool any = false;
+  const auto [x, y] = person.at;
+  for (const auto which : goalsNear({x - lookAround, y - lookAround}, {x + lookAround, y + lookAround})) {
+    const auto& each = shared[which];
+    if (!each.goal.isField()) continue;
+    any = true;
+    if (!each.done()) spoken += missedBy(each.goal).count;
+  }
+  const auto number = static_cast<std::uint32_t>(&person - people.data()) + 1;
+  std::uint64_t seed = std::uint64_t{person.carried.count(Tile::grain)} + hoard.count(Tile::grain);
+  if (seed <= spoken &&
+      (nearestLying(person.at, seesGrain, Tile::grain, number) || nearestWild(person.at, lookAround)))
+    seed += wildWide;
+  return seed > spoken || !any; // for the first, they go as far as it takes
+}
+
+std::vector<Job> Sim::newField(const Person& person, const Care& care) {
+  if (!hasSeedToSpare(person)) return {};
+  const auto from = person.at.x;
+  std::vector<std::pair<std::int32_t, std::int32_t>> fields; // the first and last column of each
+  for (const auto which : goalsNear({from - lookAround, person.at.y - lookAround},
+                                    {from + lookAround, person.at.y + lookAround})) {
+    const auto& goal = shared[which].goal;
+    if (goal.isField()) fields.emplace_back(goal.corner.x, goal.corner.x + goal.size.wide - 1);
+  }
+  auto least = INT32_MAX;
+  std::vector<Job> best;
+  for (auto away = 0; away <= lookAround && away < least; ++away) {
     for (const bool right : {true, false}) {
-      const auto near = right ? home.x + away : home.x - away;
+      const auto near = right ? from + away : from - away;
       const auto more = care.largest.wide - care.smallest.wide + 1;
       const auto wide = care.smallest.wide + below(roll(world.from(), Purpose::fields, near, 0), more);
-      const auto corner = cornerAt(right ? near : near - wide + 1, {wide, 1});
+      const auto left = right ? near : near - wide + 1;
+      if (left - clearOfChest < home.x && home.x < left + wide - 1 + clearOfChest) continue;
+      auto beside = fields.empty() ? 0 : 2 * lookAround;
+      for (const auto& [first, last] : fields)
+        beside = std::min(beside, std::max({first - (left + wide - 1), left - last, 0}));
+      const auto steps = away + (apartFromFields * beside);
+      if (steps >= least) continue;
+      const auto corner = cornerAt(left, {wide, 1});
       if (!corner) continue;
       const Job field{.kind = care.goal,
                       .at = *corner,
@@ -413,10 +440,12 @@ std::vector<Job> Sim::newField(const Care& care) {
       bool earthy = true;
       for (auto x = corner->x; x < corner->x + wide; ++x)
         earthy &= world.front(x, corner->y + 1) == Tile::earth;
-      if (earthy && !isFieldCrowded(field)) return {field};
+      if (!earthy || isFieldCrowded(field)) continue;
+      least = steps;
+      best = {field};
     }
   }
-  return {};
+  return best;
 }
 
 std::vector<Point> Sim::treesComing() {
@@ -431,26 +460,23 @@ std::vector<Point> Sim::treesComing() {
   return found;
 }
 
-std::vector<std::int32_t> Sim::treesByChest() {
+std::vector<std::int32_t> Sim::treesAround(std::int32_t middle) {
   std::vector<std::int32_t> found;
+  const auto furthest = farthestTree + roomForTree;
   for (const auto at : treesComing()) {
-    if (std::abs(at.x - home.x) <= farthestTree) found.push_back(at.x);
+    if (std::abs(at.x - middle) <= furthest) found.push_back(at.x);
   }
-  for (auto x = home.x - farthestTree; x <= home.x + farthestTree; ++x) {
+  for (auto x = middle - furthest; x <= middle + furthest; ++x) {
     const auto foot = footIn(x);
     const auto there = world.front(x, foot.y);
     if (there == Tile::trunk || there == Tile::sapling) found.push_back(x);
   }
-  std::ranges::sort(found);
-  const auto [again, end] = std::ranges::unique(found); // as an order may be to plant where there's one
-  found.erase(again, end);
   return found;
 }
 
 std::vector<Job> Sim::newTrees(const Person& person) {
-  auto trees = treesByChest();
-  const auto missing = static_cast<std::size_t>(
-      std::max<std::int32_t>(0, treesAtFirst - static_cast<std::int32_t>(trees.size())));
+  const auto middle = person.at.x;
+  auto trees = treesAround(middle);
   // Fruit first, as with none there's nothing to plant
   const std::size_t has = person.carried.count(Tile::fruit);
   auto fruit = has;
@@ -475,18 +501,17 @@ std::vector<Job> Sim::newTrees(const Person& person) {
     get.left = static_cast<std::uint32_t>(fruit);
     jobs.push_back(get);
   }
-  const auto most = jobs.size() + std::min({fruit, missing, treesAtOnce});
-  for (const auto room : {roomForTree, treesApart}) {
-    for (auto away = clearOfChest; away <= farthestTree && jobs.size() < most; ++away) {
-      for (const auto x : {home.x + away, home.x - away}) {
-        if (jobs.size() == most) break;
-        if (std::ranges::any_of(trees, [&](std::int32_t each) { return std::abs(each - x) < room; }))
-          continue;
-        const auto foot = footIn(x);
-        if (!hasSpot(Tile::fruit, foot)) continue;
-        jobs.push_back({.kind = Job::Kind::place, .at = foot, .material = Tile::fruit});
-        trees.push_back(x);
-      }
+  const auto most = jobs.size() + std::min(fruit, treesAtOnce);
+  for (auto away = 0; away <= farthestTree && jobs.size() < most; ++away) {
+    for (const auto x : {middle + away, middle - away}) {
+      if (jobs.size() == most) break;
+      if (std::abs(x - home.x) < clearOfChest) continue;
+      if (std::ranges::any_of(trees, [&](std::int32_t each) { return std::abs(each - x) < roomForTree; }))
+        continue;
+      const auto foot = footIn(x);
+      if (!hasSpot(Tile::fruit, foot)) continue;
+      jobs.push_back({.kind = Job::Kind::place, .at = foot, .material = Tile::fruit});
+      trees.push_back(x);
     }
   }
   if (jobs.empty() || !jobs.back().plantsTree()) return {}; // there's no room for any
@@ -497,7 +522,7 @@ std::vector<Job> Sim::startFor(const Person& person, const Care& care) {
   switch (care.what) {
   case Care::What::beds: return building(person, care);
   case Care::What::ores: return mining(person);
-  case Care::What::food: return newField(care);
+  case Care::What::food: return newField(person, care);
   case Care::What::trees: return newTrees(person);
   }
   return {};
@@ -530,14 +555,11 @@ void Sim::takeOn(Person& person, std::uint32_t number) {
     pursue(person, number, *goal);
     return;
   }
-  // What's needed most first, and of those that are as bad, the first in the list
+  // Whatever the chest has the least for first, and of those that are as bad, the first in the list
   std::vector<std::pair<std::uint64_t, const Care*>> wanted;
-  for (const auto& care : caresOf(person.role)) {
-    if (const auto much = std::uint64_t{shortOf(care)} * care.counts; much > 0)
-      wanted.emplace_back(much, &care);
-  }
-  std::ranges::stable_sort(wanted, std::ranges::greater{}, [](const auto& each) { return each.first; });
-  for (const auto& [much, care] : wanted) {
+  for (const auto& care : caresOf(person.role)) wanted.emplace_back(stockFor(care), &care);
+  std::ranges::stable_sort(wanted, std::ranges::less{}, [](const auto& each) { return each.first; });
+  for (const auto& [stock, care] : wanted) {
     const auto parts = startFor(person, *care);
     for (const auto& part : parts) {
       if (part.isGoal()) {

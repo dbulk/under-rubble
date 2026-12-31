@@ -42,9 +42,9 @@ struct Want {
     goal,
     /** Level earth under open sky, with nothing on it but what's planted */
     tilled,
-    /** Nothing ripe left, once all that's planted is */
+    /** Nothing ripe left, once no more than half of it still grows */
     reaped,
-    /** Something planted in each column, but not while others are ripe, or it would hold up the harvest */
+    /** Something planted in each column, but not while a harvest is due, or it would hold up the harvest */
     sown
   };
   What what;

@@ -14,16 +14,17 @@
 
 namespace core {
 
-/** One thing that a role cares about: how to tell how much it's needed, and the goal that sees to it */
+/** One thing that a role cares about, and the goal that sees to it. Of several, whichever the chest has the
+ * least for comes first. */
 struct Care {
   enum class What : std::uint8_t {
     /** A bed for everyone */
     beds,
     /** Some of everything that's in the ground, and first what builders ask for */
     ores,
-    /** Fields enough to feed everyone, and some more */
+    /** Fields, as many as there is seed and land for */
     food,
-    /** As many trees near the chest as the land began with. They only plant them, so it takes no goal. */
+    /** Trees, wherever there's room. They only plant them, so it takes no goal. */
     trees
   };
   What what;
@@ -39,8 +40,6 @@ struct Care {
    * there's enough of it in the chest, and otherwise the first, which they have to be able to get for
    * themselves. */
   std::array<Tile, 3> materials{};
-  /** How much it counts next to the others, as a percentage */
-  std::uint32_t counts = 100;
 };
 
 namespace roles {
@@ -60,17 +59,15 @@ inline constexpr auto miner = std::to_array<Care>({{.what = Care::What::ores,
                                                     .smallest = {1, 1},
                                                     .largest = {1, 1},
                                                     .materials = {Tile::earth, Tile::earth, Tile::earth}}});
-// Dave chose how wide a field is, and that food always comes before trees, which is why it counts for so much
-// more
+// Dave chose how wide a field is, and that they go by whether the chest has less food or wood
 inline constexpr auto farmer = std::to_array<Care>({{.what = Care::What::food,
                                                      .goal = Job::Kind::field,
                                                      .ground = Job::Kind::field,
                                                      .between = Job::Kind::field,
                                                      .smallest = {4, 1},
                                                      .largest = {8, 1},
-                                                     .materials = {Tile::grain, Tile::grain, Tile::grain},
-                                                     .counts = 100'000},
-                                                    {.what = Care::What::trees, .counts = 1}});
+                                                     .materials = {Tile::grain, Tile::grain, Tile::grain}},
+                                                    {.what = Care::What::trees}});
 }
 
 /** Nothing for someone with no role, who is idle but for their needs */
