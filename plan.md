@@ -52,7 +52,7 @@ To have a chance at that many people:
 
 ## Small local tasks
 
-The direction from Dave on 30 December 2026, for building first, and then ways and farming. It isn't built, and is to be tried out before anything is designed around it.
+The direction from Dave on 30 December 2026, for building first, and then ways and farming.
 
 What Dave said:
 
@@ -61,6 +61,12 @@ What Dave said:
 - **A settlement has to encourage itself,** or it gets too dispersed.
 - **Any number of people can be in the same tile.** They can already. Only a solid tile can't be placed where someone is.
 - **Foundations come before features:** architecture, scale and models to grow on, for a game that grows over months.
+
+- **A builder builds.** They don't care whether anyone needs a bed. Coordination is the problem, and termites are where we want to be.
+- **Several towns are fine,** put together by people who are scattered, and growing into each other in the end. Only too much scattering isn't.
+- **No tool to judge a town by.** He doesn't think it's needed.
+
+Builders work that way since the same day. See "Builders build" in [how-it-works.md](how-it-works.md).
 
 What Claude suggests, which Dave hasn't settled:
 
@@ -71,7 +77,7 @@ What Claude suggests, which Dave hasn't settled:
 - Stores are built, cost materials and hold only so much. That keeps going deep a challenge with no center. What one costs and holds is Dave's.
 - People arrive as beds and food allow, so that a town grows and isn't dropped in whole. How they join is still open.
 
-Why, from a run of Dave's with 1,000 people, a third of them farmers, where 267 died in 30 minutes and there were 15 beds: 322 of 334 builders had nothing to do after 2 minutes, and only 2 to 8 homes were ever under way. With 100 people it was about 5 too. A tower gets one floor at a time, a small floor gets one builder (`roomToShare` in `core/src/roles.cpp`), and everyone looks outward from the chest for the next one. Starting near the chest didn't help: more of them starved, and sooner.
+Why, from a run of Dave's before that, with 1,000 people, a third of them farmers, where 267 died in 30 minutes and there were 15 beds: 322 of 334 builders had nothing to do after 2 minutes, and only 2 to 8 homes were ever under way. With 100 people it was about 5 too. A tower gets one floor at a time, a small floor gets one builder (`roomToShare` in `core/src/roles.cpp`), and everyone looks outward from the chest for the next one. Starting near the chest didn't help: more of them starved, and sooner.
 
 ## Food, woods and losing
 

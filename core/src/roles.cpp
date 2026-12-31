@@ -34,8 +34,15 @@ constexpr std::int32_t clearOfChest = 6;    // columns, so that people can get t
 constexpr std::int32_t apart = 4;           // columns between two pairs of towers at least, to get past
 constexpr std::int32_t furthestApart = 8;   // and that a pair may keep free at most
 constexpr std::int32_t furthestSite = 2048; // columns from the chest
-constexpr std::uint32_t climbing = 100;     // how much a row up counts for next to a column along, in percent
-constexpr std::uint32_t furthestAhead = 200; // floors to look into, before they wait for one that's ready
+// What a builder counts in steps, next to walking there, to choose what to do next. Together they say how
+// tall and how close together a town gets.
+constexpr std::int32_t elbowRoom = 12;    // for each one who's on it already
+constexpr std::int32_t anotherFloor = 12; // to start one, and not finish or mend what there is
+constexpr std::int32_t startingNew = 30;  // to start another pair of towers, and not carry on with one
+constexpr std::int32_t apartFromTown = 2; // for each column from there to the nearest pair, or they'd scatter
+constexpr std::uint32_t enoughForOne = 6; // things missing for each of those on it, or they'd only wait
+constexpr std::int32_t highestTown = 128; // rows over the ground that they look for what's begun
+constexpr std::int32_t deepestCellar = 32;                          // and under it
 constexpr std::int32_t treesAtFirst = 2 * farthestTree / treeEvery; // near the chest, before anyone came
 constexpr std::int32_t roomForTree = 6; // columns from one planted by a farmer to the next, if there's room
 constexpr std::size_t treesAtOnce = 4;  // for a farmer to plant on one trip
@@ -107,7 +114,7 @@ constexpr std::int32_t riseOf(Size floor) { return floor.tall + 1; }
 
 std::vector<Job> Sim::underway() {
   std::vector<Job> found;
-  std::erase_if(building, [&](std::uint32_t number) {
+  std::erase_if(builders, [&](std::uint32_t number) {
     bool any = false;
     for (const auto& job : people[number - 1].jobs) {
       if (!job.isUnderway()) continue;
@@ -138,11 +145,7 @@ Sim::Society Sim::society() {
 
 std::uint32_t Sim::missingOf(const Care& care) {
   switch (care.what) {
-  case Care::What::beds: {
-    const auto now = society();
-    const auto has = now.beds + now.bedsComing;
-    return now.people - std::min(has, now.people);
-  }
+  case Care::What::beds:                // a builder builds, whether anyone needs it or not, which Dave chose
   case Care::What::ores: return living; // there's never enough
   case Care::What::food: {
     // One that's still to be planted or that someone gave up on counts too, or they'd start another
@@ -237,36 +240,28 @@ bool Sim::isBuiltUp(Point at) const {
   });
 }
 
-Tile Sim::materialFor(const Job& part, const Care& care, std::span<const Job> busy) const {
+Tile Sim::materialFor(const Job& part, const Care& care) const {
   const auto what = part.material;
   if (!core::kind(what).rock) return what;
+  if (std::abs(part.corner.x - home.x) > lookAround) return care.materials.front(); // it's too far to carry
   std::uint64_t needed = takes(part);
-  for (const auto& each : busy) {
-    if (each.material == what && !each.isWay()) needed += takes(each);
+  const auto [x, y] = part.corner;
+  for (const auto which : goalsNear({x - lookAround, y - highestTown}, {x + lookAround, y + highestTown})) {
+    const auto& [goal, broken, from] = shared[which];
+    if (goal.left != 0 && goal.material == what && !goal.isWay()) needed += takes(goal);
   }
   return hoard.count(what) >= needed ? what : care.materials.front();
 }
 
-std::vector<Sim::Tower> Sim::pairAt(std::int32_t stairwell, const Care& care, std::span<const Tower> others,
-                                    std::span<const Job> busy) {
+std::vector<Sim::Tower> Sim::pairAt(std::int32_t stairwell, const Care& care) {
   const auto like = pairBy(world.from(), stairwell, care);
   const auto both = like.both();
   const auto left = stairwell - like.toLeft();
   const auto pair = [&](std::int32_t top) {
     const Point first{left, top}, second{stairwell + 2, top};
-    const auto away = [this](Point corner, Size size) {
-      return corner.x > home.x ? corner.x - home.x : home.x - (corner.x + size.wide - 1);
-    };
-    return std::vector<Tower>{{.corner = first,
-                               .size = like.left,
-                               .material = like.leftOf,
-                               .stairwell = stairwell,
-                               .away = away(first, like.left)},
-                              {.corner = second,
-                               .size = like.right,
-                               .material = like.rightOf,
-                               .stairwell = stairwell,
-                               .away = away(second, like.right)}};
+    return std::vector<Tower>{
+        {.corner = first, .size = like.left, .material = like.leftOf, .stairwell = stairwell},
+        {.corner = second, .size = like.right, .material = like.rightOf, .stairwell = stairwell}};
   };
   // The ground may have been dug or built up since it was started
   const auto level = surface(world.from(), stairwell);
@@ -279,9 +274,6 @@ std::vector<Sim::Tower> Sim::pairAt(std::int32_t stairwell, const Care& care, st
   const auto corner = cornerAt(left, both);
   if (!corner) return {};
   const auto crowded = [&](const Job& goal) { return crowds(goal, *corner, both, world.from(), care); };
-  if (std::ranges::any_of(others, [&](const Tower& tower) { return crowded(stairsBy(tower, 0, care)); }) ||
-      std::ranges::any_of(busy, crowded))
-    return {};
   // As far as the stairwell of the widest that could be too near
   const auto margin = furthestApart + care.largest.wide + 4;
   const auto near = goalsNear({corner->x - margin, corner->y - 2},
@@ -290,64 +282,105 @@ std::vector<Sim::Tower> Sim::pairAt(std::int32_t stairwell, const Care& care, st
   return pair(corner->y);
 }
 
-std::vector<Job> Sim::growth(const Care& care, std::uint32_t missing) {
-  const auto most = std::min(missing, furthestAhead);
-  const auto climb = [](std::int32_t floor, Size size) {
-    return floor * riseOf(size) * static_cast<std::int32_t>(climbing) / 100;
-  };
-  const auto busy = underway(); // of which some may not be the society's any more
-  std::vector<Tower> towers;
-  std::uint32_t planned = 0;
-  // Whatever is quickest to get to first, whether that's up or along
-  for (auto steps = clearOfChest; steps <= furthestSite; ++steps) {
-    // Every pair whose nearer side is that far, by where its stairwell would be for each width
-    if (const auto away = steps - climb(1, care.smallest); away >= clearOfChest) {
-      for (const bool right : {true, false}) {
-        for (auto wide = care.smallest.wide; wide <= care.largest.wide; ++wide) {
-          const auto stairwell = right ? home.x + away + wide + 1 : home.x - away - wide - 1;
-          const auto like = pairBy(world.from(), stairwell, care);
-          if ((right ? like.left : like.right).wide != wide) continue;
-          const auto pair = pairAt(stairwell, care, towers, busy);
-          towers.insert(towers.end(), pair.begin(), pair.end());
-        }
-      }
+std::uint32_t Sim::handsOn(const Job& goal) {
+  const auto found = hands.find({goal.corner.x, goal.corner.y, goal.kind});
+  if (found == hands.end()) return 0;
+  std::erase_if(found->second, [&](std::uint32_t number) {
+    return std::ranges::none_of(people[number - 1].jobs,
+                                [&](const Job& job) { return job.isUnderway() && job.isSame(goal); });
+  });
+  const auto count = static_cast<std::uint32_t>(found->second.size());
+  if (count == 0) hands.erase(found);
+  return count;
+}
+
+std::vector<Job> Sim::nextFloor(const Tower& tower, const Care& care) {
+  for (std::int32_t floor = 0;; ++floor) {
+    auto part = floorOf(tower, floor, care);
+    if (const auto* there = known(part); there != nullptr) {
+      if (!there->done() || there->broken) return {}; // nothing goes on it yet
+      continue;
     }
-    for (auto& tower : towers) {
-      for (; !tower.full && tower.away + climb(tower.floor, tower.size) <= steps; ++tower.floor) {
-        const auto part = floorOf(tower, tower.floor, care);
-        const auto under = floorOf(tower, tower.floor - 1, care);
-        const auto* there = known(part);
-        const auto* below = known(under);
-        // What someone gave up on is left alone for a while, and so is what would go on it
-        const auto left = [this](const Shared* each) {
-          return each != nullptr && !each->done() && ticks < each->from;
-        };
-        const auto inTheWay = [this](const Job& each) {
-          return std::ranges::any_of(goalsNear(each),
-                                     [&](auto which) { return shared[which].goal.clashes(each); });
-        };
-        tower.full = left(there) || left(below) || inTheWay(part) || (below == nullptr && inTheWay(under));
-        if (tower.full || there != nullptr) continue; // so it's counted already
-        std::vector<Job> parts;
-        if (below == nullptr && tower.floor == 1) {
-          parts.push_back(under);
-        } else if (below != nullptr && below->done() && !below->broken) {
-          parts.push_back(part);
-        }
-        if (!parts.empty()) {
-          parts.front().material = materialFor(parts.front(), care, busy);
-          // And the stairwell up to there, as far as there's none yet
-          for (auto floor = 0; floor <= (below == nullptr ? 0 : tower.floor); ++floor) {
-            const auto stairs = stairsBy(tower, floor, care);
-            if (known(stairs) == nullptr) parts.push_back(stairs);
-          }
-          return parts;
-        }
-        if (++planned >= most) return {};
-      }
+    if (std::ranges::any_of(goalsNear(part), [&](auto which) { return shared[which].goal.clashes(part); }))
+      return {};
+    part.material = materialFor(part, care);
+    std::vector<Job> parts{part};
+    // And the stairwell up to there, as far as there's none yet
+    for (auto each = 0; each <= floor; ++each) {
+      if (const auto stairs = stairsBy(tower, each, care); known(stairs) == nullptr) parts.push_back(stairs);
+    }
+    return parts;
+  }
+}
+
+std::vector<Job> Sim::building(const Person& person, const Care& care) {
+  const auto from = person.at.x;
+  const auto level = surface(world.from(), from);
+  std::vector<std::pair<std::int32_t, const Job*>> begun;
+  std::vector<std::int32_t> stairwells;
+  bool stuck = false;
+  for (const auto which :
+       goalsNear({from - lookAround, level - highestTown}, {from + lookAround, level + deepestCellar})) {
+    const auto& each = shared[which];
+    if (!seesTo(person.role, each.goal.kind) || std::abs(each.goal.corner.x - from) > lookAround) continue;
+    if (each.goal.kind == care.between && !std::ranges::contains(stairwells, each.goal.corner.x))
+      stairwells.push_back(each.goal.corner.x);
+    if (each.done() && !each.broken) continue;
+    if (ticks < each.from) {
+      stuck = true; // as someone gave up on it
+      continue;
+    }
+    if (const auto* below = partBefore(each.goal); below != nullptr && !below->done()) continue;
+    const auto door = wayIn(each.goal);
+    const auto steps = std::abs(door.x - from) + std::abs(door.y - each.goal.corner.y);
+    begun.emplace_back(steps + (elbowRoom * static_cast<std::int32_t>(handsOn(each.goal))), &each.goal);
+  }
+
+  // Lending a hand with what's begun
+  auto least = INT32_MAX;
+  std::vector<Job> best;
+  std::ranges::stable_sort(begun, std::ranges::less{}, [](const auto& each) { return each.first; });
+  for (const auto& [steps, goal] : begun) {
+    const auto missed = missedBy(*goal);
+    // With nobody on it, someone goes even if others have mended it since, as they're who sees that it's done
+    const auto hands = handsOn(*goal);
+    if (missed.waits || (hands > 0 && missed.count <= hands * enoughForOne)) continue;
+    least = steps;
+    best = {*goal};
+    break;
+  }
+
+  // Or another floor on what stands
+  for (const auto stairwell : stairwells) {
+    for (const auto& tower : pairAt(stairwell, care)) {
+      auto parts = nextFloor(tower, care);
+      if (parts.empty()) continue;
+      const auto steps =
+          std::abs(stairwell - from) + (tower.corner.y - parts.front().corner.y) + anotherFloor;
+      if (steps >= least) continue;
+      least = steps;
+      best = std::move(parts);
     }
   }
-  return {};
+
+  // Or something new, beside what there is. Not while something near by is stuck, or they'd leave one after
+  // another behind them.
+  if (stuck) return best;
+  for (auto away = 0; away <= lookAround && away + startingNew < least; ++away) {
+    for (const auto stairwell : {from + away, from - away}) {
+      auto beside = stairwells.empty() ? 0 : 2 * lookAround;
+      for (const auto each : stairwells) beside = std::min(beside, std::abs(each - stairwell));
+      const auto steps = away + startingNew + (apartFromTown * beside);
+      if (steps >= least || (beside == 0 && !stairwells.empty())) continue;
+      const auto pair = pairAt(stairwell, care);
+      if (pair.empty()) continue;
+      auto parts = nextFloor(stairwell > from ? pair.front() : pair.back(), care);
+      if (parts.empty()) continue;
+      least = steps;
+      best = std::move(parts);
+    }
+  }
+  return best;
 }
 
 bool Sim::isFieldCrowded(const Job& field) const {
@@ -462,7 +495,7 @@ std::vector<Job> Sim::newTrees(const Person& person) {
 
 std::vector<Job> Sim::startFor(const Person& person, const Care& care) {
   switch (care.what) {
-  case Care::What::beds: return growth(care, missingOf(care));
+  case Care::What::beds: return building(person, care);
   case Care::What::ores: return mining(person);
   case Care::What::food: return newField(care);
   case Care::What::trees: return newTrees(person);
@@ -471,6 +504,7 @@ std::vector<Job> Sim::startFor(const Person& person, const Care& care) {
 }
 
 std::optional<Job> Sim::unfinished(const Person& person) {
+  if (person.role == Role::builder) return std::nullopt; // who see to that as they choose, in building()
   // Ripe fields come before those that are still to be planted, as the seed for them comes from there
   std::vector<std::pair<std::pair<bool, std::uint32_t>, const Job*>> found;
   for (const auto which : unmet) {
@@ -483,7 +517,7 @@ std::optional<Job> Sim::unfinished(const Person& person) {
   std::ranges::stable_sort(found, std::ranges::less{}, [](const auto& each) { return each.first; });
   if (found.empty()) return std::nullopt;
   std::map<std::pair<std::int32_t, std::int32_t>, std::vector<const Job*>> crews; // by the goal's corner
-  for (const auto number : building) {
+  for (const auto number : builders) {
     for (const auto& job : people[number - 1].jobs) {
       if (job.isUnderway()) crews[{job.corner.x, job.corner.y}].push_back(&job);
     }
@@ -539,7 +573,9 @@ void Sim::pursue(Person& person, std::uint32_t number, Job goal) {
     share({.goal = goal});
   }
   person.jobs.push_back(goal);
-  building.insert(number);
+  builders.insert(number);
+  auto& on = hands[{goal.corner.x, goal.corner.y, goal.kind}];
+  if (!std::ranges::contains(on, number)) on.push_back(number);
 }
 
 void Sim::beIdle(Person& person, std::uint32_t number) {

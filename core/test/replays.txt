@@ -45,8 +45,8 @@ run 5 9000 1:0:join:30:-20 1:0:join:-30:-20 2:1:gather:0:0:trunk 2:2:gather:0:0:
 save 5 7000 1:0:join:30:-20 1:0:join:-30:-20 2:1:gather:0:0:trunk 2:2:gather:0:0:trunk 1:1:pick:4:19 1:1:place:8:17:fruit 1:1:place:8:18:fruit 1:1:place:8:19:fruit 2:3:gather:0:0:trunk 3001:2:pick:13:16 6000:1:clear:-20:-10:16:12 1a32af02339616b8
 run 1 12000 1:1:give:0:0:fruit 1:1:unload:0:0 1:0:join:3:20 2:1:clear:8:26:4:40 2:2:clear:16:26:4:40 3ec8aba51ee109c0
 save 1 9000 1:1:give:0:0:fruit 1:1:unload:0:0 1:0:join:3:20 2:1:clear:8:26:4:40 2:2:clear:16:26:4:40 9ac7691974855be3
-run 1 3000 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none 98319721a404da01
-save 1 700 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none 7f3d8059e570cc05
+run 1 3000 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none 8d99b402cc075232
+save 1 700 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none d75221923ef9aaa0
 run 1 11000 1:1:give:0:0:grain 1:0:join:3:20 2:1:field:8:22:6:2 9900:2:field:8:22:6:2 14e72588e8d99b82
 save 1 9960 1:1:give:0:0:grain 1:0:join:3:20 2:1:field:8:22:6:2 9900:2:field:8:22:6:2 ddb765d7963c3bef
 run 3 6000 1:1:field:6:-19:5:1 ec29ebd32286adc5

@@ -17,6 +17,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -536,7 +537,9 @@ private:
   std::uint32_t living = 1; // people. It can be counted again, so it isn't hashed or saved.
   /** Who has a goal to work on, or had one, which underway() looks into. It goes by their jobs, so it isn't
    * hashed or saved either. */
-  std::set<std::uint32_t> building;
+  std::set<std::uint32_t> builders;
+  /** And who is on each goal, by its corner and kind, which handsOn() looks into */
+  std::map<std::tuple<std::int32_t, std::int32_t, Job::Kind>, std::vector<std::uint32_t>> hands;
   /** The same for who may be waiting at the chest for others to bring something, and who may be gathering */
   std::set<std::uint32_t> asking;
   std::set<std::uint32_t> gatherers;
@@ -658,10 +661,12 @@ private:
   /** Whether a field somewhere would be in the way of anything of the society's, or have no room to get past
    */
   [[nodiscard]] bool isFieldCrowded(const Job& field) const;
-  /** The next parts to add for some more of what a role cares about, one after another: a floor on a tower,
-   * or the first of a new one. It's the one that's quickest to get to from the chest, of those that are
-   * ready to start and that so many more would need anyway. None if they're to wait for one. */
-  std::vector<Job> growth(const Care& care, std::uint32_t missing);
+  /** What a builder does next, from what's to be seen around them, and nothing else: they lend a hand with
+   * what's begun, add a floor to a tower, or start another pair beside what there is, whichever is the least
+   * trouble from where they are. None if there's nothing to do in sight. */
+  std::vector<Job> building(const Person& person, const Care& care);
+  /** How many have a goal among what they're to do */
+  std::uint32_t handsOn(const Job& goal);
   /** A tower that stands or could: the inside of its ground floor, how big each of its floors is, what it's
    * made of if there's enough, and the column of the stairwell that it shares */
   struct Tower {
@@ -669,19 +674,15 @@ private:
     Size size;
     Tile material = Tile::earth;
     std::int32_t stairwell = 0;
-    /** Steps from the chest to its nearer side */
-    std::int32_t away = 0;
-    /** The next floor to look into, from 0 at the bottom, and whether there can be no more */
-    std::int32_t floor = 1;
-    bool full = false;
   };
-  /** Both towers of the pair with its stairwell in a column, if there's one or room for one that isn't too
-   * near any of the others that could be */
-  std::vector<Tower> pairAt(std::int32_t stairwell, const Care& care, std::span<const Tower> others,
-                            std::span<const Job> busy);
-  /** What to make a floor of: what its tower is meant to be, or something they can get for themselves if
-   * that takes a miner and there isn't enough in the chest, next to what others are building with */
-  [[nodiscard]] Tile materialFor(const Job& part, const Care& care, std::span<const Job> busy) const;
+  /** Both towers of the pair with its stairwell in a column, if there's one or room for one */
+  std::vector<Tower> pairAt(std::int32_t stairwell, const Care& care);
+  /** The next floor to go on a tower, or the first, with as much of the stairwell as it needs. None if the
+   * last isn't done, or something is in the way. */
+  std::vector<Job> nextFloor(const Tower& tower, const Care& care);
+  /** What to make a floor of: what its tower is meant to be, or something they can get for themselves if that
+   * takes a miner and there isn't enough in the chest, next to what's being built with it around there */
+  [[nodiscard]] Tile materialFor(const Job& part, const Care& care) const;
   /** One floor of a tower, and the stretch of stairwell beside it */
   static Job floorOf(const Tower& tower, std::int32_t floor, const Care& care);
   static Job stairsBy(const Tower& tower, std::int32_t floor, const Care& care);

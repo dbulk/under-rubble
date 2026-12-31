@@ -289,9 +289,12 @@ std::optional<Sim> Sim::loadParts(std::span<const std::uint8_t> bytes) {
       sim.presence.enter(number, person.at);
       ++sim.living;
     }
-    if (std::ranges::any_of(person.jobs, &Job::isUnderway)) sim.building.insert(number);
     for (const auto& job : person.jobs) {
       sim.claim(job, number);
+      if (job.isUnderway()) {
+        sim.builders.insert(number);
+        sim.hands[{job.corner.x, job.corner.y, job.kind}].push_back(number);
+      }
       sim.note(job, number);
     }
   }
