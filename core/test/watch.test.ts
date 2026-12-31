@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { loadCore, readCrowd, type Order, type Sim } from '../../src/core.ts';
-import { joinCrowd, split } from '../../src/crowd.ts';
+import { ROLES, loadCore, readCrowd, type Order, type Sim } from '../../src/core.ts';
+import { USUAL, joinCrowd, readShares, split, writeShares } from '../../src/crowd.ts';
 import { Watch, holds } from '../../src/watch.ts';
 
 const core = await loadCore(readFileSync(new URL('../build/wasm/core.wasm', import.meta.url)));
@@ -106,16 +106,15 @@ test('everyone in the chunks being watched is sent, with the chest, and nobody e
   sim.free();
 });
 
-test('a crowd that is split among the roles has as many of each, and does the same again from its orders alone', () => {
+test('a crowd is split by the shares it is given, and does the same again from its orders alone', () => {
   const sim = core.start(1n);
   const orders: Order[] = [];
-  joinCrowd(sim, 30, split(30), order => { if (sim.order(order)) orders.push(order); });
+  joinCrowd(sim, 30, split(30, { none: 1, builder: 3, miner: 5, farmer: 1 }), order => { if (sim.order(order)) orders.push(order); });
   const TICKS = 4000; // enough for a few trips each
   sim.tick(TICKS);
   const { people, chest } = readCrowd(sim.crowd(-20, -20, 40, 40));
   assert.equal(people.length, 31);
-  assert.equal(sim.person(1)!.role, 'none');
-  for (const role of ['builder', 'miner', 'farmer']) assert.equal(people.filter(each => each.role === role).length, 10);
+  assert.deepEqual(ROLES.map(role => people.filter(each => each.role === role).length), [4, 9, 15, 3]); // with the first
   assert.ok(chest !== undefined && chest.holding > 100, `brought ${chest?.holding}`);
   const again = core.start(1n);
   for (const order of orders) again.order(order);
@@ -123,6 +122,18 @@ test('a crowd that is split among the roles has as many of each, and does the sa
   assert.equal(again.hash(), sim.hash());
   sim.free();
   again.free();
+});
+
+test('shares are the same after going through the address, and hold for any part of a crowd', () => {
+  const shares = { none: 0, builder: 20, miner: 75, farmer: 5 };
+  assert.deepEqual(readShares(writeShares(shares)), shares);
+  assert.deepEqual(readShares(null), USUAL);
+  assert.deepEqual(readShares('miner:x,king:3,farmer:2'), { none: 0, builder: 0, miner: 0, farmer: 2 });
+  const roles = split(1000, shares);
+  for (const count of [100, 500, 1000]) {
+    assert.deepEqual(ROLES.map(role => roles.slice(0, count).filter(each => each === role).length), ROLES.map(role => shares[role] * count / 100));
+  }
+  assert.deepEqual(split(3, { none: 0, builder: 0, miner: 0, farmer: 0 }), ['none', 'none', 'none']);
 });
 
 test('a crowd with no roles is idle', () => {
