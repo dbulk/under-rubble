@@ -88,6 +88,7 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
 - **This is a game you can lose.** That's a possibility, and not what the game is about. If you mess up, there's no way out that's always there. So grubs, which can be found anywhere, go as soon as food can be carried and hungry people go looking for it, and starving kills right after that.
 - **Losing is dying,** and not being stuck. Work slows, people die, and when the last one does, the game is over. Fewer people need less, so a colony can crash and come back.
 - **The dead leave what they carried** where they fell, for anyone else to gather. Dave, 28 December 2026.
+- **Grain gets better as people learn to use it.** They'll mill it and bake it, which makes it feed more, and that takes a tech tree for them to work through. How many a town can feed grows with that, and the town with it, so a huge crowd starving on raw grain may be no issue. Dave, 30 December 2026.
 - **It should feel like your fault.** You can see it coming, such as how long the food will last.
 - **People think ahead about food.** Someone far from any, with none on them, sets off before they're starving, early enough to get there, as a person would. Dave, 28 December 2026.
 - **The start is dangerous, and safety is earned.** Once a colony gets going it builds up a big buffer and is hard to lose. A buffer is time, and growing uses it up, so overreaching is still your choice. Later you lose a part, such as a deep outpost that nobody feeds.
