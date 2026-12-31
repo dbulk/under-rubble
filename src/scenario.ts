@@ -5,8 +5,7 @@ import { LONGEST_SIDE, ORDERS, ROLES, TILES, type Order, type OrderKind } from '
 export interface Scenario {
   /** Any 64 bits, which are too many for a number in JSON, so in digits */
   readonly seed: string
-  /** How many, from number 2, are kept busy once it has been played. All that they did before then is in the orders,
-   * as is their joining. */
+  /** How many joined at the start, from number 2. The orders have them join, so this is only to say so. */
   readonly miners: number
   /** How long it is */
   readonly ticks: number

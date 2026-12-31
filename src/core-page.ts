@@ -45,6 +45,7 @@ const saveButton = document.querySelector<HTMLButtonElement>('#save')!;
 const fileInput = document.querySelector<HTMLInputElement>('#file')!;
 const seedInput = document.querySelector<HTMLInputElement>('[name=seed]')!;
 const minersInput = document.querySelector<HTMLInputElement>('[name=miners]')!;
+const rolesInput = document.querySelector<HTMLInputElement>('[name=roles]')!;
 const context = canvas.getContext('2d')!;
 let worker: Worker; // a new one for each run
 const ask = (request: Request): void => { worker.postMessage(request); };
@@ -60,6 +61,7 @@ let hash: News['hash'];
 const asked = new URLSearchParams(location.search);
 let seed = BigInt(asked.get('seed') ?? 1);
 let miners = Number(asked.get('miners') ?? 0);
+let roles = asked.get('roles') === 'split'; // whether a new crowd gets as many of each
 let chosen = 1; // whose orders are being given
 let orders: Order[] = []; // every one given, which with the seed is all it takes to run it again
 let scenario: Scenario | undefined; // that's being played, or was
@@ -517,6 +519,7 @@ startForm.addEventListener('submit', event => {
   event.preventDefault(); // it would load the page again, which carries on with the same world
   seed = BigInt(seedInput.value);
   miners = minersInput.valueAsNumber;
+  roles = rolesInput.checked;
   scenario = undefined;
   runMenu.hidePopover();
   begin();
@@ -567,6 +570,7 @@ document.addEventListener('visibilitychange', play);
 function showAbout (): void {
   seedInput.value = String(seed);
   minersInput.value = String(miners);
+  rolesInput.checked = roles;
 }
 
 /** Starts a run in a worker of its own: the scenario, if there is one, or a new one. When opening the page, it's the
@@ -595,11 +599,11 @@ function begin (opening = false): void {
   keepingText.textContent = '';
   tell('');
   showAbout();
-  if (!opening) history.replaceState(null, '', `?${new URLSearchParams({ seed: String(seed), miners: String(miners) })}`);
+  if (!opening) history.replaceState(null, '', `?${new URLSearchParams({ seed: String(seed), miners: String(miners), ...roles ? { roles: 'split' } : {} })}`);
   const address = new URL(wasm, location.href).href;
   if (scenario) ask({ type: 'replay', wasm: address, scenario });
-  else if (opening) ask({ type: 'open', wasm: address, ...asked.has('seed') || asked.has('miners') ? { seed, miners } : {} });
-  else ask({ type: 'start', wasm: address, seed, miners });
+  else if (opening) ask({ type: 'open', wasm: address, roles, ...asked.has('seed') || asked.has('miners') ? { seed, miners } : {} });
+  else ask({ type: 'start', wasm: address, seed, miners, roles });
   choose(1);
   chosenInput.value = '1';
   setSpeed(speed);

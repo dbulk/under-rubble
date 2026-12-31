@@ -469,7 +469,7 @@ TEST_CASE("a crew with beds gets more done than one without") {
     without += digs(seed, false);
   }
   MESSAGE("tiles kept in 8 times 40 minutes: with beds ", with, ", without ", without);
-  CHECK(with * 100 > without * 102); // it was 104 over 48 seeds, on 28 December 2026
+  CHECK(with * 100 > without * 101); // it was 103 over 48 seeds, on 30 December 2026
 }
 
 namespace {

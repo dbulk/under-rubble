@@ -126,22 +126,37 @@ void Search::clear() {
 }
 
 std::optional<std::vector<Step>> Search::find(World& world, Point from, Point target,
-                                              const std::function<bool(Point)>& willDo, bool ladders) {
+                                              const std::function<bool(Point)>& willDo, bool ladders,
+                                              Closest* closest) {
   if (tooFar(from, target)) return std::nullopt;
   slots.resize(slotCount);
+  const auto wayTo = [this](std::uint32_t place) {
+    std::vector<Step> way;
+    for (auto step = place; step != 0; step = seen[step].before)
+      addBefore(way, {seen[step].at, seen[step].how});
+    return way;
+  };
   std::optional<std::vector<Step>> path;
   visit(from, 0, How::walk);
   for (std::uint32_t next = 0; next < seen.size() && next < most; ++next) { // it grows as it goes
     const auto here = seen[next].at;
     if (willDo(here)) {
-      path.emplace();
-      for (auto step = next; step != 0; step = seen[step].before)
-        addBefore(*path, {seen[step].at, seen[step].how});
+      path = wayTo(next);
       break;
     }
     for (const auto& [to, how] : moves(world, here, ladders)) {
       if (near(to.x, from.x, target.x) && near(to.y, from.y, target.y)) visit(to, next, how);
     }
+  }
+  if (!path && closest != nullptr) {
+    std::uint32_t best = 0;
+    for (std::uint32_t place = 1; place < seen.size(); ++place) {
+      const auto left = stepsLeft(seen[place].at, target);
+      if (left >= closest->within || !stands(world, seen[place].at)) continue;
+      closest->within = left;
+      best = place;
+    }
+    closest->path = wayTo(best);
   }
   clear();
   return path;

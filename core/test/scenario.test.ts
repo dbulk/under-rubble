@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Busywork } from '../../src/busywork.ts';
 import { loadCore, type Order, type Sim } from '../../src/core.ts';
+import { joinCrowd, split } from '../../src/crowd.ts';
 import { Playback } from '../../src/playback.ts';
 import type { Scenario } from '../../src/scenario.ts';
 
@@ -16,18 +16,17 @@ function keeper (sim: Sim): { readonly orders: Order[], readonly give: (order: O
   return { orders, give: order => { if (sim.order(order)) orders.push(order); } };
 }
 
-/** A busy crowd, and someone given orders by hand, one of them while it's paused at the end. Returns the hash
+/** A crowd with roles, and someone given orders by hand, one of them while it's paused at the end. Returns the hash
  * at every tick too. */
 function record (): { readonly scenario: Scenario, readonly hashes: string[] } {
   const sim = core.start(1n);
   const { orders, give } = keeper(sim);
-  const busywork = new Busywork(sim, MINERS, give);
+  joinCrowd(sim, MINERS, split(MINERS), give);
   const hashes: string[] = [];
   const { x, y } = sim.person(1)!.at;
   while (sim.now() < TICKS) {
     if (sim.now() === 100) give({ tick: 101, person: 1, kind: 'dig', x: x + 5, y: y + 5 });
     if (sim.now() === 150) give({ tick: 151, person: 1, kind: 'clear', x: x + 3, y: y + 8, size: { wide: 6, tall: 3 } });
-    busywork.give();
     sim.tick();
     hashes.push(sim.hash());
   }
@@ -57,17 +56,12 @@ test('a scenario played back is the same at every tick, and ends the same', () =
   for (const order of scenario.orders) assert.ok(lab.order(order));
   lab.tick(TICKS);
   assert.equal(lab.hash(), scenario.hash);
-  lab.free();
 
-  // Its miners are kept busy from there, and nobody joins again
-  const busywork = new Busywork(sim, MINERS, give, true);
-  for (let i = 0; i < 400; i++) {
-    busywork.give();
-    sim.tick();
-  }
-  const more = orders.slice(scenario.orders.length);
-  assert.ok(more.some(({ kind }) => kind === 'dig'));
-  assert.ok(more.every(({ kind }) => kind !== 'join'));
+  // And they carry on the same from there
+  sim.tick(400);
+  lab.tick(400);
+  assert.equal(sim.hash(), lab.hash());
+  lab.free();
   sim.free();
 });
 

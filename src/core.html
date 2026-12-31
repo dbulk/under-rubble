@@ -48,7 +48,8 @@
   <h2>New run</h2>
   <form id="start">
     <label>Seed<input name="seed" required pattern="[0-9]+" title="A whole number, from 0"></label>
-    <label>Busy miners<input name="miners" type="number" required min="0" step="1"></label>
+    <label title="Besides the first, who is always there">More people<input name="miners" type="number" required min="0" step="1"></label>
+    <label title="As many of them builders as miners and farmers. Without it they stand idle until you give them a role.">Split among the roles<input name="roles" type="checkbox"></label>
     <button class="main">Start again</button>
   </form>
   <h2>This run</h2>

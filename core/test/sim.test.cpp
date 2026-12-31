@@ -1242,6 +1242,33 @@ TEST_CASE("what they put down to get somewhere they take back, but not while the
   }
 }
 
+TEST_CASE("they walk as far as they can before they build the rest of a way, and not up into the sky") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    CAPTURE(seed);
+    Sim sim(seed);
+    sim.order({1, 1, Kind::give, {}, Tile::earth});
+    finishAll(sim);
+    // A cliff across the way, too high to step up
+    constexpr std::int32_t cliff = 40, high = 5;
+    for (auto x = cliff; x < cliff + 30; ++x) {
+      const auto top = core::surface(seed, cliff) - high;
+      for (auto y = top - 20; y < core::surface(seed, x) + 2; ++y)
+        sim.land().set(x, y, y < top ? Tile::air : Tile::stone, 99);
+    }
+    const Point up{cliff + 15, core::surface(seed, cliff) - high - 1};
+    sim.order({sim.now() + 1, 1, Kind::walk, up});
+    finishAll(sim);
+    CHECK(miner(sim).at == up);
+    for (auto x = -20; x < cliff + 30; ++x) {
+      for (auto y = core::surface(seed, x) - 40; y < core::surface(seed, x); ++y) {
+        if (sim.land().changedBy(x, y) != 1 || !core::kind(sim.land().front(x, y)).solid) continue;
+        CHECK(x >= cliff - 8);
+        CHECK(y >= core::surface(seed, x) - 3);
+      }
+    }
+  }
+}
+
 TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are still there after") {
   for (std::uint64_t seed = 1; seed <= 12; ++seed) {
     CAPTURE(seed);
@@ -1263,14 +1290,22 @@ TEST_CASE("a shaft cleared with ladders is climbed out of, and the ladders are s
     CHECK(laddersIn(sim, {corner.x - 12, corner.y - 12}, {24, 50}) ==
           static_cast<int>(40 - ladders(sim) - sim.chest().count(Tile::ladder))); // or left there on a trip
     CHECK(ladders(sim) < 40);
-    // It's open both ways now
-    const auto land = sim.land().hash();
+    // It's open both ways now. A tree they planted may grow meanwhile, so it's only what's below ground, by
+    // the shaft.
+    const auto below = [&] {
+      std::vector<Tile> tiles;
+      for (auto y = corner.y + 1; y < corner.y + size.tall + 12; ++y) {
+        for (auto x = corner.x - 3; x <= corner.x + 3; ++x) tiles.push_back(sim.land().front(x, y));
+      }
+      return tiles;
+    };
+    const auto land = below();
     for (const auto to : {from, sim.chestAt()}) {
       sim.order({sim.now() + 1, 1, Kind::walk, to});
       finishAll(sim);
       CHECK(miner(sim).at == to);
     }
-    CHECK(sim.land().hash() == land);
+    CHECK(below() == land);
   }
 }
 

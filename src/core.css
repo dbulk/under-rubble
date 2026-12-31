@@ -91,3 +91,4 @@ li .place { margin-left: auto; color: var(--quiet) }
 [popover] form { display: grid; gap: 0.5rem }
 [popover] form label { justify-content: space-between }
 [popover] form input { width: 11rem }
+[popover] form [type=checkbox] { width: 1.25rem; height: 1.25rem }
