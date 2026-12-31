@@ -523,11 +523,9 @@ private:
   std::multimap<std::uint64_t, Plant> plants;
   std::multimap<std::uint64_t, Plant> bearing; // where fruit will ripen or fall
   std::vector<Shared> shared;
-  /** Which of those have any of their tiles in each chunk, walls and all, and which aren't as they should be,
-   * by where they are in the list. So nobody has to go through them all. Worked out from the list, so they
-   * aren't hashed or saved. */
+  /** Which of those have any of their tiles in each chunk, walls and all, by where they are in the list. So
+   * nobody has to go through them all. Worked out from the list, so it isn't hashed or saved. */
   std::unordered_map<Place, std::vector<std::uint32_t>, World::Spread> goalsIn;
-  std::set<std::uint32_t> unmet;
   /** How many columns of field there are in all of them, kept up in the same way */
   std::uint32_t fieldColumns = 0;
   /** Who has chosen each place to meet a need at, by its x and y. They may be done with it, which othersAt()
@@ -692,8 +690,9 @@ private:
   std::optional<Point> cornerAt(std::int32_t left, Size size);
   /** Whether a column is where a pair of towers is, or will be */
   [[nodiscard]] bool isBuiltUp(Point at) const;
-  /** One of the society's goals for someone with a role to see to before anything new: the nearest that isn't
-   * as it should be, and has work for one more. Not one that takes what a miner has to bring first. */
+  /** One of the society's goals for someone with a role to see to before anything new: the nearest around
+   * them that isn't as it should be, and has work for one more. Not one that takes what a miner has to bring
+   * first. */
   std::optional<Job> unfinished(const Person& person);
   /** How much is missing of what a goal needs, and whether some of that takes what only miners bring, with
    * none in the chest */

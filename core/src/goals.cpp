@@ -611,7 +611,6 @@ void Sim::remember(const Job& goal) {
   known.goal.finish();
   known.broken = false;
   known.from = 0;
-  unmet.erase(which);
 }
 
 void Sim::share(const Shared& goal) {
@@ -620,19 +619,17 @@ void Sim::share(const Shared& goal) {
 }
 
 void Sim::list(std::uint32_t which) {
-  const auto& [goal, broken, from] = shared[which];
+  const auto& goal = shared[which].goal;
   const auto first = World::placeOf(goal.corner.x - 1, goal.corner.y - 1);
   const auto last = World::placeOf(goal.corner.x + goal.size.wide, goal.corner.y + goal.size.tall);
   for (auto y = first.y; y <= last.y; ++y) {
     for (auto x = first.x; x <= last.x; ++x) goalsIn[{x, y}].push_back(which);
   }
-  if (goal.left != 0 || broken) unmet.insert(which);
   if (goal.isField()) fieldColumns += static_cast<std::uint32_t>(goal.size.wide);
 }
 
 void Sim::listAll() {
   goalsIn.clear();
-  unmet.clear();
   fieldColumns = 0;
   for (std::uint32_t which = 0; which < shared.size(); ++which) list(which);
 }
@@ -682,7 +679,6 @@ void Sim::inspect() {
       } else if (!each.broken) {
         each.broken = !achieved(each.goal);
       }
-      if (!each.done() || each.broken) unmet.insert(which);
     }
   }
 }

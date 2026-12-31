@@ -29,7 +29,6 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
 
 1. **People look only near by,** and never go through everyone. No counts of people or food for each area: **cache what changes rarely, and not what changes often.** Dave, 30 December 2026.
    - When a tile changes, look only at that part of a goal again. `Sim::inspect` looks the whole goal over, which won't do for a tall building.
-   - Miners and farmers find unfinished work near them. `Sim::unfinished` goes through all who are on a goal.
    - Done when what each person looks at is about the same with 1,000 and 10,000 people, and a test holds it there.
 2. **Farmers work that way too.** They plant and pick what's near them, beside fields there are. `Sim::newField` and `Sim::newTrees` look outward from the chest now. Done when nothing about farming is measured from the chest.
    - Not to feed a huge crowd from the start. Dave said on 30 December 2026 that this may be no issue once a town grows bit by bit and grain is milled and baked, so don't tune grain for it. Why it falls short is in [how-it-works.md](how-it-works.md), under farming.
