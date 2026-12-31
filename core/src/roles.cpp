@@ -507,30 +507,19 @@ std::optional<Job> Sim::unfinished(const Person& person) {
   if (person.role == Role::builder) return std::nullopt; // who see to that as they choose, in building()
   // Ripe fields come before those that are still to be planted, as the seed for them comes from there
   std::vector<std::pair<std::pair<bool, std::uint32_t>, const Job*>> found;
-  for (const auto which : unmet) {
+  const auto [x, y] = person.at;
+  for (const auto which : goalsNear({x - lookAround, y - lookAround}, {x + lookAround, y + lookAround})) {
     const auto& each = shared[which];
-    if (ticks < each.from || !seesTo(person.role, each.goal.kind)) continue;
+    if ((each.done() && !each.broken) || ticks < each.from || !seesTo(person.role, each.goal.kind)) continue;
     if (const auto* below = partBefore(each.goal); below != nullptr && !below->done()) continue;
     found.emplace_back(std::pair(each.goal.isField() && !each.broken, stepsLeft(person.at, wayIn(each.goal))),
                        &each.goal);
   }
   std::ranges::stable_sort(found, std::ranges::less{}, [](const auto& each) { return each.first; });
-  if (found.empty()) return std::nullopt;
-  std::map<std::pair<std::int32_t, std::int32_t>, std::vector<const Job*>> crews; // by the goal's corner
-  for (const auto number : builders) {
-    for (const auto& job : people[number - 1].jobs) {
-      if (job.isUnderway()) crews[{job.corner.x, job.corner.y}].push_back(&job);
-    }
-  }
   for (const auto& [away, goal] : found) {
-    const auto there = crews.find({goal->corner.x, goal->corner.y});
-    const auto crew = there == crews.end() ? 0 : std::ranges::count_if(there->second, [goal](const Job* job) {
-      return job->isSame(*goal);
-    });
     const auto missed = missedBy(*goal);
     const auto room = static_cast<std::uint32_t>(goal->size.wide * goal->size.tall / roomToShare);
-    if (!missed.waits && std::cmp_less_equal(crew, std::min(room, missed.count / enoughToShare)))
-      return *goal;
+    if (!missed.waits && handsOn(*goal) <= std::min(room, missed.count / enoughToShare)) return *goal;
   }
   return std::nullopt;
 }
