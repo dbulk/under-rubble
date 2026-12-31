@@ -798,10 +798,8 @@ bool Sim::isLoose(Tile what, Point at) {
   for (const Point side : {Point{x, y - 1}, Point{x - 1, y}, Point{x + 1, y}}) {
     if (world.thingAt(side.x, side.y) != nullptr) return false;
   }
-  const auto covers = [at](const Job& job) { return job.covers(at); };
-  return std::ranges::none_of(goalsAt(at), [&](auto which) { return covers(shared[which].goal); }) &&
-         std::ranges::none_of(people,
-                              [&](const Person& each) { return std::ranges::any_of(each.jobs, covers); });
+  // Others may be about to dig it too, and whoever is done first gets it
+  return std::ranges::none_of(goalsAt(at), [&](auto which) { return shared[which].goal.covers(at); });
 }
 
 void Sim::note(const Job& job, std::uint32_t number) {
