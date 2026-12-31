@@ -1,6 +1,6 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
 import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Society, type Stack } from './core.ts';
-import { joinCrowd, split } from './crowd.ts';
+import { joinCrowd, split, type Shares } from './crowd.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
 import type { Scenario } from './scenario.ts';
@@ -8,10 +8,10 @@ import { Watch, type Area, type Piece } from './watch.ts';
 
 /** From the page. The first has to be a start, a replay or an open. */
 export type Request =
-  | { readonly type: 'start', readonly wasm: string, readonly seed: bigint, /** How many more to start with */ readonly miners: number, /** Whether to give them all the roles there are, as many of each */ readonly roles: boolean }
+  | { readonly type: 'start', readonly wasm: string, readonly seed: bigint, /** How many more to start with */ readonly miners: number, /** How they're split among the roles */ readonly shares: Shares }
   /** Carries on with the world kept in the browser, if it has this seed and as many miners. With neither given, any
    * will do. Without one that fits, it starts one. */
-  | { readonly type: 'open', readonly wasm: string, readonly seed?: bigint, readonly miners?: number, readonly roles: boolean }
+  | { readonly type: 'open', readonly wasm: string, readonly seed?: bigint, readonly miners?: number, readonly shares: Shares }
   /** Starts by playing a scenario, and pauses at the end of it */
   | { readonly type: 'replay', readonly wasm: string, readonly scenario: Scenario }
   | { readonly type: 'watch', readonly area: Area }
@@ -201,15 +201,15 @@ function begin (): void {
 }
 
 /** Has a new world's crowd join it */
-function join (roles: boolean): void {
-  joinCrowd(sim, about.miners, roles ? split(about.miners) : [], give);
+function join (shares: Shares): void {
+  joinCrowd(sim, about.miners, split(about.miners, shares), give);
 }
 
-async function start ({ wasm, seed, miners, roles }: Extract<Request, { type: 'start' }>): Promise<void> {
+async function start ({ wasm, seed, miners, shares }: Extract<Request, { type: 'start' }>): Promise<void> {
   sim = (await loadCore(fetch(wasm))).start(seed);
   about = { seed, miners };
   begin();
-  join(roles);
+  join(shares);
   void keepThis(about);
 }
 
@@ -220,7 +220,7 @@ async function replay (wasm: string, scenario: Scenario): Promise<void> {
   playback = new Playback(sim, scenario, give);
 }
 
-async function open ({ wasm, seed, miners, roles }: Extract<Request, { type: 'open' }>): Promise<void> {
+async function open ({ wasm, seed, miners, shares }: Extract<Request, { type: 'open' }>): Promise<void> {
   const core = await loadCore(fetch(wasm));
   const any = seed === undefined && miners === undefined;
   let refused = false;
@@ -243,7 +243,7 @@ async function open ({ wasm, seed, miners, roles }: Extract<Request, { type: 'op
   sim = core.start(about.seed);
   reply({ type: 'opened', about, kept: false, refused });
   begin();
-  join(roles);
+  join(shares);
   if (why === undefined) void keepThis(about);
   else reply({ type: 'keeping', why });
 }
