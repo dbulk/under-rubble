@@ -24,6 +24,15 @@ Food comes first. On 28 December 2026 Dave asked for more to do with food, no mo
 
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
+**Foundations may come before this list.** On 30 December 2026 Dave asked for them rather than more fixes on top of each other. What follows is Claude's suggestion, which he hasn't said yes to yet, so ask before starting it:
+
+- **Try builders who work by small local tasks,** on a branch that's thrown away, against the ones there are. See "Small local tasks" in the plan. Keep the one chest, but only as a store, and measure nothing from it. Run it with 10, 100 and 1,000 people over several seeds, and look at the pictures.
+  - Do more builders give more beds a minute, and is there less idle time?
+  - Does the cost for each person stay the same as the crowd grows?
+  - Does the town stay together: how far do people walk, and how many buildings stand alone?
+  - Is it hauling that holds them up, and not hands?
+  - Done when Dave has seen the numbers and pictures, and has said whether it's what to build on. Then the items below are gone through again, as cooking, hunting and the numbers to balance would sit on whatever this replaces.
+
 1. **Cooking, and then hunting.** Cooked food is better than raw. Cooking could use coal, which miners bring, and needs no animals, so it can come first. The core has no animals yet, so hunting is several PRs: break it up when it's next, once Dave has settled what there is to hunt and who does it.
 2. **Nobody goes through everyone.** Dave asked on 29 December 2026 for scale to be kept in mind always. What anyone does may cost what's near them, and never what's in the whole world: people, homes, beds or changed tiles. With 10,000 people who each make a home, a tick takes half a second, and most of that is `Sim::isLoose`, which goes through everyone's jobs for each tile that someone looks at. These still do it too:
    - `Sim::isLoose` and `Sim::food` go through everyone. `Sim::wanted` goes only through who is waiting or gathering now.
