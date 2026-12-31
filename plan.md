@@ -64,6 +64,8 @@ What Dave said:
 
 - **A builder builds.** They don't care whether anyone needs a bed. Coordination is the problem, and termites are where we want to be.
 - **Several towns are fine,** put together by people who are scattered, and growing into each other in the end. Only too much scattering isn't.
+- **They do what they can with what's at hand,** and don't go off for something while there's work that needs none of it.
+- **Everyone starts in one place.**
 - **No tool to judge a town by.** He doesn't think it's needed.
 
 Builders work that way since the same day. See "Builders build" in [how-it-works.md](how-it-works.md).

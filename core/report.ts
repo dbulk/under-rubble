@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHUNK, TICKS_PER_SECOND, labOrder, loadCore, type Order, type Role, type Sim } from '../src/core.ts';
-import { APART, ground, joinCrowd } from '../src/crowd.ts';
+import { TOGETHER, ground, joinCrowd } from '../src/crowd.ts';
 import { draw, takeSnapshot, toPng, type Snapshot } from './picture.ts';
 
 const LADDERS_EVERY = 2 * 60 * TICKS_PER_SECOND; // ticks, for ten to each miner
@@ -71,7 +71,7 @@ function putOutBeds (sim: Sim, order: (order: Order) => void): void {
   for (let given = 0; given < people; given += 10) give('give', 0, 0, 'bed');
   for (const way of [1, -1]) {
     let left = way === 1 ? Math.ceil(people / 2) : Math.floor(people / 2);
-    for (let x = way * (Math.ceil(people / 2) * APART + 4); left > 0; x += way) {
+    for (let x = way * (TOGETHER + 4); left > 0; x += way) {
       const y = ground(sim, x) - 1;
       const { front } = sim.look(Math.floor(x / CHUNK), Math.floor(y / CHUNK));
       const open = [0, 1].every(across => ground(sim, x + across) - 1 === y) && x % CHUNK !== CHUNK - 1 && x % CHUNK !== -1 &&

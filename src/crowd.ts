@@ -1,6 +1,6 @@
 import { CHUNK, ROLES, TILES, type Order, type Role, type Sim } from './core.ts';
 
-export const APART = 5; // tiles between them at the start
+export const TOGETHER = 8; // columns from the chest that a crowd starts within, on both sides, however many they are
 
 /** How much of a crowd each role gets, next to the others */
 export type Shares = Readonly<Record<Role, number>>;
@@ -40,12 +40,12 @@ export function readShares (text: string | null): Shares {
   return shares;
 }
 
-/** Has a crowd join a new world, on both sides of the chest, numbered from 2. Those given no role are idle until
+/** Has a crowd join a new world, all of them by the chest, numbered from 2. Those given no role are idle until
  * they get one. */
 export function joinCrowd (sim: Sim, count: number, roles: readonly Role[], order: (order: Order) => void): void {
   const tick = sim.now() + 1;
   for (let i = 0; i < count; i++) {
-    const x = (i % 2 === 0 ? 1 : -1) * (Math.floor(i / 2) + 1) * APART;
+    const x = (i % 2 === 0 ? 1 : -1) * (Math.floor(i / 2) % TOGETHER + 1);
     order({ tick, person: 0, kind: 'join', x, y: ground(sim, x) - 1 });
   }
   roles.forEach((role, i) => {

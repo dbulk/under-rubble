@@ -982,6 +982,9 @@ private:
   /** Starts on digging a tile, or on a trip to the chest if there's no room for it. If it's rock and they've
    * no pickaxe, they make one first, or go to unload if there's no slot for it, or go for wood. */
   void startDigging(Person& person, Point at);
+  /** Lets go of what someone who builds has more of than they need, where they are, for anyone to pick up.
+   * Whether there was any. */
+  bool shed(Person& person);
   /** Puts off what they're doing for a trip to the chest, to make room. They set off next tick. */
   void goUnload(Person& person) const;
   /** The way to someone's first job, or nothing if they give up on it */

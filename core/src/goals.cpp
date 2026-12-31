@@ -251,6 +251,13 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what, bool waits
   if (core::kind(what).rock) return step({.kind = Job::Kind::fetch, .at = home, .material = what});
   if (what == Tile::earth)
     return step({.kind = Job::Kind::gather, .at = home, .material = what, .left = mostInSlot});
+  // What someone else left, or a tree, or else the chest however far, before they go looking
+  const auto number = static_cast<std::uint32_t>(&person - people.data()) + 1;
+  const auto needed = std::min(mostInSlot, mostInSlot + 1 - std::min(bag.count(what), mostInSlot));
+  if (const auto lies = nearestLying(person.at, person.sight, what, number))
+    return step({.kind = Job::Kind::pick, .at = *lies, .material = what, .left = needed});
+  if (hoard.count(what) > 0 && !nearestTree(person.at))
+    return step({.kind = Job::Kind::fetch, .at = home, .material = what});
   const auto tree = towardsTrees(person.at);
   if (!tree) return std::unexpected(what);
   return step({.kind = Job::Kind::gather, .at = *tree});
@@ -855,10 +862,22 @@ Sim::Next Sim::towards(Person& person, std::uint32_t number) {
   std::ranges::copy_if(todo, std::back_inserter(able),
                        [&](const Job& job) { return ready(job) && !isClaimed(job); });
   if (able.empty()) return {.what = claimed.empty() ? noMore : What::wait};
-  // The nearest they can get to, or else the first there is, to find a way to. Digging comes before the rest.
-  const auto digs = std::ranges::count(able, Kind::dig, &Job::kind);
-  auto near = nearest(person, std::span(able).first(static_cast<std::size_t>(digs)));
-  if (!near) near = nearest(person, std::span(able).subspan(static_cast<std::size_t>(digs)));
+  // The nearest they can get to, or else the first there is, to find a way to. Digging comes before the rest,
+  // then what they have the material for, then earth, which is everywhere, and last what they'd have to go
+  // for.
+  const auto trouble = [&](const Job& job) {
+    if (job.kind == Kind::dig) return 0;
+    if (person.carried.has(job.material)) return 1;
+    return job.material == Tile::earth ? 2 : 3;
+  };
+  std::ranges::stable_sort(able, std::ranges::less{}, trouble);
+  std::optional<Near> near;
+  for (auto from = able.begin(); from != able.end() && !near;) {
+    const auto to = std::ranges::find_if(from, able.end(),
+                                         [&](const Job& job) { return trouble(job) != trouble(*from); });
+    near = nearest(person, std::span(from, to));
+    from = to;
+  }
   const auto* next = near ? &near->job : &able.front();
 
   if (toDo < goal.left) {
