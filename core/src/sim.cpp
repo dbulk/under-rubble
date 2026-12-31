@@ -772,7 +772,10 @@ std::uint32_t Sim::digsIn(Point at) {
 }
 
 bool Sim::findTree(Person& person) {
-  const auto enough = enoughWood + (wantsBench(person) ? woodInBench : 0);
+  // Whoever builds brings enough for most of a floor, so that they don't go for each part of it
+  const auto part = person.jobs.front().part;
+  const auto enough =
+      (part == Job::Part::step ? mostInSlot : enoughWood) + (wantsBench(person) ? woodInBench : 0);
   if (person.carried.count(Tile::trunk) >= enough) return false;
   auto& job = person.jobs.front();
   if (world.front(job.at.x, job.at.y) == Tile::trunk) return true;
@@ -1610,6 +1613,21 @@ void Sim::startDigging(Person& person, Point at) {
   goUnload(person);
 }
 
+bool Sim::shed(Person& person) {
+  const auto before = person.carried.total();
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const auto what = static_cast<Tile>(i);
+    const bool some = what == Tile::earth || what == Tile::ladder;
+    if (!some && !core::kind(what).rock) continue;
+    const auto has = person.carried.count(what);
+    const auto leaves = has - (some ? std::min(has, mostInSlot) : 0);
+    if (leaves == 0) continue;
+    person.carried.remove(what, leaves);
+    world.let(person.at.x, person.at.y, what, leaves);
+  }
+  return person.carried.total() < before;
+}
+
 void Sim::goUnload(Person& person) const {
   putOff(person.jobs, {.kind = Job::Kind::unload, .at = home}, person.at);
   startOver(person);
@@ -1784,6 +1802,13 @@ void Sim::choose(Person& person, std::uint32_t number) {
         }
         pointless = true;
       }
+    }
+    // Out of sight of the chest, whoever builds leaves what they don't need where they are, and carries on
+    if (kind == Job::Kind::unload && job.part != Job::Part::work &&
+        std::abs(person.at.x - home.x) > lookAround && std::ranges::any_of(person.jobs, &Job::isRoom) &&
+        shed(person)) {
+      next(person);
+      continue;
     }
     if (kind == Job::Kind::unload) {
       // They may build with the last of what they carry on the way, and shouldn't be left there

@@ -29,24 +29,24 @@ run 1 2500 1:1:give:0:0:trunk 1:1:make:0:0:ladder 1:1:make:0:0:planks 1:1:make:0
 save 1 60 1:1:give:0:0:trunk 1:1:make:0:0:ladder 1:1:make:0:0:planks 1:1:make:0:0:bench 1:1:clear:6:22:1:12 1:1:place:5:21:planks 1:1:walk:0:23 ff0c8d07cc8e3fe9
 run 1 900 1:1:give:0:0:trunk 1:1:give:0:0:coal 1:1:make:0:0:planks 1:1:make:0:0:planks 1:1:make:0:0:door 1:1:make:0:0:bed 1:1:make:0:0:torch 1:1:place:-2:22:bed 1:1:place:1:23:torch 1:1:place:2:22:door 600:1:dig:-1:23 600:1:walk:5:22 f3c3cc097dc7d3e7
 save 1 500 1:1:give:0:0:trunk 1:1:give:0:0:coal 1:1:make:0:0:planks 1:1:make:0:0:planks 1:1:make:0:0:door 1:1:make:0:0:bed 1:1:make:0:0:torch 1:1:place:-2:22:bed 1:1:place:1:23:torch 1:1:place:2:22:door 600:1:dig:-1:23 600:1:walk:5:22 f2f018adc5654a86
-run 1 3300 1:0:join:0:23 2:1:build:12:20:6:3:planks 2:2:build:12:20:6:3:planks 2:1:unload:0:0 3000:1:fetch:0:0:planks 3000:1:wall:4:22:planks 690ce1f2f8408552
-save 1 700 1:0:join:0:23 2:1:build:12:20:6:3:planks 2:2:build:12:20:6:3:planks 2:1:unload:0:0 3000:1:fetch:0:0:planks 3000:1:wall:4:22:planks ea678afd5ae81a0f
-run 1 1500 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:home:12:20:6:3:planks 2:2:home:12:20:6:3:planks 99a745b9f9e0e61e
-save 1 820 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:home:12:20:6:3:planks 2:2:home:12:20:6:3:planks a5a673c8222bcc14
+run 1 3300 1:0:join:0:23 2:1:build:12:20:6:3:planks 2:2:build:12:20:6:3:planks 2:1:unload:0:0 3000:1:fetch:0:0:planks 3000:1:wall:4:22:planks c7eb034fef118606
+save 1 700 1:0:join:0:23 2:1:build:12:20:6:3:planks 2:2:build:12:20:6:3:planks 2:1:unload:0:0 3000:1:fetch:0:0:planks 3000:1:wall:4:22:planks 91c489ea9dbea943
+run 1 1500 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:home:12:20:6:3:planks 2:2:home:12:20:6:3:planks d2e4a94fef70bab7
+save 1 820 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:home:12:20:6:3:planks 2:2:home:12:20:6:3:planks 84809f0524fd5b81
 run 7 3000 1:1:gather:0:0:stone 1:0:join:5:-20 2:2:gather:0:0:coal 2:2:gather:0:0:earth 2:2:gather:0:0:trunk 34e895ffc0ca8189
 save 7 900 1:1:gather:0:0:stone 1:0:join:5:-20 2:2:gather:0:0:coal 2:2:gather:0:0:earth 2:2:gather:0:0:trunk 6db414f16d62d378
-run 1 5000 1:0:join:0:23 1:0:join:0:23 2:1:home:-9:18:5:5:stone 2:2:give:0:0:earth 400:2:unload:0:0 2:3:clear:30:34:12:8 62d7cb858d120c77
+run 1 5000 1:0:join:0:23 1:0:join:0:23 2:1:home:-9:18:5:5:stone 2:2:give:0:0:earth 400:2:unload:0:0 2:3:clear:30:34:12:8 244e6e774b32fa09
 save 1 1500 1:0:join:0:23 1:0:join:0:23 2:1:home:-9:18:5:5:stone 2:2:give:0:0:earth 400:2:unload:0:0 2:3:clear:30:34:12:8 4e074276bc949514
-run 1 2000 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:house:12:18:6:5:planks 2:2:house:12:18:6:5:planks 445f653822e521e6
-save 1 900 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:house:12:18:6:5:planks 2:2:house:12:18:6:5:planks 63b5637e7691efca
+run 1 2000 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:house:12:18:6:5:planks 2:2:house:12:18:6:5:planks 00998b6f982c0c9d
+save 1 900 1:1:give:0:0:coal 1:1:unload:0:0 1:0:join:0:23 2:1:house:12:18:6:5:planks 2:2:house:12:18:6:5:planks 549463796824417a
 run 1 14000 1:1:give:0:0:bed 1:1:place:5:22:bed 1:0:join:8:20 1:0:join:12:20 2:1:clear:20:26:6:40 2:2:clear:28:26:6:40 2:3:clear:36:26:6:40 908771bf25406b83
 save 1 11500 1:1:give:0:0:bed 1:1:place:5:22:bed 1:0:join:8:20 1:0:join:12:20 2:1:clear:20:26:6:40 2:2:clear:28:26:6:40 2:3:clear:36:26:6:40 eba8d8fbf65c1938
 run 5 9000 1:0:join:30:-20 1:0:join:-30:-20 2:1:gather:0:0:trunk 2:2:gather:0:0:trunk 1:1:pick:4:19 1:1:place:8:17:fruit 1:1:place:8:18:fruit 1:1:place:8:19:fruit 2:3:gather:0:0:trunk 3001:2:pick:13:16 6000:1:clear:-20:-10:16:12 e474ec968fff7b4b
 save 5 7000 1:0:join:30:-20 1:0:join:-30:-20 2:1:gather:0:0:trunk 2:2:gather:0:0:trunk 1:1:pick:4:19 1:1:place:8:17:fruit 1:1:place:8:18:fruit 1:1:place:8:19:fruit 2:3:gather:0:0:trunk 3001:2:pick:13:16 6000:1:clear:-20:-10:16:12 1a32af02339616b8
 run 1 12000 1:1:give:0:0:fruit 1:1:unload:0:0 1:0:join:3:20 2:1:clear:8:26:4:40 2:2:clear:16:26:4:40 3ec8aba51ee109c0
 save 1 9000 1:1:give:0:0:fruit 1:1:unload:0:0 1:0:join:3:20 2:1:clear:8:26:4:40 2:2:clear:16:26:4:40 9ac7691974855be3
-run 1 3000 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none 8d99b402cc075232
-save 1 700 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none d75221923ef9aaa0
+run 1 3000 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none 112f381157f3b8cf
+save 1 700 1:0:join:4:20 1:0:join:-4:20 1:0:join:8:20 2:1:role:0:0:builder 2:2:role:0:0:builder 900:2:role:0:0:none c1dab124526021af
 run 1 11000 1:1:give:0:0:grain 1:0:join:3:20 2:1:field:8:22:6:2 9900:2:field:8:22:6:2 14e72588e8d99b82
 save 1 9960 1:1:give:0:0:grain 1:0:join:3:20 2:1:field:8:22:6:2 9900:2:field:8:22:6:2 ddb765d7963c3bef
 run 3 6000 1:1:field:6:-19:5:1 ec29ebd32286adc5

@@ -343,8 +343,8 @@ std::vector<Job> Sim::building(const Person& person, const Care& care) {
   for (const auto& [steps, goal] : begun) {
     const auto missed = missedBy(*goal);
     // With nobody on it, someone goes even if others have mended it since, as they're who sees that it's done
-    const auto hands = handsOn(*goal);
-    if (missed.waits || (hands > 0 && missed.count <= hands * enoughForOne)) continue;
+    const auto crew = handsOn(*goal);
+    if (missed.waits || (crew > 0 && missed.count <= crew * enoughForOne)) continue;
     least = steps;
     best = {*goal};
     break;

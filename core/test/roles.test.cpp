@@ -110,6 +110,24 @@ TEST_CASE("builders far from the chest start a town where they are, and those ne
   for (const auto& each : stairs) CHECK(std::abs(each.corner.x - 610) < 200);
 }
 
+TEST_CASE(
+    "a builder far from the chest with a full bag drops the stone there, and doesn't walk back with it") {
+  Sim sim(1);
+  sim.order({1, 0, Kind::join, {600, core::surface(1, 600) - 1}});
+  for (int i = 0; i < 8; ++i) sim.order({2, 2, Kind::give, {}, Tile::stone});
+  sim.tick();
+  sim.tick();
+  REQUIRE(sim.person(2)->carried.count(Tile::stone) == 80);
+  setRole(sim, 2, Role::builder);
+  for (int i = 0; i < 60000 && partsOf(sim, core::Job::Kind::home).empty(); ++i) {
+    sim.tick();
+    REQUIRE(sim.person(2)->at.x > 200);
+  }
+  CHECK(!partsOf(sim, core::Job::Kind::home).empty()); // so the floor on the ground is done
+  CHECK(sim.person(2)->carried.count(Tile::stone) < 80);
+  CHECK(sim.chest().count(Tile::stone) == 0);
+}
+
 TEST_CASE("a few builders make beds for those with no role too, who build nothing") {
   auto sim = crowd(3, 6, 2);
   for (int i = 0; i < 60000 && sim.society().beds < 6; ++i) {
