@@ -3016,6 +3016,26 @@ TEST_CASE("several gather at once, each their own slotful") {
   CHECK(sim.chest().count(Tile::coal) >= 50);
 }
 
+TEST_CASE("when two dig the same tile, whoever is done first gets it, and the other finds another") {
+  Sim sim(3);
+  for (int i = 0; i < 4; ++i) sim.order({1, 0, Kind::join, sim.chestAt()});
+  for (const auto each : {1U, 2U, 3U, 4U, 5U}) sim.order({2, each, Kind::gather, {}, Tile::earth});
+  bool same = false;
+  for (int i = 0; i < 10000; ++i) {
+    sim.tick();
+    for (std::uint32_t one = 1; one <= 5; ++one) {
+      for (std::uint32_t other = one + 1; other <= 5; ++other) {
+        const auto &a = *sim.person(one), &b = *sim.person(other);
+        same |= a.doing == core::Person::Doing::digging && b.doing == a.doing && a.to == b.to;
+      }
+    }
+  }
+  waken(sim);
+  CHECK(same); // or this shows nothing
+  for (const auto each : {1U, 2U, 3U, 4U, 5U}) CHECK(sim.person(each)->jobs.empty());
+  CHECK(sim.chest().count(Tile::earth) >= 50);
+}
+
 TEST_CASE("gathering carries on from a save at any tick") {
   Sim sim(7);
   sim.order({1, 1, Kind::gather, {}, Tile::stone});

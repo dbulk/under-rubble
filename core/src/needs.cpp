@@ -36,6 +36,8 @@ constexpr std::uint32_t packingReach = 32; // steps to go for something to take 
 constexpr std::uint64_t ticksUp = 200;     // for each row
 constexpr std::uint64_t ticksAlong = 10;   // for each column
 constexpr std::int32_t columnsToLook = 64; // from where they come up, if there's none in the chest
+constexpr std::int32_t rowsAround =
+    lookAround / 2; // to look for a bed in, as a row up is as far as two along
 constexpr std::uint32_t beforeLooking = 30 * ticksPerSecond; // ticks, once there was no way to any
 
 /** How many of a thing people like to have on them for their needs, if they can */
@@ -172,6 +174,10 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
   // Someone who has to leave before it presses is after what it will be by the time they get there
   const std::uint64_t level =
       std::max(person.levels.of(need, ticks), mustLeave(person, need) ? kind(need).presses : 0);
+  // Past this the ground where they are is about as good, for the time it takes
+  const Point from{person.at.x - lookAround, person.at.y - rowsAround};
+  const Point to{person.at.x + lookAround, person.at.y + rowsAround};
+  const auto first = World::placeOf(from.x, from.y), last = World::placeOf(to.x, to.y);
   Job best{.kind = actionFor(need), .at = person.at};
   std::uint64_t bestWorth = 0;
   for (std::size_t i = 0; i < all.size(); ++i) {
@@ -190,13 +196,19 @@ Sim::Choice Sim::wayFor(const Person& person, std::uint32_t number, Need need) {
     };
     switch (way.where) {
     case Way::Where::thing:
-      for (const auto& thing : world.all(way.thing)) {
-        const Point at{thing.x, thing.y};
-        consider(at, [&] { return holds(person, way, at); });
+      for (auto y = first.y; y <= last.y; ++y) {
+        for (auto x = first.x; x <= last.x; ++x) {
+          for (const auto& thing : world.things({x, y})) {
+            if (thing.what != way.thing) continue;
+            const Point at{thing.x, thing.y};
+            consider(at, [&] { return holds(person, way, at); });
+          }
+        }
       }
       break;
     case Way::Where::indoors:
-      for (const auto& each : shared) {
+      for (const auto which : goalsNear(from, to)) {
+        const auto& each = shared[which];
         if (!each.done() || !each.goal.isRoom()) continue;
         const auto& [corner, size] = std::tie(each.goal.corner, each.goal.size);
         for (auto x = corner.x; x < corner.x + size.wide; ++x) {
