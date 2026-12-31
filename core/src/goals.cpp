@@ -228,7 +228,9 @@ std::expected<Job, Tile> Sim::obtain(const Person& person, Tile what, bool waits
   if (recipe != nullptr && bag.canMake(*recipe))
     return step({.kind = Job::Kind::make, .at = person.at, .material = what});
   const Job unload{.kind = Job::Kind::unload, .at = home};
-  if (hoard.count(what) > 0)
+  // Out of sight of the chest they find their own, but for what only miners bring
+  const bool near = std::abs(person.at.x - home.x) <= lookAround || core::kind(what).rock;
+  if (near && hoard.count(what) > 0)
     return step(bag.hasRoom(what) ? Job{.kind = Job::Kind::fetch, .at = home, .material = what} : unload);
   if (recipe != nullptr) {
     std::optional<Job> first;
