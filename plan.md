@@ -22,7 +22,7 @@ Build for the current round, and stress test at ten times its size. Leave room f
 
 ## Where it is
 
-This file is the design: what the game should be, what's decided and what's still open. The next tasks are in [the backlog](backlog.md), and what's built is in [how-it-works.md](how-it-works.md). The C++ tools are set up, in `core/`.
+This file is the design: what the game should be, what's decided and what's still open. The next tasks are in [the backlog](backlog.md), and what's built is in [how-it-works.md](how-it-works.md). [scale.md](scale.md) is about reaching a million people and beyond. It's newer than this file, and wins where the two disagree. The C++ tools are set up, in `core/`.
 
 The game in the repo is still a prototype in TypeScript: one miner who digs, builds and makes tools by tapping, with water, light, day and night, and creatures. Its rules, tests, bot and art are there to learn from. Build nothing more on it.
 
@@ -45,7 +45,7 @@ Claude's proposals for how that works, which Dave hasn't agreed to one by one:
 
 To have a chance at that many people:
 
-- **The society keeps running totals,** such as beds, food, and time lost walking or waiting. People read those, and nobody surveys everyone. Managers and the player's screen use the same ones.
+- **Cache what changes rarely, and not what changes often.** Dave, 30 December 2026. So no running totals of people or food, which Claude had suggested here.
 - **People choose rarely:** when they finish something, or a need presses.
 - **Hunger and tiredness are a start and a rate,** like everything else that carries on by itself, and not counted up each tick.
 - **They mustn't all run at the same thing,** so what's already being seen to counts for less.
@@ -74,7 +74,6 @@ What Claude suggests, which Dave hasn't settled:
 
 - What belongs in a spot follows from the seed and the place, as the shape of a tower does now. So a builder sees what's missing near by and does the next bit, and nobody keeps a plan or a list.
 - Whoever is about to do something leaves a mark on that patch of land for a few seconds, so that two don't fetch for the same tile.
-- A few counts for an area, such as its beds and people, say when there's enough. Reading one costs the same however many people there are. A settlement is an area with stores and counts, and hands out no work. A manager changes what the counts aim for.
 - People stay together because it saves time: they build beside what's built, finish what's started first, and start somewhere new only when it's clearly worth it. How strong that pull is is a number to tune.
 - Stores are built, cost materials and hold only so much. That keeps going deep a challenge with no center. What one costs and holds is Dave's.
 - People arrive as beds and food allow, so that a town grows and isn't dropped in whole. How they join is still open.
@@ -156,11 +155,11 @@ Settled with Dave on 28 December 2026. The numbers are first guesses.
 - **Two builds of it:** WebAssembly for the game, and a native one with no graphics for the lab.
 - **TypeScript** does the drawing, input, sound and shell. The simulation runs in a web worker, so a slow tick doesn't hold up the screen.
 - **Regions run separately,** and pass messages between ticks in a fixed order, so the number of threads can't change the result. Round one uses one thread. In a browser more would need special headers from the host's page, so the game must always work with one.
-- **It replays exactly** from its seed and orders, the same in both builds. So whole numbers where it can, no `sin` and the like from a library, and limits on thinking counted in work done, never in time.
+- **It replays exactly** (in question since 31 December 2026, see [scale.md](scale.md)) from its seed and orders, the same in both builds. So whole numbers where it can, no `sin` and the like from a library, and limits on thinking counted in work done, never in time.
 - **The world is in chunks** of 32×32 tiles, made when first reached and put away when quiet. Nothing assumes a width, or that everything is loaded. Only what changed is worked out again.
 - **People cost nothing between events.** See below.
 - **Levels of detail.** People far from anything that needs it are simulated more coarsely, but their record is always true, so detail can be filled in without contradicting it.
-- **Looking doesn't change the outcome.** Taking control is an order, and is replayed like any other. Moving the camera has no effect on the simulation, including its level of detail.
+- **Looking doesn't change the outcome.** Dave dropped this on 31 December 2026: looking may settle what happened (see [scale.md](scale.md)). What it said: Taking control is an order, and is replayed like any other. Moving the camera has no effect on the simulation, including its level of detail.
 - **Saves have a version from the first one,** and can be exported to a file, as a browser may delete what it stores.
 
 In the prototype, on one machine, a path search over 4096×1024 tiles took 1.3 ms and relighting after one dig took 19 ms. A walking miner searches at every tile, about 7 times a second, so 100 of them would use a whole core on paths alone.

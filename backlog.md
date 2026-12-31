@@ -1,8 +1,9 @@
 # Backlog
 
-What to do next on Under Rubble, in order, and nothing else. This is the only task list for this game. Three files, each for one thing:
+What to do next on Under Rubble, in order, and nothing else. This is the only task list for this game. Four files, each for one thing:
 
 - **[plan.md](plan.md)** is the design: what the game should be, what Dave has decided and what's still open. Read it first. It wins over anything here.
+- **[scale.md](scale.md)** is what scale means here, what's been learned about it and what isn't known. Where it and the plan disagree, it wins. The tasks here were written before it, so check with Dave that one still fits before starting it.
 - **This one** is tasks. Each says what to do and when it's done, and points to the plan for why.
 - **[how-it-works.md](how-it-works.md)** is what's built and how well it does. Look things up there when changing something. How to build and run is in the [README](README.md).
 
@@ -10,7 +11,7 @@ What to do next on Under Rubble, in order, and nothing else. This is the only ta
 
 - **Ask Dave, and don't pick for him.** He wants to be involved in the design. When something about how the game looks, plays or is put together isn't settled in the plan, ask as it comes up, before building it: say what the choice is, what each way would mean, and which you'd suggest. That goes for anything under "Still open", for a puzzle found halfway, and for when an item turns out to cost something it didn't say. A suggestion he hasn't answered isn't a decision. Details of the code that he'd never notice are Claude's to settle, and so is going ahead with what he has already agreed to.
 - **Before starting anything, ask:** does it give people a better reason to choose, or something better to choose? If it only makes them better at being told, it can wait.
-- **And does it scale?** Nothing new may go through everyone, every goal or the whole world. Look near by, or keep a running total.
+- **And does it scale?** Nothing new may go through everyone, every goal or the whole world. Look near by, and cache only what changes rarely.
 - Start from `dev`, or from an open PR's branch if the item builds on it. `gh pr list` shows them.
 - An item is about one PR. If it's too big, do the first part, and leave the rest here.
 - To finish one, run every check, delete it here in the same PR, and open the PR into `dev`. Merging is Dave's.
@@ -26,10 +27,9 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
 
 **Foundations come first now.** Dave asked for them on 30 December 2026, rather than more fixes on top of each other. Why is in "Small local tasks" in the plan. Builders work that way now, and tasks 1 to 4 carry on from there. Their order, and putting them ahead of cooking, are Claude's suggestion.
 
-1. **Counts for each area,** such as its people, beds and food, changed as things happen and never by going through everyone. People read the ones where they are to see what's short. A tick mustn't go through everyone for anything any more:
-   - `Sim::isLoose` goes through everyone's jobs for each tile that someone looks at, and is most of a slow tick. `Sim::food` goes through everyone too.
-   - `Sim::society` goes through all who build, though only for the page now, and `Sim::unfinished` still does for miners and farmers. `Sim::wayFor` through every bed and home for each person who's tired.
-   - `Sim::inspect` looks a whole goal over again when one tile in it changes, which won't do for a tall building.
+1. **People look only near by,** and never go through everyone. No counts of people or food for each area: **cache what changes rarely, and not what changes often.** Dave, 30 December 2026.
+   - When a tile changes, look only at that part of a goal again. `Sim::inspect` looks the whole goal over, which won't do for a tall building.
+   - Miners and farmers find unfinished work near them. `Sim::unfinished` goes through all who are on a goal.
    - Done when what each person looks at is about the same with 1,000 and 10,000 people, and a test holds it there.
 2. **Farmers work that way too.** They plant and pick what's near them, beside fields there are. `Sim::newField` and `Sim::newTrees` look outward from the chest now. Done when nothing about farming is measured from the chest.
    - Not to feed a huge crowd from the start. Dave said on 30 December 2026 that this may be no issue once a town grows bit by bit and grain is milled and baked, so don't tune grain for it. Why it falls short is in [how-it-works.md](how-it-works.md), under farming.
