@@ -50,6 +50,29 @@ To have a chance at that many people:
 - **Hunger and tiredness are a start and a rate,** like everything else that carries on by itself, and not counted up each tick.
 - **They mustn't all run at the same thing,** so what's already being seen to counts for less.
 
+## Small local tasks
+
+The direction from Dave on 30 December 2026, for building first, and then ways and farming. It isn't built, and is to be tried out before anything is designed around it.
+
+What Dave said:
+
+- **People do small tasks, read from the world around them, that add up to a common goal.** They don't share out work. He expects sharing to blow up with scale.
+- **Too much is centered on the chest.** One chest and tight bags were there to make a challenge, and to keep digging down forever from being trivial. They weren't meant to be the middle of everything.
+- **A settlement has to encourage itself,** or it gets too dispersed.
+- **Any number of people can be in the same tile.** They can already. Only a solid tile can't be placed where someone is.
+- **Foundations come before features:** architecture, scale and models to grow on, for a game that grows over months.
+
+What Claude suggests, which Dave hasn't settled:
+
+- What belongs in a spot follows from the seed and the place, as the shape of a tower does now. So a builder sees what's missing near by and does the next bit, and nobody keeps a plan or a list.
+- Whoever is about to do something leaves a mark on that patch of land for a few seconds, so that two don't fetch for the same tile.
+- A few counts for an area, such as its beds and people, say when there's enough. Reading one costs the same however many people there are. A settlement is an area with stores and counts, and hands out no work. A manager changes what the counts aim for.
+- People stay together because it saves time: they build beside what's built, finish what's started first, and start somewhere new only when it's clearly worth it. How strong that pull is is a number to tune.
+- Stores are built, cost materials and hold only so much. That keeps going deep a challenge with no center. What one costs and holds is Dave's.
+- People arrive as beds and food allow, so that a town grows and isn't dropped in whole. How they join is still open.
+
+Why, from a run of Dave's with 1,000 people, a third of them farmers, where 267 died in 30 minutes and there were 15 beds: 322 of 334 builders had nothing to do after 2 minutes, and only 2 to 8 homes were ever under way. With 100 people it was about 5 too. A tower gets one floor at a time, a small floor gets one builder (`roomToShare` in `core/src/roles.cpp`), and everyone looks outward from the chest for the next one. Starting near the chest didn't help: more of them starved, and sooner.
+
 ## Food, woods and losing
 
 Settled with Dave on 28 December 2026. The numbers are first guesses.
@@ -180,7 +203,7 @@ Dave decides these. Move each into the design above once it's settled.
 - Are the numbers for sleep and hunger right? How fast people tire, how much slower they work, and how much better each way to sleep is are first guesses, all in `core/src/needs.hpp`. Dave settled only that each way is better than the next.
 - Do they die of no sleep? Dave said maybe. Of hunger they do.
 - How many people should one farmer feed? The first guess was 5, but as they only plant and harvest, one feeds about 60, and with the trees too is busy for two thirds of the time. With 30 people it's a third. So a town needs only one or two, and any more mostly stand idle. Claude's suggestion is to make the work take longer, once there's cooking to tell how much of a pressing need food is by then.
-- The one chest is temporary, Dave said on 28 December 2026. What comes next is open. With it, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Ways are mended now, for those with ladders, and trips still take 57% of their time. Claude's suggestion is a place deep down with beds and a second chest, as the first thing that builders improve.
+- The one chest is temporary, Dave said on 28 December 2026. On 30 December he added that too much is centered on it (see "Small local tasks"). What comes next is open. With it, a deep miner spends most of their time walking. Is that the reason for a second chest, for someone whose job is hauling, or for carts? Ways are mended now, for those with ladders, and trips still take 57% of their time. Claude's suggestion is a place deep down with beds and a second chest, as the first thing that builders improve.
 - How should the land feel to explore? The caves are small pockets, as in the prototype, all the way down. Bigger caverns, long tunnels, or places with a character of their own would each be a change to the generator.
 - After the first release, what happens to a world when the generator changes: keep the old generators, or remake what nobody has touched? `changedBy` says which tiles those are.
 - Who changed a tile that nobody touched directly? A tree is its planter's, and what comes down with a tree is marked as whoever cut it. Suggested for the rest: a roof that comes down is marked as whoever set it off, and a reserved number stands for the world itself, as 0 has to keep meaning untouched. Needed before anything falls or flows.
