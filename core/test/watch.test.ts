@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ROLES, loadCore, readCrowd, type Order, type Sim } from '../../src/core.ts';
+import { ROLES, loadCore, readCrowd, readEveryone, type Order, type Sim } from '../../src/core.ts';
 import { USUAL, joinCrowd, readShares, split, writeShares } from '../../src/crowd.ts';
 import { Watch, holds } from '../../src/watch.ts';
 
@@ -116,6 +116,9 @@ test('a crowd is split by the shares it is given, and does the same again from i
   assert.equal(people.length, 31);
   assert.deepEqual(ROLES.map(role => people.filter(each => each.role === role).length), [4, 9, 15, 3]); // with the first
   assert.ok(chest !== undefined && chest.holding > 100, `brought ${chest?.holding}`);
+  const everyone = readEveryone(sim.everyone());
+  assert.deepEqual(everyone, everyone.map(({ number }) => sim.person(number)));
+  assert.deepEqual(everyone.map(({ number }) => number), Array.from({ length: 31 }, (_, i) => i + 1));
   const again = core.start(1n);
   for (const order of orders) again.order(order);
   again.tick(TICKS);

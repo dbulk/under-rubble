@@ -16,8 +16,8 @@ namespace {
 struct Handle {
   core::Sim sim;
   std::array<core::Tile, 2 * core::chunkTiles> seen{}; // what sim_look last gave
-  // And sim_person, sim_plan, sim_carried, sim_chest, sim_food, sim_society, sim_crowd, sim_things,
-  // sim_piles, sim_enclosed, sim_preview or sim_changed
+  // And sim_person, sim_everyone, sim_plan, sim_carried, sim_chest, sim_food, sim_society, sim_crowd,
+  // sim_things, sim_piles, sim_enclosed, sim_preview or sim_changed
   std::vector<std::int32_t> crowd{};
   std::vector<std::uint8_t> saved{}; // and sim_save, sim_save_start or sim_save_chunk
 };
@@ -233,6 +233,16 @@ EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_person(Handle* handle, std::uint32_
   handle->crowd.clear();
   describe(*handle, number, *person);
   return handle->crowd.data();
+}
+/** How many people there have ever been, and then each of them, the dead too */
+EMSCRIPTEN_KEEPALIVE const std::int32_t* sim_everyone(Handle* handle) {
+  auto& crowd = handle->crowd;
+  crowd.assign(1, 0);
+  for (std::uint32_t number = 1; const auto* person = handle->sim.person(number); ++number) {
+    describe(*handle, number, *person);
+    ++crowd[0];
+  }
+  return crowd.data();
 }
 /** What someone means to do, or null if there's nobody with that number: how many steps and jobs there are,
  * the fewest steps there have been left to what they're digging towards, or -1, their tries, how many ticks

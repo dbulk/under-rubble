@@ -47,9 +47,9 @@ test('it says how many there are, and how many beds for them', () => {
   const root = document.createElement('div');
   const panel = new SocietyPanel(root);
   panel.show({ people: 10, beds: 1, bedsComing: 0 });
-  assert.equal(root.textContent, 'People101 bed');
+  assert.equal(root.textContent, 'Beds1For 10 people');
   panel.show({ people: 10, beds: 4, bedsComing: 3 });
-  assert.equal(root.textContent, 'People104 beds, 3 more being built');
+  assert.equal(root.textContent, 'Beds4For 10 people, and 3 more being built');
 });
 
 test('it says how long the food will do, and marks it when that is not long', () => {

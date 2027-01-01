@@ -7,7 +7,7 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body {
-  display: grid; grid-template: "bar bar" 3rem "world miner" minmax(0, 1fr) "status status" 1.75rem / minmax(0, 1fr) 18rem;
+  display: grid; grid-template: "bar bar" 3rem "world miner" minmax(0, 1fr) "status status" 1.75rem / minmax(0, 1fr) 35rem;
   margin: 0; height: 100vh; overflow: hidden; background: var(--back); color: var(--text);
   font: 0.8125rem/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
@@ -18,6 +18,27 @@ footer { grid-area: status; gap: 1.25rem; border-top: 1px solid var(--line); col
 #keeping { color: var(--accent) }
 main { grid-area: world; position: relative; overflow: hidden }
 aside { grid-area: miner; display: flex; flex-direction: column; min-height: 0; padding: 0.75rem; background: var(--panel); border-left: 1px solid var(--line) }
+body.folded { grid-template-columns: minmax(0, 1fr) 0 }
+body.folded aside { display: none }
+.sides { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line) }
+.sides > div { min-height: 0; overflow-y: auto }
+.sides > .one { display: flex; flex-direction: column; overflow: hidden }
+#society { padding-top: 0 !important; border-top: 0 !important }
+#people { padding-bottom: 0.75rem }
+#people table { width: 100%; border-collapse: collapse; table-layout: fixed }
+#people th:first-child { width: 5.5rem }
+#people th, #people td { padding: 1px; font-weight: 400 }
+#people th span { display: block; color: var(--quiet); font-size: 0.7rem; text-align: center }
+#people th span::first-letter { text-transform: uppercase }
+#people table button { width: 100%; height: 1.75rem; padding: 0 }
+#people tbody th button { justify-content: start; padding: 0 0.5rem }
+#people button:disabled { color: var(--quiet); background: none; cursor: default }
+#people td input { width: 100%; height: 1.75rem; padding: 0; text-align: center; appearance: textfield }
+#people td input::-webkit-inner-spin-button { display: none }
+.assign { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.5rem }
+.assign output { flex: 1; color: #5fd7ff }
+.assign input { width: 4.25rem }
+.assign button { padding: 0 0.55rem }
 canvas { position: absolute; width: 100%; height: 100%; touch-action: none }
 
 button, input, select { height: 2rem; padding: 0 0.7rem; border: 1px solid transparent; border-radius: 0.4rem; background: var(--raised); color: inherit; font: inherit }

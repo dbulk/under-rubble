@@ -86,11 +86,11 @@ export class SocietyPanel {
   }
 
   show ({ people, beds, bedsComing }: Society): void {
-    const line = `${beds} ${beds === 1 ? 'bed' : 'beds'}${bedsComing === 0 ? '' : `, ${bedsComing} more being built`}`;
-    const now = JSON.stringify([people, line]);
+    const line = `For ${people.toLocaleString('en')} ${people === 1 ? 'person' : 'people'}${bedsComing === 0 ? '' : `, and ${bedsComing} more being built`}`;
+    const now = JSON.stringify([beds, line]);
     if (now === this.shown) return; // so that it can be selected
     this.shown = now;
-    this.root.replaceChildren(heading('People', people.toLocaleString('en')), text('p', line));
+    this.root.replaceChildren(heading('Beds', beds.toLocaleString('en')), text('p', line));
   }
 }
 

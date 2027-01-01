@@ -24,6 +24,7 @@ interface Exports {
   sim_enclosed (sim: number, x: number, y: number): number
   sim_changes (sim: number, x: number, y: number): number
   sim_person (sim: number, number: number): number
+  sim_everyone (sim: number): number
   sim_plan (sim: number, number: number): number
   sim_carried (sim: number, number: number): number
   sim_chest (sim: number): number
@@ -318,6 +319,9 @@ export interface Sim {
   /** How many times a chunk or what's in it has been changed, to tell whether to look again */
   changes (x: number, y: number): number
   person (number: number): Person | undefined
+  /** Everyone there has ever been, by number, as numbers that are quick to send. readEveryone reads them. It goes through
+   * them all, so it's to ask now and then. */
+  everyone (): Int32Array<ArrayBuffer>
   plan (number: number): Plan | undefined
   carried (number: number): Carried | undefined
   /** What's in the main chest, wherever it is: each material there is any of, in the order of TILES */
@@ -437,6 +441,10 @@ export function readCrowd (numbers: Int32Array): Crowd {
   };
 }
 
+export function readEveryone (numbers: Int32Array): Person[] {
+  return Array.from({ length: numbers[0] }, (_, i) => readPerson(numbers, 1 + i * EACH_PERSON));
+}
+
 /** An order as sim_order() and sim_preview() take one */
 const numbersOf = ({ tick, person, kind, x, y, material, size, role }: Order) =>
   [BigInt(tick), person, KINDS.indexOf(kind), x, y, TILES.indexOf(material ?? 'air'), size?.wide ?? 0, size?.tall ?? 0, ROLES.indexOf(role ?? 'none')] as const;
@@ -497,6 +505,11 @@ export async function loadCore (source: BufferSource | Promise<Response>): Promi
       person: number => {
         const start = core.sim_person(sim, number);
         return start === 0 ? undefined : readPerson(new Int32Array(core.memory.buffer, start, EACH_PERSON), 0);
+      },
+      everyone: () => {
+        const start = core.sim_everyone(sim);
+        const [people] = new Int32Array(core.memory.buffer, start, 1);
+        return new Int32Array(core.memory.buffer, start, 1 + people * EACH_PERSON).slice();
       },
       plan: number => {
         const start = core.sim_plan(sim, number);

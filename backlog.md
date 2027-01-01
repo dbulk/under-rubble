@@ -23,6 +23,11 @@ What to do next on Under Rubble, in order, and nothing else. This is the only ta
 
 Of the features, food comes first. On 28 December 2026 Dave asked for more to do with food, no more grubs, and fruit that's worth less, so that food is a pressing need. On 29 December, after starving a few times, he put crops and then cooking and hunting ahead of the rest.
 
+**A page to run many people with comes before any more features.** Dave asked for it on 1 January 2027, before people arrive by themselves, as `/core.html` doesn't work for more than 5 to 10. The first part, everyone in a table by role and what they're at, is done. He agreed to the rest:
+
+- **A list of people** under the table: a row each, with a role to pick, what they're at and for which job, and their worst need. Filters and sorting, and rows are chosen as files are: click, Shift for a range, drag, and Ctrl+A for all that's listed. No checkboxes, as there may be 2,500. It also shows who's in trouble: starving, stuck, or gave up on something. Done when someone in trouble among 1,000 is found in a few seconds, and the list still scrolls smoothly.
+- **Choosing in the world,** by dragging a box with Shift, and giving any order to everyone chosen. Done when ten people can be sent to clear an area with one order.
+
 **No more work on finding ways.** It's good enough. Only touch it if it stops an item here from working.
 
 **Foundations come first now.** Dave asked for them on 30 December 2026, rather than more fixes on top of each other. Why is in "Small local tasks" in the plan. Builders and farmers work that way now, and tasks 1 and 2 carry on from there. Their order, and putting them ahead of cooking, are Claude's suggestion.
@@ -52,7 +57,6 @@ What was next before that. Go through it again with Dave, as some of it has chan
 
 **Tools to try things with,** in `/core.html`, from Dave. Do one whenever it helps with an item above. Each is an order, so that a run still plays back to the same hash. What an order or the world needs to keep for one goes in its `fields()`:
 
-- Set roles from a list: a section of the panel with everyone in it, a row each, and option circles for idle, builder and miner. Idle is the role `none`. Picking one gives the `role` order there is already, and the circles follow when a role changes some other way. Dave, 29 December 2026. Done when a crowd can be split into builders and miners with one click each, without the order form, and the list still scrolls smoothly with 1,000 people.
 - Edit the inventory: click a slot to change how many there are, add a material, or empty the bag.
 - Say how many to `give`. Now it's always 10, or what there's room for. The form in the page and the lab's orders both take the number.
 - Dig faster: divide how long every tile takes to dig, down to 1 tick, for the whole world.
