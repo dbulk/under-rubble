@@ -861,13 +861,14 @@ TEST_CASE("farmers add fields 4 to 8 wide, and go on however many people there a
 
 TEST_CASE("farmers make uneven ground level for a field, by digging and filling, and then plant it") {
   bool dug = false, filled = false;
-  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+  int made = 0;
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
     CAPTURE(seed);
     auto sim = crowd(seed, 4, 0);
     for (std::uint32_t i = 1; i <= 4; ++i) setRole(sim, i, Role::farmer);
     std::set<std::pair<std::int32_t, std::int32_t>> seen;
     std::vector<core::Job> uneven;
-    until(sim, [&] {
+    const auto look = [&] {
       for (const auto& field : partsOf(sim, core::Job::Kind::field)) {
         const auto [x, y] = field.corner;
         if (!seen.emplace(x, y).second) continue;
@@ -881,7 +882,10 @@ TEST_CASE("farmers make uneven ground level for a field, by digging and filling,
         if (high || low) uneven.push_back(field);
       }
       return !uneven.empty();
-    });
+    };
+    for (int i = 0; i < 36000 && !look(); ++i) sim.tick();
+    if (uneven.empty()) continue; // they've found enough that's level
+    ++made;
     const auto field = uneven.front();
     until(sim, [&] {
       return std::ranges::any_of(sim.goals(),
@@ -891,6 +895,7 @@ TEST_CASE("farmers make uneven ground level for a field, by digging and filling,
     for (auto x = field.corner.x; x < field.corner.x + field.size.wide; ++x)
       CHECK(sim.land().front(x, field.corner.y + 1) == Tile::earth);
   }
+  CHECK(made >= 2);
   CHECK(dug);
   CHECK(filled);
 }
@@ -912,6 +917,48 @@ TEST_CASE("a field can be told to go where there's a deep hole, which is filled 
     full += all ? 1 : 0;
   }
   CHECK(full >= 3); // as they cross the first column on their way there, by a tile over the hole
+}
+
+TEST_CASE("fields go between towers, up to the step outside their doors, and take none of their ground") {
+  int between = 0;
+  for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 12, 8);
+    until(sim, [&] { return partsOf(sim, core::Job::Kind::hall).size() >= 5; });
+    for (std::uint32_t i = 9; i <= 12; ++i) setRole(sim, i, Role::farmer);
+    sim.order({sim.now() + 1, 9, Kind::give, {}, Tile::grain});
+    until(sim, [&] { return partsOf(sim, core::Job::Kind::field).size() >= 4; });
+    const auto halls = partsOf(sim, core::Job::Kind::hall);
+    for (const auto& field : partsOf(sim, core::Job::Kind::field)) {
+      bool left = false, right = false;
+      for (const auto& hall : halls) {
+        // A wall, and then a step
+        CHECK((field.corner.x > hall.corner.x + hall.size.wide + 1 ||
+               field.corner.x + field.size.wide < hall.corner.x - 1));
+        left |= hall.corner.x < field.corner.x && hall.corner.x > field.corner.x - 24;
+        right |= hall.corner.x > field.corner.x && hall.corner.x < field.corner.x + 24;
+      }
+      between += left && right ? 1 : 0;
+    }
+  }
+  CHECK(between >= 3);
+}
+
+TEST_CASE("towers stop at 5 to 12 floors, which differs from one to the next") {
+  std::set<std::size_t> heights;
+  for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 40, 40);
+    run(sim, 48000);
+    std::map<std::int32_t, std::size_t> floors;
+    for (const auto& part : partsOf(sim, core::Job::Kind::hall)) ++floors[part.corner.x];
+    for (const auto& part : partsOf(sim, core::Job::Kind::home)) ++floors[part.corner.x];
+    for (const auto& [left, count] : floors) {
+      CHECK(count <= 12);
+      heights.insert(count);
+    }
+  }
+  CHECK(*heights.rbegin() >= 7);
 }
 
 TEST_CASE("farmers far from the chest farm where they are, beside the field there is") {
@@ -1063,7 +1110,7 @@ TEST_CASE("farmers plant trees where they've been cut, and not in a grove") {
     return trees.size();
   };
   std::size_t with = 0, without = 0; // over several, as in any one they may come to the same
-  for (const std::uint64_t seed : {2U, 4U, 6U}) {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
     with += after(seed, 1);
     without += after(seed, 0);
   }

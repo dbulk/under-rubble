@@ -103,7 +103,7 @@ Dave settled these for today's game. The numbers are first guesses.
 
 - Fruit is one item, to eat, plant or carry, and a poor food for the early game. It falls, and more falls when a tree is chopped.
 - Grain is both the food and the seed, and the first comes from wild plants. Hungry people may eat the seed.
-- Fields go on level earth under open sky, 4 to 8 columns wide. The town goes around them.
+- Fields go on level earth under open sky, 4 to 8 columns wide. The town goes around them, and they go between towers where there's room, up to the step outside a door.
 - A field is harvested once half of it is ripe, and what's picked is planted again in the same visit, and the rest goes to the chest in one trip.
 - Only seed, land near by and time limit farmers. They balance fields and trees by how much food and how much wood there is in the chest: ripe and unplanted fields come first, then whichever there's less of. They go by its stock, and not by where it is.
 - Farmers only plant trees, and whoever needs wood cuts it. Trees go in gaps that no tower or field needs, and not in a grove. Whoever cuts a tree plants one, but if hunger presses they eat first.
@@ -114,7 +114,7 @@ Dave settled these for today's game. The numbers are first guesses.
 - **No two towers need be alike.** They differ by the place: 3 to 7 wide inside, floors 3 or 4 high, how far apart they stand, and earth, stone or planks.
 - **A builder claims land for one tower, and levels it first.** Nothing is claimed for a town. They prefer stone for it, but don't need it, and start before they have what the rest takes.
 - **Farmers level the ground for their fields.**
-- **How high a tower gets** goes by time: people add a floor until the climb to it, times a weight, costs more than the walk to a new tower. A row up counts as 6 steps, which Dave set for more and shorter towers.
+- **How high a tower gets** goes by time: people add a floor until the climb to it, times a weight, costs more than the walk to a new tower. A row up counts as 6 steps, which Dave set for more and shorter towers. **Each tower also has a most,** from 5 to 12 floors and normally distributed, as they were still too tall (31 December 2026). Later it can change with the game.
 - **Houses have ways through,** so that people don't go around or through the walls.
 - **Walls aren't broken lightly.** Nobody is forbidden to, but they do it only when going around would take far too long, and builders mend it.
 - **Nobody digs out what the main chest stands on.**

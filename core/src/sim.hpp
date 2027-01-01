@@ -675,6 +675,8 @@ private:
     Size size;
     Tile material = Tile::earth;
     bool hatchRight = false;
+    /** How many it gets at most */
+    std::int32_t floors = 0;
     std::int32_t work = 0;
   };
   /** The tower with the left of its inside in a column, if there's one or room for one */
