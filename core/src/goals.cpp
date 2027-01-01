@@ -476,8 +476,9 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
       for (auto y = foot; y >= top && y > foot - headroom; --y) {
         if (blocked(world, {x, y})) add({.kind = Kind::dig, .at = {x, y}});
       }
-      // A shaft may go on down from here
-      if (const Point under{x, foot + 1}; !blocked(world, under) && !climbs(world, under))
+      // A shaft may go on down from here, and its ladder is the floor there once it's up. Filling the hole
+      // until then would only undo it.
+      if (const Point under{x, foot + 1}; !blocked(world, under) && !climbs(world, under) && !stays(under))
         add(put(under, goal.material));
     }
     break;

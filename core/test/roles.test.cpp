@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -737,6 +738,25 @@ TEST_CASE("miners make a shaft with ladders all the way and level tunnels off it
     };
     for (int i = 0; i < 100 && !open(); ++i) run(sim, 50);
     CHECK(open());
+  }
+}
+
+TEST_CASE("nobody digs the top of a shaft and fills it in again as the floor of the tunnel over it") {
+  for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+    CAPTURE(seed);
+    auto sim = miners(seed, 8);
+    std::map<std::pair<std::int32_t, std::int32_t>, int> digs;
+    for (int i = 0; i < 24000; ++i) {
+      sim.tick();
+      for (std::uint32_t number = 1; number <= 8; ++number) {
+        const auto& person = *sim.person(number);
+        const bool earth = sim.land().front(person.to.x, person.to.y) == Tile::earth;
+        if (person.doing == core::Person::Doing::digging && person.start == sim.now() && earth)
+          ++digs[{person.to.x, person.to.y}];
+      }
+    }
+    REQUIRE_FALSE(digs.empty());
+    CHECK(std::ranges::max(digs | std::views::values) <= 5);
   }
 }
 
