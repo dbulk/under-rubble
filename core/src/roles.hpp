@@ -28,12 +28,11 @@ struct Care {
     trees
   };
   What what;
-  /** For beds, the goal for each floor of a tower, but for the one on the ground, and the one between two
-   * towers. For the rest they're all the same kind of thing. How big one is inside, at least and at most,
-   * which differs from place to place. */
+  /** For beds, the goal for each floor of a tower, but for the one on the ground. For the rest they're all
+   * the same kind of thing. How big one is inside, at least and at most, which differs from place to place.
+   */
   Job::Kind goal = Job::Kind::place;
   Job::Kind ground = Job::Kind::place;
-  Job::Kind between = Job::Kind::place;
   Size smallest{};
   Size largest{};
   /** What it's made of, of which a tower is as likely to be any. What only a miner brings is used only when
@@ -48,14 +47,12 @@ inline constexpr auto builder =
     std::to_array<Care>({{.what = Care::What::beds,
                           .goal = Job::Kind::home,
                           .ground = Job::Kind::hall,
-                          .between = Job::Kind::stairs,
                           .smallest = {3, 3},
                           .largest = {7, 4},
                           .materials = {Tile::earth, Tile::stone, Tile::planks}}});
 inline constexpr auto miner = std::to_array<Care>({{.what = Care::What::ores,
                                                     .goal = Job::Kind::tunnel,
                                                     .ground = Job::Kind::tunnel,
-                                                    .between = Job::Kind::shaft,
                                                     .smallest = {1, 1},
                                                     .largest = {1, 1},
                                                     .materials = {Tile::earth, Tile::earth, Tile::earth}}});
@@ -63,7 +60,6 @@ inline constexpr auto miner = std::to_array<Care>({{.what = Care::What::ores,
 inline constexpr auto farmer = std::to_array<Care>({{.what = Care::What::food,
                                                      .goal = Job::Kind::field,
                                                      .ground = Job::Kind::field,
-                                                     .between = Job::Kind::field,
                                                      .smallest = {4, 1},
                                                      .largest = {8, 1},
                                                      .materials = {Tile::grain, Tile::grain, Tile::grain}},
@@ -87,7 +83,7 @@ constexpr bool seesTo(Role role, Job::Kind goal) {
   switch (role) {
   case Role::none: return false;
   case Role::builder:
-    return goal == Job::Kind::stairs || goal == Job::Kind::build || goal == Job::Kind::home ||
+    return goal == Job::Kind::level || goal == Job::Kind::build || goal == Job::Kind::home ||
            goal == Job::Kind::hall;
   case Role::miner: return goal == Job::Kind::shaft || goal == Job::Kind::tunnel || goal == Job::Kind::steps;
   case Role::farmer: return goal == Job::Kind::field;

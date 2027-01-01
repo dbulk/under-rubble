@@ -27,7 +27,7 @@ namespace core {
 inline constexpr int ticksPerSecond = 20;
 
 /** Goes in saves. Raise it whenever what's in one changes, which is any fields() or save.cpp. */
-inline constexpr std::uint32_t saveVersion = 40;
+inline constexpr std::uint32_t saveVersion = 41;
 
 /** The last of an enum whose numbers all have a nameOf(). The compiler says so if one doesn't. */
 template <typename Named> constexpr Named lastNamed() {
@@ -37,7 +37,7 @@ template <typename Named> constexpr Named lastNamed() {
 }
 
 /** Where a part of what people build meets another, or the land: a door in a side, by its bottom left, or a
- * hatch in the floor or the roof, or a ladder there, for a stairwell. For a mine it's only a gap, with air.
+ * hatch in the floor or the roof. For a mine it's only a gap, with air.
  * It belongs to the parts on both sides, and each lists it. */
 struct Opening {
   Tile what = Tile::door;
@@ -62,7 +62,7 @@ struct Job {
    * ever a need too, and at is where the bench goes. Make follows a recipe once, wherever they are, and at is
    * only where they were to be by then. Wall places the wall behind a tile, and fetch takes a slotful out of
    * the main chest, which is where it's at. As a step, for something that takes a pickaxe to get, it waits
-   * there until someone brings some. Build, home, hall, stairs, shaft, tunnel and steps are goals, as in
+   * there until someone brings some. Build, home, hall, shaft, tunnel and steps are goals, as in
    * goals.hpp: they're never done as they are, but by the steps they put in front of them. Pick is to pick up
    * what lies loose in a tile, of a material or of anything, as far as there's room for it. Sleep and eat are
    * only ever for a need of their own, as in needs.hpp, at a place they've chosen for it. Field is one more
@@ -81,14 +81,14 @@ struct Job {
     build,
     home,
     hall,
-    stairs,
     shaft,
     tunnel,
     steps,
     sleep,
     eat,
     pick,
-    field
+    field,
+    level
   };
   Kind kind;
   Point at;
@@ -135,17 +135,20 @@ struct Job {
   }
 
   [[nodiscard]] bool isGoal() const {
-    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || kind == Kind::stairs ||
-           isWay() || isField();
+    return kind == Kind::build || kind == Kind::home || kind == Kind::hall || isWay() || isField() ||
+           isSite();
   }
   /** Whether it's a row of plants, with no walls and no openings. What it's in counts as part of it. */
   [[nodiscard]] bool isField() const { return kind == Kind::field; }
+  /** Whether it's ground to level for a tower, which claims it until the ground floor takes its place */
+  [[nodiscard]] bool isSite() const { return kind == Kind::level; }
   /** Whether it's part of a mine. Those have no walls, and one opening: the tile that they lead on from. */
   [[nodiscard]] bool isWay() const {
     return kind == Kind::shaft || kind == Kind::tunnel || kind == Kind::steps;
   }
-  /** Whether it's somewhere to be, with walls around it, and not a stairwell, a field or part of a mine */
-  [[nodiscard]] bool isRoom() const { return isGoal() && kind != Kind::stairs && !isWay() && !isField(); }
+  /** Whether it's somewhere to be, with walls around it, and not a field, part of a mine or ground to level
+   */
+  [[nodiscard]] bool isRoom() const { return isGoal() && !isWay() && !isField() && !isSite(); }
   /** For steps and tunnels, the row that someone in a column of it stands in */
   [[nodiscard]] std::int32_t footIn(std::int32_t x) const;
   /** Whether it's the same goal as another, whoever is on it and however far they've got */
@@ -208,7 +211,6 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::build: return "build";
   case Job::Kind::home: return "home";
   case Job::Kind::hall: return "hall";
-  case Job::Kind::stairs: return "stairs";
   case Job::Kind::shaft: return "shaft";
   case Job::Kind::tunnel: return "tunnel";
   case Job::Kind::steps: return "steps";
@@ -216,6 +218,7 @@ constexpr std::string_view nameOf(Job::Kind kind) {
   case Job::Kind::eat: return "eat";
   case Job::Kind::pick: return "pick";
   case Job::Kind::field: return "field";
+  case Job::Kind::level: return "level";
   }
   return {};
 }
@@ -659,35 +662,39 @@ private:
    */
   [[nodiscard]] bool isFieldCrowded(const Job& field) const;
   /** What a builder does next, from what's to be seen around them, and nothing else: they lend a hand with
-   * what's begun, add a floor to a tower, or start another pair beside what there is, whichever is the least
-   * trouble from where they are. None if there's nothing to do in sight. */
+   * what's begun, add a floor to a tower, or claim the ground for another beside what there is, whichever is
+   * the least trouble from where they are. None if there's nothing to do in sight. */
   std::vector<Job> building(const Person& person, const Care& care);
   /** How many have a goal among what they're to do */
   std::uint32_t handsOn(const Job& goal);
   /** A tower that stands or could: the inside of its ground floor, how big each of its floors is, what it's
-   * made of if there's enough, and the column of the stairwell that it shares */
+   * made of if there's enough, which side its ladders are on, and how many tiles it takes to level the ground
+   * for it */
   struct Tower {
     Point corner;
     Size size;
     Tile material = Tile::earth;
-    std::int32_t stairwell = 0;
+    bool hatchRight = false;
+    std::int32_t work = 0;
   };
-  /** Both towers of the pair with its stairwell in a column, if there's one or room for one */
-  std::vector<Tower> pairAt(std::int32_t stairwell, const Care& care);
-  /** The next floor to go on a tower, or the first, with as much of the stairwell as it needs. None if the
-   * last isn't done, or something is in the way. */
+  /** The tower with the left of its inside in a column, if there's one or room for one */
+  std::optional<Tower> towerAt(std::int32_t left, const Care& care);
+  /** The next floor to go on a tower, or the ground to level for it. None if the last isn't done, or
+   * something is in the way. */
   std::vector<Job> nextFloor(const Tower& tower, const Care& care);
   /** What to make a floor of: what its tower is meant to be, or something they can get for themselves if that
    * takes a miner and there isn't enough in the chest, next to what's being built with it around there */
   [[nodiscard]] Tile materialFor(const Job& part, const Care& care) const;
-  /** One floor of a tower, and the stretch of stairwell beside it */
+  /** One floor of a tower, and the ground to level for it, with a step outside each door */
   static Job floorOf(const Tower& tower, std::int32_t floor, const Care& care);
-  static Job stairsBy(const Tower& tower, std::int32_t floor, const Care& care);
+  static Job groundOf(const Tower& tower);
   /** What there is of a part, if it's one of the society's goals */
   [[nodiscard]] const Shared* known(const Job& part) const;
   /** Where there's level ground that nobody uses for something, by its top left */
   std::optional<Point> cornerAt(std::int32_t left, Size size);
-  /** Whether a column is where a pair of towers is, or will be */
+  /** The same for a tower, on ground that can be made level, and how many tiles that takes */
+  std::optional<std::pair<Point, std::int32_t>> siteAt(std::int32_t left, Size size);
+  /** Whether a column is where a tower is, or will be */
   [[nodiscard]] bool isBuiltUp(Point at) const;
   /** One of the society's goals for someone with a role to see to before anything new: the nearest around
    * them that isn't as it should be, and has work for one more. Not one that takes what a miner has to bring
@@ -756,6 +763,8 @@ private:
   void list(std::uint32_t which);
   /** Lists them all again, as when some are gone the rest have moved up */
   void listAll();
+  /** Forgets those of some of the society's goals that can't be together with a new one */
+  void makeWayFor(const Job& goal);
   /** Those that may have a tile in a rectangle, from its top left to its bottom right, in order */
   [[nodiscard]] std::vector<std::uint32_t> goalsNear(Point first, Point last) const;
   [[nodiscard]] std::vector<std::uint32_t> goalsNear(const Job& goal) const;
@@ -779,8 +788,8 @@ private:
   /** The part that a goal is got to through, by a hatch or a ladder in its floor, or for a mine, the one that
    * it leads on from, if the society has one there */
   [[nodiscard]] const Shared* partBefore(const Job& part) const;
-  /** Where to go in from outside to get to a goal: the first door of the lowest part, or the foot of a
-   * stairwell. With neither it's the hatch in its floor. */
+  /** Where to go in from outside to get to a goal: the first door of the lowest part. With none
+   * it's the hatch in its floor. */
   [[nodiscard]] Point wayIn(const Job& goal) const;
   /** Whether that's to the right of it */
   [[nodiscard]] bool isFromRight(const Job& goal) const { return wayIn(goal).x > goal.corner.x; }
@@ -831,7 +840,7 @@ private:
     bool needed = false;
   };
   void addLack(const Job& goal, const Want& want, Lack& lack);
-  /** Whether there's a ladder here that goes up to a hatch, or is a stairwell's, so it's meant to stay */
+  /** Whether there's a ladder here that goes up to a hatch, or is a shaft's, so it's meant to stay */
   bool stays(Point at);
   /** The ladders around what a goal is for that someone put there, but for those meant to stay,
    * and those on the only way from the door to the chest */
@@ -952,7 +961,7 @@ private:
    * way to look for one. False if they've enough, or there are none. */
   bool findTree(Person& person);
   /** Whether some of a material can be taken from where it is without spoiling anything: nobody put it there,
-   * it isn't in what anyone is building, right by the chest, or holding something up */
+   * it isn't in what anyone is building or under a house, right by the chest, or holding something up */
   bool isLoose(Tile what, Point at);
   /** The nearest of those that someone can see */
   std::optional<Point> nearestLoose(const Person& person, Tile what);
@@ -980,6 +989,8 @@ private:
   /** Starts on digging a tile, or on a trip to the chest if there's no room for it. If it's rock and they've
    * no pickaxe, they make one first, or go to unload if there's no slot for it, or go for wood. */
   void startDigging(Person& person, Point at);
+  /** Whether someone is building out of sight of the chest, so that it's too far to go there for room */
+  [[nodiscard]] bool buildsFar(const Person& person) const;
   /** Lets go of what someone who builds has more of than they need, where they are, for anyone to pick up.
    * Whether there was any. */
   bool shed(Person& person);

@@ -19,7 +19,7 @@ enum class Purpose : std::uint8_t {
   growing,
   needs,
   fruit,
-  towers, // how wide and high a pair is, and the like
+  towers, // how wide and high one is, and the like
   crops,
   wild,  // where grain grows by itself
   fields // how wide one is

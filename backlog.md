@@ -33,6 +33,8 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
    - Done when `home` is gone, and a deep mine gets a store of its own because it saves walking.
 2. **People arrive as the town can take them,** and not all at once. Ask Dave first how they join, and what the technology they have should change about how many can live there. Done when a run that starts with a few people grows to some hundreds without anyone placing them.
 
+- **Farmers level the ground for their fields,** as builders do for towers, and count what that takes when they choose. Dave asked for it on 31 December 2026. See whether builders still find room, and if not, have fields keep further from towers. Done when a field is made on uneven ground.
+
 Ways come after building, in the same style: whoever uses one mends it, and what many use gets better. That isn't a task yet, as finding ways is good enough for now.
 
 What was next before that. Go through it again with Dave, as some of it has changed:
@@ -92,6 +94,7 @@ What it should come to: **wood is only at the surface, and the best ore is deep.
 
 Only what's worth fixing for its own sake. Rare failures at doing what they're told don't go here, unless they stop an item above.
 
+- **Miners starve now and then with food in the chest,** about 1 in 200 over 3 hours. One wants a tile dug out for the ladder of a `shaft`, and the `tunnel` over it wants it filled as its floor, so they dig and fill it in turn with no ladder on them, and don't leave to eat. Seed 1 with Dave's 50 people shows it at -148, 36, from tick 111,000. Done when neither undoes the other, and someone hungry leaves work that gets nowhere.
 - Nothing falls yet: a ladder, the chest and the top of a tree stay up when what holds them is dug.
 - Someone starving walks past ripe grain that's still standing. They should harvest it, and with that it's food they can see. So does a hungry farmer on the way to a ripe field, who goes a long way for fruit first.
 - With few wild patches near by, fields are planted slowly, as others take the first harvests from the chest to eat before farmers can plant more with them. In 1 of 6 seeds that's when most people starve.
