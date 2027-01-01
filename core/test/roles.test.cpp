@@ -859,6 +859,61 @@ TEST_CASE("farmers add fields 4 to 8 wide, and go on however many people there a
   CHECK(widths.size() >= 3);
 }
 
+TEST_CASE("farmers make uneven ground level for a field, by digging and filling, and then plant it") {
+  bool dug = false, filled = false;
+  for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+    CAPTURE(seed);
+    auto sim = crowd(seed, 4, 0);
+    for (std::uint32_t i = 1; i <= 4; ++i) setRole(sim, i, Role::farmer);
+    std::set<std::pair<std::int32_t, std::int32_t>> seen;
+    std::vector<core::Job> uneven;
+    until(sim, [&] {
+      for (const auto& field : partsOf(sim, core::Job::Kind::field)) {
+        const auto [x, y] = field.corner;
+        if (!seen.emplace(x, y).second) continue;
+        bool high = false, low = false;
+        for (auto across = x; across < x + field.size.wide; ++across) {
+          high |= core::blocked(sim.land(), {across, y - 1});
+          low |= !core::blocked(sim.land(), {across, y + 2});
+        }
+        dug |= high;
+        filled |= low;
+        if (high || low) uneven.push_back(field);
+      }
+      return !uneven.empty();
+    });
+    const auto field = uneven.front();
+    until(sim, [&] {
+      return std::ranges::any_of(sim.goals(),
+                                 [&](const auto& each) { return each.goal.isSame(field) && each.done(); });
+    });
+    CHECK(isLevel(sim, field));
+    for (auto x = field.corner.x; x < field.corner.x + field.size.wide; ++x)
+      CHECK(sim.land().front(x, field.corner.y + 1) == Tile::earth);
+  }
+  CHECK(dug);
+  CHECK(filled);
+}
+
+TEST_CASE("a field can be told to go where there's a deep hole, which is filled from the bottom up") {
+  auto sim = crowd(1, 1, 0);
+  const Point at{12, core::surface(1, 12) - 1};
+  for (auto x = at.x; x < at.x + 4; ++x) {
+    for (auto down = 1; down <= 5; ++down) sim.land().set(x, at.y + down, Tile::air, 99);
+  }
+  sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::grain});
+  sim.order({sim.now() + 1, 1, Kind::field, at, Tile::air, {4, 1}});
+  until(sim, [&] { return !sim.finished().empty(); });
+  int full = 0;
+  for (auto x = at.x; x < at.x + 4; ++x) {
+    CHECK(sim.land().front(x, at.y + 1) == Tile::earth);
+    bool all = true;
+    for (auto down = 1; down <= 5; ++down) all &= core::blocked(sim.land(), {x, at.y + down});
+    full += all ? 1 : 0;
+  }
+  CHECK(full >= 3); // as they cross the first column on their way there, by a tile over the hole
+}
+
 TEST_CASE("farmers far from the chest farm where they are, beside the field there is") {
   Sim sim(1);
   constexpr std::int32_t far = 600;
@@ -889,7 +944,8 @@ TEST_CASE("farmers with no seed don't leave bare fields behind them") {
   CHECK(bare <= 4);
 }
 
-TEST_CASE("nobody but a farmer sees to a field, and one who's a farmer builds and gathers nothing") {
+TEST_CASE(
+    "nobody but a farmer sees to a field, and one who's a farmer builds nothing, and gathers only earth") {
   auto sim = crowd(1, 6, 2);
   setRole(sim, 3, Role::farmer);
   setRole(sim, 4, Role::miner);
@@ -897,8 +953,10 @@ TEST_CASE("nobody but a farmer sees to a field, and one who's a farmer builds an
     sim.tick();
     for (std::uint32_t each = 1; each <= 6; ++each) {
       for (const auto& job : sim.person(each)->jobs) {
-        if (job.isGoal() || job.finds())
-          REQUIRE((each == 3) == (job.isField() || (each == 3 && !job.finds())));
+        // But for earth, to fill what's low in a field
+        const bool fills = job.finds() && job.part == core::Job::Part::step && job.material == Tile::earth;
+        if (each == 3 && (job.isGoal() || job.finds())) REQUIRE((job.isField() || fills));
+        if (each != 3) REQUIRE_FALSE(job.isField());
       }
     }
   }

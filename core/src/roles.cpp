@@ -52,9 +52,8 @@ constexpr std::int32_t roomForTree =
 constexpr std::size_t treesAtOnce = 4; // for a farmer to plant on one trip
 constexpr std::int32_t climbing = 6;   // steps, for each row up to a floor
 constexpr std::int32_t outside = 2; // columns of level ground past the inside of a tower: a wall and a step
-constexpr std::int32_t mostUneven = 8; // rows that the ground for a tower may rise or fall, to be leveled
-constexpr std::int32_t leveling = 1;   // steps, for each tile that takes
-constexpr std::int32_t steepest = 1;   // rows that the ground may rise or fall from one end to the other
+constexpr std::int32_t mostUneven = 8; // rows that the ground for a tower or a field may rise or fall
+constexpr std::int32_t leveling = 1;   // steps, for each tile it takes to make that level
 
 /** What a tower is like: how big each floor is inside, what it's made of, how many columns it keeps free
  * beside it, and which side its ladders are on. Nothing keeps it, as it goes only by the seed and the column
@@ -150,31 +149,9 @@ std::uint64_t Sim::stockFor(const Care& care) const {
   return 0;
 }
 
-std::optional<Point> Sim::cornerAt(std::int32_t left, Size size) {
-  const auto right = left + size.wide - 1;
-  // With the walls, and a step outside them for the door
-  auto highest = footIn(left - 2).y, lowest = highest;
-  for (auto x = left - 2; x <= right + 2; ++x) {
-    const auto foot = footIn(x);
-    highest = std::min(highest, foot.y);
-    lowest = std::max(lowest, foot.y);
-    if (lowest - highest > steepest || !canDig({x, foot.y + 1})) return std::nullopt;
-  }
-  const Point corner{left, lowest - size.tall + 1};
-  for (auto x = left - 1; x <= right + 1; ++x) {
-    // Trees and wild grain make way for it, but not what someone has put there
-    for (auto y = corner.y - 1; y <= footIn(x).y; ++y) {
-      const auto there = world.front(x, y);
-      const bool wild = there == Tile::grain && world.changedBy(x, y) == 0;
-      if (there != Tile::trunk && there != Tile::sapling && !wild && !vacant({x, y})) return std::nullopt;
-    }
-  }
-  return corner;
-}
-
-std::optional<std::pair<Point, std::int32_t>> Sim::siteAt(std::int32_t left, Size size) {
+std::optional<std::pair<Point, std::int32_t>> Sim::siteAt(std::int32_t left, Size size, std::int32_t beside) {
   std::vector<std::int32_t> feet;
-  for (auto x = left - outside; x < left + size.wide + outside; ++x) {
+  for (auto x = left - beside; x < left + size.wide + beside; ++x) {
     const auto foot = footIn(x);
     if (!canDig({x, foot.y + 1})) return std::nullopt;
     const auto there = world.front(x, foot.y);
@@ -268,7 +245,7 @@ std::optional<Sim::Tower> Sim::towerAt(std::int32_t left, const Care& care) {
       return tower;
     }
   }
-  const auto site = siteAt(left, like.size);
+  const auto site = siteAt(left, like.size, outside);
   if (!site) return std::nullopt;
   tower.corner = site->first;
   tower.work = site->second;
@@ -420,7 +397,9 @@ bool Sim::hasSeedToSpare(const Person& person) {
     const auto& each = shared[which];
     if (!each.goal.isField()) continue;
     any = true;
-    if (!each.done()) spoken += missedBy(each.goal).count;
+    // Until it's level, what's to be dug and filled is missing too, and takes no seed
+    if (!each.done())
+      spoken += std::min(missedBy(each.goal).count, static_cast<std::uint32_t>(each.goal.size.wide));
   }
   const auto number = static_cast<std::uint32_t>(&person - people.data()) + 1;
   std::uint64_t seed = std::uint64_t{person.carried.count(Tile::grain)} + hoard.count(Tile::grain);
@@ -453,18 +432,27 @@ std::vector<Job> Sim::newField(const Person& person, const Care& care) {
         beside = std::min(beside, std::max({first - (left + wide - 1), left - last, 0}));
       const auto steps = away + (apartFromFields * beside);
       if (steps >= least) continue;
-      const auto corner = cornerAt(left, {wide, 1});
-      if (!corner) continue;
+      const auto site = siteAt(left, {wide, 1}, 0);
+      if (!site) continue;
+      const auto& [corner, uneven] = *site;
+      auto work = uneven;
+      for (auto x = left; x < left + wide; ++x) {
+        // Under what's dug off there may be rock, which has to make way for earth
+        const Point under{x, corner.y + 1};
+        if (blocked(world, under) && world.front(x, under.y) != Tile::earth) work += 2;
+      }
+      // What's left standing beside it is a wall to climb
+      for (const auto x : {left - 1, left + wide})
+        work += climbing * std::max(std::abs(footIn(x).y - corner.y) - 1, 0);
+      const auto trouble = steps + (leveling * work);
+      if (trouble >= least) continue;
       const Job field{.kind = care.goal,
-                      .at = *corner,
+                      .at = corner,
                       .material = care.materials.front(),
-                      .corner = *corner,
+                      .corner = corner,
                       .size = {wide, 1}};
-      bool earthy = true;
-      for (auto x = corner->x; x < corner->x + wide; ++x)
-        earthy &= world.front(x, corner->y + 1) == Tile::earth;
-      if (!earthy || isFieldCrowded(field)) continue;
-      least = steps;
+      if (isFieldCrowded(field)) continue;
+      least = trouble;
       best = {field};
     }
   }

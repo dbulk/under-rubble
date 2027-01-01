@@ -529,7 +529,16 @@ void Sim::addLack(const Job& goal, const Want& want, Lack& lack) {
       for (auto y = bottom - 1; y >= skyOver(at); --y) {
         if (blocked(world, {x, y})) add({.kind = Kind::dig, .at = {x, y}});
       }
-      if (world.front(under.x, under.y) != Tile::earth) add(put(under, Tile::earth));
+      // From the bottom up, as for a tower. Over a cave there's no bottom, and it holds on to what's beside
+      // it.
+      auto deep = under.y;
+      while (deep <= bottom + deepestFill && !blocked(world, {x, deep})) ++deep;
+      if (deep > under.y && deep <= bottom + deepestFill) {
+        add(put({x, deep - 1}, Tile::earth));
+        lack.count += static_cast<std::uint32_t>(deep - under.y - 1);
+      } else if (world.front(under.x, under.y) != Tile::earth) {
+        add(put(under, Tile::earth));
+      }
     }
     break;
   case What::leveled:

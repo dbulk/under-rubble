@@ -1622,8 +1622,9 @@ void Sim::startDigging(Person& person, Point at) {
 }
 
 bool Sim::buildsFar(const Person& person) const {
-  return std::abs(person.at.x - home.x) > lookAround &&
-         std::ranges::any_of(person.jobs, [](const Job& job) { return job.isRoom() || job.isSite(); });
+  return std::abs(person.at.x - home.x) > lookAround && std::ranges::any_of(person.jobs, [](const Job& job) {
+           return job.isRoom() || job.isSite() || job.isField();
+         });
 }
 
 bool Sim::shed(Person& person) {

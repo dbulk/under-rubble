@@ -27,13 +27,11 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
 
 **Foundations come first now.** Dave asked for them on 30 December 2026, rather than more fixes on top of each other. Why is in "Small local tasks" in the plan. Builders and farmers work that way now, and tasks 1 and 2 carry on from there. Their order, and putting them ahead of cooking, are Claude's suggestion.
 
-1. **Stores that people build,** and as many as they need. `home` in the simulation is one point, and about 45 lines in five files go by it: where to unload, fetch and make things, where mines go in, and how far is too far. Each becomes the nearest store that has what's wanted, or room for it.
+1. **Stores that people build. Don't start until Dave says so,** as he isn't ready for them (31 December 2026). People build as many as they need. `home` in the simulation is one point, and about 45 lines in five files go by it: where to unload, fetch and make things, where mines go in, and how far is too far. Each becomes the nearest store that has what's wanted, or room for it.
    - Ask Dave first: what a store costs, how much it holds, who decides where one goes, and whether what's in one can be used from another without carrying it. He wants bags to stay tight, and digging down forever not to be trivial.
    - Two PRs: many stores, with only the first one there, and then building them.
    - Done when `home` is gone, and a deep mine gets a store of its own because it saves walking.
 2. **People arrive as the town can take them,** and not all at once. Ask Dave first how they join, and what the technology they have should change about how many can live there. Done when a run that starts with a few people grows to some hundreds without anyone placing them.
-
-- **Farmers level the ground for their fields,** as builders do for towers, and count what that takes when they choose. Dave asked for it on 31 December 2026. See whether builders still find room, and if not, have fields keep further from towers. Done when a field is made on uneven ground.
 
 Ways come after building, in the same style: whoever uses one mends it, and what many use gets better. That isn't a task yet, as finding ways is good enough for now.
 
