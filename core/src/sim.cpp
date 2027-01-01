@@ -30,7 +30,9 @@ constexpr std::uint32_t mendingEvery = 64; // steps closer, before they look for
 constexpr std::uint32_t politeness = 2 * ticksPerSecond;         // ticks to wait for someone in the way
 constexpr std::uint32_t enoughWood = 3 * woodInTool;             // to come back with
 constexpr std::uint32_t woodForBench = woodInBench + woodInTool; // and a pickaxe to make at it
-constexpr std::int32_t byChest = 3; // tiles around it that nobody gathers, or it would end up in a pit
+constexpr std::int32_t doorstep = 2; // columns past the inside of a house: the wall, and a step outside it
+constexpr std::int32_t footing = 3;  // rows under its floor that are left alone, with the floor
+constexpr std::int32_t byChest = 3;  // tiles around it that nobody gathers, or it would end up in a pit
 constexpr std::uint32_t fewestToGather = 5; // even for the last one, as they may build with some on the way
 constexpr std::uint32_t emptyTrips = 20;    // to the chest, before they stop looking for something
 constexpr std::int32_t lookAgain = 32;      // columns to walk with none in sight, before they look again
@@ -799,7 +801,14 @@ bool Sim::isLoose(Tile what, Point at) {
     if (world.thingAt(side.x, side.y) != nullptr) return false;
   }
   // Others may be about to dig it too, and whoever is done first gets it
-  return std::ranges::none_of(goalsAt(at), [&](auto which) { return shared[which].goal.covers(at); });
+  return std::ranges::none_of(goalsNear({x - doorstep, y - footing - 1}, {x + doorstep, y}), [&](auto which) {
+    const auto& goal = shared[which].goal;
+    if (goal.covers(at)) return true;
+    // Nor what's under a house and in front of its doors, or there'd be a pit to get past
+    const auto under = y - (goal.corner.y + goal.size.tall - 1);
+    return goal.kind == Job::Kind::hall && under > 0 && under <= footing && x >= goal.corner.x - doorstep &&
+           x < goal.corner.x + goal.size.wide + doorstep;
+  });
 }
 
 void Sim::note(const Job& job, std::uint32_t number) {
@@ -1569,7 +1578,8 @@ void Sim::startDigging(Person& person, Point at) {
   const auto* thing = job.kind == Job::Kind::dig && at == job.at ? world.thingAt(at.x, at.y) : nullptr;
   const auto what = thing != nullptr ? thing->what : world.front(at.x, at.y);
   // Someone hungry doesn't go by the chest first, or they might not get to eat for minutes
-  const bool lets = job.kind == Job::Kind::unload || job.cannotWait();
+  // Nor does a builder far from it, who would only pick up again what they put down to make room
+  const bool lets = job.kind == Job::Kind::unload || job.cannotWait() || buildsFar(person);
   // Or some of the harvest would be left lying there
   const auto gives = what == Tile::grain ? harvest : 1;
   if (!kept(what) || person.carried.roomFor(givenBy(what)) >= gives || lets) {
@@ -1609,6 +1619,11 @@ void Sim::startDigging(Person& person, Point at) {
     return;
   }
   goUnload(person);
+}
+
+bool Sim::buildsFar(const Person& person) const {
+  return std::abs(person.at.x - home.x) > lookAround &&
+         std::ranges::any_of(person.jobs, [](const Job& job) { return job.isRoom() || job.isSite(); });
 }
 
 bool Sim::shed(Person& person) {
@@ -1802,9 +1817,7 @@ void Sim::choose(Person& person, std::uint32_t number) {
       }
     }
     // Out of sight of the chest, whoever builds leaves what they don't need where they are, and carries on
-    if (kind == Job::Kind::unload && job.part != Job::Part::work &&
-        std::abs(person.at.x - home.x) > lookAround && std::ranges::any_of(person.jobs, &Job::isRoom) &&
-        shed(person)) {
+    if (kind == Job::Kind::unload && job.part != Job::Part::work && buildsFar(person) && shed(person)) {
       next(person);
       continue;
     }

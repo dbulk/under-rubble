@@ -110,9 +110,11 @@ Dave settled these for today's game. The numbers are first guesses.
 
 ## Building
 
-- **A town is pairs of towers.** Two share a stairwell one column wide, with a door to it from every floor. The ground floor is a passage with a door on both sides and no bed. Trees in the way of a pair are cut down.
-- **No two pairs need be alike.** They differ by the place: 3 to 7 wide inside, floors 3 or 4 high, how far apart they stand, and earth, stone or planks.
-- **How high a tower gets** goes by time: people add a floor until the climb to it, times a weight, costs more than the walk to a new tower.
+- **Towers stand alone,** and not in pairs.
+- **No two towers need be alike.** They differ by the place: 3 to 7 wide inside, floors 3 or 4 high, how far apart they stand, and earth, stone or planks.
+- **A builder claims land for one tower, and levels it first.** Nothing is claimed for a town. They prefer stone for it, but don't need it, and start before they have what the rest takes.
+- **Farmers level the ground for their fields.**
+- **How high a tower gets** goes by time: people add a floor until the climb to it, times a weight, costs more than the walk to a new tower. A row up counts as 6 steps, which Dave set for more and shorter towers.
 - **Houses have ways through,** so that people don't go around or through the walls.
 - **Walls aren't broken lightly.** Nobody is forbidden to, but they do it only when going around would take far too long, and builders mend it.
 - **Nobody digs out what the main chest stands on.**

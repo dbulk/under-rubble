@@ -109,9 +109,20 @@ void Sim::attend(Person& person, std::uint32_t number, When when) {
   const auto all = pressing(person, early);
   if (all.empty()) return;
   // One at a time, or they'd go back and forth
-  if (std::ranges::any_of(person.jobs, [](const Job& job) { return needFor(job.kind).has_value(); })) return;
+  const bool busy =
+      std::ranges::any_of(person.jobs, [](const Job& job) { return needFor(job.kind).has_value(); });
+  // But someone who could die of it has what they carry, or they'd starve on the way to bed with a full bag
+  const auto canNow = [&](Need need) {
+    return kind(need).kills > 0 &&
+           std::ranges::none_of(person.jobs, [&](const Job& job) { return needFor(job.kind) == need; }) &&
+           std::ranges::any_of(kind(need).ways, [&](const Way& way) {
+             return way.where == Way::Where::carried && person.carried.has(way.thing);
+           });
+  };
+  if (busy && (early || std::ranges::none_of(all, canNow))) return;
   std::optional<Job> found;
   for (const auto need : all) {
+    if (busy && !canNow(need)) continue;
     // What's used up goes further the more they need it, and there's nothing they'd have to break off for it
     if (when == When::idle && std::ranges::any_of(kind(need).ways, &Way::usedUp)) continue;
     if (when != When::passing && person.levels.waits(need, ticks)) continue;

@@ -27,9 +27,7 @@ struct Want {
     backed,
     /** A ladder up to each hatch in the roof */
     laddered,
-    /** A ladder all the way up it, and on through its openings */
-    climbed,
-    /** The same, from the top down, so that nobody digs further than they can climb back */
+    /** A ladder all the way down it, from the top, so that nobody digs further than they can climb back */
     sunk,
     /** A step down or up in each column, with room to walk, and a floor under it. With no difference in
      * height it's a level tunnel. */
@@ -42,6 +40,8 @@ struct Want {
     goal,
     /** Level earth under open sky, with nothing on it but what's planted */
     tilled,
+    /** Level ground with nothing over it, solid all the way down */
+    leveled,
     /** Nothing ripe left, once no more than half of it still grows */
     reaped,
     /** Something planted in each column, but not while a harvest is due, or it would hold up the harvest */
@@ -76,8 +76,6 @@ inline constexpr auto home =
 inline constexpr auto hall =
     std::to_array<Want>({{.what = Want::What::goal, .goal = Job::Kind::build},
                          {.what = Want::What::has, .thing = Tile::torch, .then = true, .needed = false}});
-/** One floor's worth of a stairwell. It has no walls of its own, only those of the towers beside it. */
-inline constexpr auto stairs = std::to_array<Want>({{.what = Want::What::climbed}});
 /** The parts of a mine. Steps and tunnels differ only in their shape. */
 inline constexpr auto shaft = std::to_array<Want>({{.what = Want::What::sunk}});
 inline constexpr auto tunnel = std::to_array<Want>({{.what = Want::What::stepped}});
@@ -85,6 +83,8 @@ inline constexpr auto tunnel = std::to_array<Want>({{.what = Want::What::stepped
 inline constexpr auto field = std::to_array<Want>({{.what = Want::What::tilled},
                                                    {.what = Want::What::reaped, .then = true},
                                                    {.what = Want::What::sown, .then = true}});
+/** Ground for a tower, until its ground floor takes the place of this */
+inline constexpr auto level = std::to_array<Want>({{.what = Want::What::leveled}});
 }
 
 /** Nothing for a job that isn't a goal */
@@ -93,11 +93,11 @@ constexpr std::span<const Want> wantsOf(Job::Kind kind) {
   case Job::Kind::build: return goals::build;
   case Job::Kind::home: return goals::home;
   case Job::Kind::hall: return goals::hall;
-  case Job::Kind::stairs: return goals::stairs;
   case Job::Kind::shaft: return goals::shaft;
   case Job::Kind::tunnel:
   case Job::Kind::steps: return goals::tunnel;
   case Job::Kind::field: return goals::field;
+  case Job::Kind::level: return goals::level;
   default: return {};
   }
 }
