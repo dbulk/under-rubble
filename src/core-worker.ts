@@ -1,5 +1,5 @@
 /** Runs the simulation away from the page, so that neither holds up the other */
-import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Room, type Sim, type Society, type Stack } from './core.ts';
+import { TICKS_PER_SECOND, loadCore, type Carried, type Food, type Order, type Person, type Plan, type Point, type Preview, type Refusal, type Role, type Room, type Sim, type Society, type Stack } from './core.ts';
 import { joinCrowd, split, type Shares } from './crowd.ts';
 import { keepNew, loadKept, type About, type Keeper } from './keeper.ts';
 import { Playback } from './playback.ts';
@@ -16,6 +16,8 @@ export type Request =
   | { readonly type: 'replay', readonly wasm: string, readonly scenario: Scenario }
   | { readonly type: 'watch', readonly area: Area }
   | { readonly type: 'order' } & Omit<Order, 'tick'>
+  /** Gives a role to many at once. Any who can't have one, such as the dead, are left out. */
+  | { readonly type: 'roles', readonly people: readonly number[], readonly role: Role }
   /** Whose news to send, wherever they are */
   | { readonly type: 'choose', readonly person: number }
   /** Which tile the mouse is over, to say what room it's in */
@@ -38,6 +40,9 @@ export interface News {
   readonly crowd: Int32Array<ArrayBuffer>
   /** Undefined if there's nobody with that number */
   readonly chosen: { readonly number: number, readonly person: Person | undefined, readonly plan: Plan | undefined, readonly carried: Carried | undefined }
+  /** Everyone in the world, for readEveryone, about twice a second. And the roles given for the next tick, which they
+   * don't have yet. */
+  readonly everyone?: { readonly numbers: Int32Array<ArrayBuffer>, readonly soon: readonly Order[] }
   /** What's in the main chest, on screen or not */
   readonly chest: readonly Stack[]
   /** Worked out once a second of the world's time, and first when it opens */
@@ -78,6 +83,7 @@ const CATCH_UP = 250; // ms of ticks at once. Any more that are owed are dropped
 const FRAME = 1000 / 60; // ms. There's no use in telling the page more often.
 const LOOKING = 8; // ms at a time, so that a big view can't hold up the ticks
 const KEEP = 10_000; // ms between saves, about the most that's lost if the page goes without warning
+const EVERYONE = 500; // ms between telling the page of everyone in the world
 const WORKING = 50; // ms of ticks at a time, when there are more to do, between showing how far it is
 
 let sim: Sim;
@@ -95,6 +101,7 @@ let chosen = 1;
 let pointed: Point | undefined;
 let aimed: Omit<Order, 'tick'> | undefined;
 let foodAt = -Infinity; // the tick it was last worked out
+let everyoneAt = { tick: -1, time: -Infinity }; // when the page was last told of them
 let untold = false; // that someone else was chosen, or somewhere else pointed or aimed at
 let playing = true;
 let due = 0; // when the next tick is
@@ -149,6 +156,17 @@ function regularHash (): News['hash'] {
   return sim.now() % TICKS_PER_SECOND === 0 ? { tick: sim.now(), value: sim.hash() } : undefined;
 }
 
+/** Everyone, if it's time to tell the page, or they won't change again by themselves */
+function everyone (): News['everyone'] {
+  const tick = sim.now();
+  const time = performance.now();
+  if (orders.length === 0 && (tick === everyoneAt.tick || (playing && time - everyoneAt.time < EVERYONE))) return;
+  everyoneAt = { tick, time };
+  let first = given.length; // as they're in the order of their ticks
+  while (first > 0 && given[first - 1].tick > tick) first--;
+  return { numbers: sim.everyone(), soon: given.slice(first).filter(({ kind }) => kind === 'role') };
+}
+
 /** Does whatever is due, tells the page, and arranges the next turn. A step is a tick that's wanted
  * whether or not one is due. */
 function turn (step = false): void {
@@ -175,11 +193,12 @@ function turn (step = false): void {
     more = performance.now() >= enough;
     if (more) break;
   }
-  if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold) {
+  const all = everyone();
+  if (sim.now() !== before || pieces.length > 0 || orders.length > 0 || untold || all) {
     const crowd = watch.crowd();
     const food = sim.now() - foodAt >= TICKS_PER_SECOND ? sim.food() : undefined;
     if (food) foodAt = sim.now();
-    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, chest: sim.chest(), food, society: food && sim.society(), room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
+    reply({ type: 'news', tick: sim.now(), crowd, chosen: { number: chosen, person: sim.person(chosen), plan: sim.plan(chosen), carried: sim.carried(chosen) }, everyone: all, chest: sim.chest(), food, society: food && sim.society(), room: pointed && sim.roomAt(pointed.x, pointed.y), aimed: aimed && { order: aimed, ...sim.preview({ ...aimed, tick: sim.now() + 1 }) }, orders, pieces, hash }, [crowd.buffer, ...all ? [all.numbers.buffer] : [], ...pieces.flatMap(({ front, back }) => [front.buffer, back.buffer])]);
     orders = [];
     untold = false;
   }
@@ -196,6 +215,7 @@ function find (number: number): void {
 function begin (): void {
   watch = new Watch(sim);
   foodAt = -Infinity;
+  everyoneAt = { tick: -1, time: -Infinity };
   due = performance.now() + TICK;
   find(1);
 }
@@ -268,6 +288,15 @@ async function handle (request: Request): Promise<void> {
       }
       changed ||= playback !== undefined;
       give({ ...order, tick });
+      break;
+    }
+    case 'roles': {
+      const tick = sim.now() + 1;
+      for (const person of request.people) {
+        const order: Order = { tick, person, kind: 'role', x: 0, y: 0, role: request.role };
+        if (sim.preview(order).refused === undefined) give(order);
+      }
+      changed ||= playback !== undefined;
       break;
     }
     case 'choose':

@@ -1,5 +1,5 @@
 import wasm from 'core.wasm';
-import { ROLES, CARRIED, CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, type Crowd, type Need, type Order, type OrderKind, type Person, type Pile, type Point, type Room } from './core.ts';
+import { ROLES, CARRIED, CHUNK, GATHERED, ORDERS, RECIPES, SOLIDS, TICKS_PER_SECOND, labLine, readCrowd, readEveryone, type Crowd, type Need, type Order, type OrderKind, type Person, type Pile, type Point, type Room } from './core.ts';
 import { readShares, split, writeShares, type Shares } from './crowd.ts';
 import type { News, Reply, Request } from './core-worker.ts';
 import { holds, keyOf, type Area, type Piece } from './watch.ts';
@@ -8,6 +8,7 @@ import { OrderForm } from './order-form.ts';
 import { icon } from './icons.ts';
 import { lightIn } from './light.ts';
 import { MinerPanel } from './miner-panel.ts';
+import { PeoplePanel } from './people-panel.ts';
 import { SHOWS, drawPlan } from './plan.ts';
 import { REFUSED, drawPreview, whyNot } from './preview.ts';
 import { ChestPanel, FoodPanel, SocietyPanel } from './slots.ts';
@@ -28,6 +29,8 @@ const pointerText = document.querySelector<HTMLOutputElement>('#pointer')!;
 const nearText = document.querySelector<HTMLOutputElement>('#near')!;
 const hashText = document.querySelector<HTMLOutputElement>('#hash')!;
 const minerPanel = new MinerPanel(document.querySelector<HTMLElement>('#miner')!);
+const peoplePanel = new PeoplePanel(document.querySelector<HTMLElement>('#people')!, change => { ask({ type: 'roles', ...change }); }, () => camera);
+const panelButton = document.querySelector<HTMLButtonElement>('#panel')!;
 const chestPanel = new ChestPanel(document.querySelector<HTMLElement>('#chest')!);
 const societyPanel = new SocietyPanel(document.querySelector<HTMLElement>('#society')!);
 const foodPanel = new FoodPanel(document.querySelector<HTMLElement>('#food')!);
@@ -131,6 +134,10 @@ function hear (data: Reply): void {
   crowd = readCrowd(data.crowd);
   for (const order of data.orders) orders.push(order); // which can be too many to spread
   hash = data.hash ?? hash;
+  if (data.everyone) {
+    const soon = new Map(data.everyone.soon.map(({ person, role }) => [person, role]));
+    peoplePanel.show(readEveryone(data.everyone.numbers).map(person => ({ ...person, role: soon.get(person.number) ?? person.role })));
+  }
   if (data.society) societyPanel.show(data.society);
   if (data.food) {
     foodPanel.show(data.food);
@@ -285,7 +292,10 @@ function frame (time: number): void {
   };
   for (const person of crowd.people) {
     if (person.number === chosen) mine = person;
-    else drawPerson(person, '#ffc933');
+    else if (!peoplePanel.chosen.has(person.number)) drawPerson(person, '#ffc933');
+  }
+  for (const person of crowd.people) { // over the rest, as many can be in one tile
+    if (person.number !== chosen && peoplePanel.chosen.has(person.number)) drawPerson(person, '#5fd7ff');
   }
   const about = news?.chosen.number === chosen ? news.chosen : undefined; // and not whoever was before
   if (about?.person && about.plan) drawPlan(context, { across, down, scale }, about.person, corner(about.person, time), about.plan);
@@ -480,6 +490,10 @@ addEventListener('keydown', event => {
 });
 
 document.querySelector('#find')!.addEventListener('click', find);
+panelButton.addEventListener('click', () => {
+  const folded = document.body.classList.toggle('folded');
+  panelButton.setAttribute('aria-pressed', String(!folded));
+});
 followButton.addEventListener('click', () => { follow(!following); });
 copyButton.addEventListener('click', () => { void copyRun(); });
 chosenInput.addEventListener('input', () => {
@@ -616,6 +630,8 @@ function begin (opening = false): void {
   aimedAt = undefined;
   crowd = readCrowd(new Int32Array(2));
   orders = [];
+  peoplePanel.chosen.clear();
+  peoplePanel.show([]);
   alive = true;
   drawing = false;
   keepingText.textContent = '';

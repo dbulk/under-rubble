@@ -12,6 +12,7 @@
   <div id="speeds" class="segments" role="group" aria-label="Speed"></div>
   <output id="tick"></output>
   <span class="space"></span>
+  <button id="panel" type="button" aria-pressed="true" aria-controls="side" title="Show or hide the side panel">Panel</button>
   <button type="button" popovertarget="run-menu">Run</button>
   <button type="button" popovertarget="help">Help</button>
 </header>
@@ -24,7 +25,10 @@
   </div>
   <div id="orders" role="group" aria-label="Orders"></div>
 </main>
-<aside>
+<aside id="side">
+  <div id="people"></div>
+  <div class="sides">
+  <div class="one">
   <div class="heading">
     <label>Miner<input id="chosen" type="number" required min="1" max="4294967295" step="1" value="1"></label>
     <div class="group">
@@ -33,9 +37,13 @@
     </div>
   </div>
   <div id="miner"></div>
+  </div>
+  <div>
   <div id="society"></div>
   <div id="food"></div>
   <div id="chest"></div>
+  </div>
+  </div>
 </aside>
 <footer>
   <output id="pointer"></output>
@@ -77,6 +85,8 @@
   <p>Miners get tired and hungry, and turn blue or red from the feet up as they do, for whichever is worse. From halfway they work slower. When they have to, they put off what they're doing and sleep: in a free bed if one is near enough to be worth it, or else on the floor of a home, or else on the ground. A bed in a home is the best rest, then one by itself, and the ground is the poorest. Hungry, they eat fruit they carry, or from the chest or off the ground. With none in sight they go and look, further and further from the chest. Anyone far down with no food left sets off before they're hungry, and 10 minutes after a meal they starve. What they carried is left where they fell, but for their pickaxe, and anyone who comes by with room for it picks it up. The panel says how long the food there is will do. They also see to either early, when they come to unload and there's a bed or fruit close by.</p>
   <p>Role sets what the chosen miner does by themselves, once they've seen to their needs and done what they were told, until it's set again. Builders make homes near the chest, of earth and wood that they get themselves, until there's a bed for everyone. Miners dig a mine and bring what's in it. Farmers plant fields of grain near the chest until there's enough for everyone and a quarter more, and harvest them. With that done, they plant trees until there are as many near the chest as at the start. Anyone with no role is idle, and goes to a free bed near by as soon as they're a little tired.</p>
   <p>Fruit is red. It ripens in the top of a tree, out of reach, and falls, one every 5 to 7 minutes, until there are 2 on the ground. More falls when the tree is cut. Whoever cuts it plants one of those, but if they're hungry enough they eat first. Miners with work to do take up to 10 along, a full slot, from the chest, or off the ground near it or near a tree they've cut.</p>
+  <h2>People</h2>
+  <p>The table has everyone in the world, by role and what they're at. Click a number to choose those people, a role or a heading for all of them, or hold Ctrl to add to those chosen. They're blue in the world. Then a role button gives them that role. To change only some, say how many first: those with nothing to do change first, then the nearest to the middle of the view, and the rest stay chosen. Or type over how many builders, miners or farmers there are to be. More come from those with no role first, and with fewer, the rest have no role. Waiting is having something to do, but not being able to go on with it yet.</p>
   <h2>Keys</h2>
   <dl>
     <dt>Drag</dt><dd>look around</dd>
