@@ -27,7 +27,8 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
 
 - Tin is found from about 120 down. A bronze pickaxe takes copper and tin, digs rock in 55% of the time a stone one takes, where copper is 70% and iron 45%, and lasts 170 tiles.
 - A pickaxe can only be made of one material and wood now (`core/src/tools.hpp`), so that has to change first. Steel, or anything else that's mixed, needs it too.
-- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. There's a limit, which Dave asked for: one for every 100 people alive in the world, rounded up, so there can always be one. Those begun count too. At the limit, whoever needs one uses the nearest.
+- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. How many there can be is limited by how many people are alive, as in the next point.
+- **Limits on what's built, by how many people there are.** Dave asked for these on 1 January 2027. Any kind of thing can have one, beds as well as furnaces, set by a number beside the kind that's easy to change. The numbers aren't chosen: they're to be tuned by watching. There can always be at least one, and those begun count too.
 - It changes the generator, so it needs a new `generatorVersion`.
 - Done when miners make bronze pickaxes by themselves, and how deep mines get in 4 hours is compared with and without it, over 12 seeds with 20 people. Faster digging may not help much, as deep miners also spend long climbing and hauling.
 
