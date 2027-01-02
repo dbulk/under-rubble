@@ -51,6 +51,10 @@ constexpr std::int32_t roomForTree =
     6; // columns from one planted by a farmer to the next, or it would be a grove
 constexpr std::size_t treesAtOnce = 4; // for a farmer to plant on one trip
 constexpr std::int32_t climbing = 6;   // steps, for each row up to a floor
+// How many floors a tower gets at most, with the one on the ground, which differs from one to the next. Dave
+// chose these, and that most are about halfway between them.
+constexpr std::int32_t fewestFloors = 5;
+constexpr std::int32_t mostFloors = 12;
 constexpr std::int32_t outside = 2; // columns of level ground past the inside of a tower: a wall and a step
 constexpr std::int32_t mostUneven = 8; // rows that the ground for a tower or a field may rise or fall
 constexpr std::int32_t leveling = 1;   // steps, for each tile it takes to make that level
@@ -63,6 +67,7 @@ struct Like {
   Tile material;
   std::int32_t apart;
   bool hatchRight;
+  std::int32_t floors;
 };
 
 Like likeAt(std::uint64_t seed, std::int32_t left, const Care& care) {
@@ -74,11 +79,15 @@ Like likeAt(std::uint64_t seed, std::int32_t left, const Care& care) {
           .material = care.materials.at(
               static_cast<std::size_t>(pick(3, 0, static_cast<std::int32_t>(care.materials.size()) - 1))),
           .apart = pick(5, apart, furthestApart),
-          .hatchRight = pick(1, 0, 1) == 1};
+          .hatchRight = pick(1, 0, 1) == 1,
+          // Three dice come to close to a normal distribution, in whole numbers and with an end to both sides
+          .floors = fewestFloors + pick(6, 0, 2) + pick(7, 0, 2) + pick(8, 0, mostFloors - fewestFloors - 4)};
 }
 
-/** Whether something would be in the way of what's to go in a size, with room to get past */
-bool crowds(const Job& goal, Point corner, Size size, std::uint64_t seed, const Care& care) {
+/** Whether something would be in the way of what's to go in a size, with room to get past. A field needs
+ * none, but for a step outside a door, so it can go between two towers. */
+bool crowds(const Job& goal, Point corner, Size size, std::uint64_t seed, const Care& care,
+            bool field = false) {
   // A mine only has to stay out from under their walls
   if (goal.isWay())
     return corner.x - 1 < goal.corner.x + goal.size.wide && goal.corner.x < corner.x + size.wide + 1 &&
@@ -92,6 +101,7 @@ bool crowds(const Job& goal, Point corner, Size size, std::uint64_t seed, const 
     right -= outside;
   }
   if (goal.isSite() || goal.kind == care.ground) free = likeAt(seed, left, care).apart;
+  if (field) free = 0;
   // They may stand on ground of another height
   return corner.x - 1 - free <= right + 1 && left - 1 <= corner.x + size.wide + free &&
          std::abs(goal.corner.y - corner.y) <= deepestCellar;
@@ -231,8 +241,11 @@ Tile Sim::materialFor(const Job& part, const Care& care) const {
 
 std::optional<Sim::Tower> Sim::towerAt(std::int32_t left, const Care& care) {
   const auto like = likeAt(world.from(), left, care);
-  Tower tower{
-      .corner = {left, 0}, .size = like.size, .material = like.material, .hatchRight = like.hatchRight};
+  Tower tower{.corner = {left, 0},
+              .size = like.size,
+              .material = like.material,
+              .hatchRight = like.hatchRight,
+              .floors = like.floors};
   const auto level = surface(world.from(), left);
   for (const auto which : goalsNear({left - outside, level - deepestCellar}, {left, level + deepestCellar})) {
     const auto& goal = shared[which].goal;
@@ -275,7 +288,7 @@ std::uint32_t Sim::handsOn(const Job& goal) {
 }
 
 std::vector<Job> Sim::nextFloor(const Tower& tower, const Care& care) {
-  for (std::int32_t floor = 0;; ++floor) {
+  for (std::int32_t floor = 0; floor < tower.floors; ++floor) {
     auto part = floorOf(tower, floor, care);
     if (const auto* there = known(part); there != nullptr) {
       if (!there->done() || there->broken) return {}; // nothing goes on it yet
@@ -299,6 +312,7 @@ std::vector<Job> Sim::nextFloor(const Tower& tower, const Care& care) {
     part.material = materialFor(part, care);
     return {part};
   }
+  return {}; // it's as tall as it gets
 }
 
 std::vector<Job> Sim::building(const Person& person, const Care& care) {
@@ -383,7 +397,7 @@ bool Sim::isFieldCrowded(const Job& field) const {
     return std::ranges::any_of(near, [&](auto which) {
       const auto& goal = shared[which].goal;
       return goal.clashes(field) ||
-             (!goal.isField() && crowds(goal, field.corner, field.size, world.from(), care));
+             (!goal.isField() && crowds(goal, field.corner, field.size, world.from(), care, true));
     });
   });
 }
@@ -424,36 +438,41 @@ std::vector<Job> Sim::newField(const Person& person, const Care& care) {
     for (const bool right : {true, false}) {
       const auto near = right ? from + away : from - away;
       const auto more = care.largest.wide - care.smallest.wide + 1;
-      const auto wide = care.smallest.wide + below(roll(world.from(), Purpose::fields, near, 0), more);
-      const auto left = right ? near : near - wide + 1;
-      if (left - clearOfChest < home.x && home.x < left + wide - 1 + clearOfChest) continue;
-      auto beside = fields.empty() ? 0 : 2 * lookAround;
-      for (const auto& [first, last] : fields)
-        beside = std::min(beside, std::max({first - (left + wide - 1), left - last, 0}));
-      const auto steps = away + (apartFromFields * beside);
-      if (steps >= least) continue;
-      const auto site = siteAt(left, {wide, 1}, 0);
-      if (!site) continue;
-      const auto& [corner, uneven] = *site;
-      auto work = uneven;
-      for (auto x = left; x < left + wide; ++x) {
-        // Under what's dug off there may be rock, which has to make way for earth
-        const Point under{x, corner.y + 1};
-        if (blocked(world, under) && world.front(x, under.y) != Tile::earth) work += 2;
+      // As wide as it's meant to be, or if there's no room for that, such as between two towers, as wide as
+      // there is
+      auto wide = care.smallest.wide + below(roll(world.from(), Purpose::fields, near, 0), more);
+      for (; wide >= care.smallest.wide; --wide) {
+        const auto left = right ? near : near - wide + 1;
+        if (left - clearOfChest < home.x && home.x < left + wide - 1 + clearOfChest) continue;
+        auto beside = fields.empty() ? 0 : 2 * lookAround;
+        for (const auto& [first, last] : fields)
+          beside = std::min(beside, std::max({first - (left + wide - 1), left - last, 0}));
+        const auto steps = away + (apartFromFields * beside);
+        if (steps >= least) continue;
+        const auto site = siteAt(left, {wide, 1}, 0);
+        if (!site) continue;
+        const auto& [corner, uneven] = *site;
+        auto work = uneven;
+        for (auto x = left; x < left + wide; ++x) {
+          // Under what's dug off there may be rock, which has to make way for earth
+          const Point under{x, corner.y + 1};
+          if (blocked(world, under) && world.front(x, under.y) != Tile::earth) work += 2;
+        }
+        // What's left standing beside it is a wall to climb
+        for (const auto x : {left - 1, left + wide})
+          work += climbing * std::max(std::abs(footIn(x).y - corner.y) - 1, 0);
+        const auto trouble = steps + (leveling * work);
+        if (trouble >= least) continue;
+        const Job field{.kind = care.goal,
+                        .at = corner,
+                        .material = care.materials.front(),
+                        .corner = corner,
+                        .size = {wide, 1}};
+        if (isFieldCrowded(field)) continue;
+        least = trouble;
+        best = {field};
+        break;
       }
-      // What's left standing beside it is a wall to climb
-      for (const auto x : {left - 1, left + wide})
-        work += climbing * std::max(std::abs(footIn(x).y - corner.y) - 1, 0);
-      const auto trouble = steps + (leveling * work);
-      if (trouble >= least) continue;
-      const Job field{.kind = care.goal,
-                      .at = corner,
-                      .material = care.materials.front(),
-                      .corner = corner,
-                      .size = {wide, 1}};
-      if (isFieldCrowded(field)) continue;
-      least = trouble;
-      best = {field};
     }
   }
   return best;
