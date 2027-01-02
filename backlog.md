@@ -23,7 +23,18 @@ What to do next on Under Rubble, in order, and nothing else. This is the only ta
 
 Of the features, food comes first. On 28 December 2026 Dave asked for more to do with food, no more grubs, and fruit that's worth less, so that food is a pressing need. On 29 December, after starving a few times, he put crops and then cooking and hunting ahead of the rest.
 
-**A page to run many people with comes before any more features.** Dave asked for it on 1 January 2027, before people arrive by themselves, as `/core.html` doesn't work for more than 5 to 10. The first part, everyone in a table by role and what they're at, is done. He agreed to the rest:
+**First, tin and bronze.** Dave asked for a new mineral on 1 January 2027, so that miners dig faster once they're past copper, and put it at the top. Nothing new turns up now between copper, from 24 down, and iron, from 300. That it's tin, and the numbers, are Claude's suggestion:
+
+- Tin is found from about 120 down. A bronze pickaxe takes copper and tin, digs rock in 55% of the time a stone one takes, where copper is 70% and iron 45%, and lasts 170 tiles.
+- A pickaxe can only be made of one material and wood now (`core/src/tools.hpp`), so that has to change first. Steel, or anything else that's mixed, needs it too.
+- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. How many there can be is limited by how many people are alive, as in the next point.
+- **Limits on what's built, by how many people there are.** Dave asked for these on 1 January 2027. Any kind of thing can have one, beds as well as furnaces, set by a number beside the kind that's easy to change. The numbers aren't chosen: they're to be tuned by watching. There can always be at least one, and those begun count too.
+- It changes the generator, so it needs a new `generatorVersion`.
+- Done when miners make bronze pickaxes by themselves, and how deep mines get in 4 hours is compared with and without it, over 12 seeds with 20 people. Faster digging may not help much, as deep miners also spend long climbing and hauling.
+
+**People spread too wide.** Dave finds it annoying (1 January 2027). In worlds with 20 people, builders had towers 1,100 to 7,700 columns from the chest after 4 hours, and with seed 2 a farmer was 37,000 away. Miners stay within about 100 now that the shaft no longer gets stuck. Find out first what sends someone so far, by following one of them. Done when nobody goes off for good while there's work and food near where they were, over 12 seeds.
+
+**A page to run many people with comes next, before any more features.** Dave asked for it on 1 January 2027, before people arrive by themselves, as `/core.html` doesn't work for more than 5 to 10. The first part, everyone in a table by role and what they're at, is done. He agreed to the rest:
 
 - **A list of people** under the table: a row each, with a role to pick, what they're at and for which job, and their worst need. Filters and sorting, and rows are chosen as files are: click, Shift for a range, drag, and Ctrl+A for all that's listed. No checkboxes, as there may be 2,500. It also shows who's in trouble: starving, stuck, or gave up on something. Done when someone in trouble among 1,000 is found in a few seconds, and the list still scrolls smoothly.
 - **Choosing in the world,** by dragging a box with Shift, and giving any order to everyone chosen. Done when ten people can be sent to clear an area with one order.
