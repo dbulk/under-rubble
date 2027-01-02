@@ -649,7 +649,7 @@ private:
    * still to be planted. With no fields there it's always so. */
   bool hasSeedToSpare(const Person& person);
   /** The next field for someone to add: the least trouble from where they are, beside what fields they see,
-   * where it's level and nobody uses it. None without seed for it. */
+   * with what it takes to level the ground, where nobody uses it. None without seed for it. */
   std::vector<Job> newField(const Person& person, const Care& care);
   /** Where people are about to plant a tree */
   std::vector<Point> treesComing();
@@ -690,10 +690,10 @@ private:
   static Job groundOf(const Tower& tower);
   /** What there is of a part, if it's one of the society's goals */
   [[nodiscard]] const Shared* known(const Job& part) const;
-  /** Where there's level ground that nobody uses for something, by its top left */
-  std::optional<Point> cornerAt(std::int32_t left, Size size);
-  /** The same for a tower, on ground that can be made level, and how many tiles that takes */
-  std::optional<std::pair<Point, std::int32_t>> siteAt(std::int32_t left, Size size);
+  /** Where a tower or a field could go, by its top left, on ground that nobody uses for something and that
+   * can be made level, and how many tiles that takes. So many columns beside it on both sides are to be as
+   * level. */
+  std::optional<std::pair<Point, std::int32_t>> siteAt(std::int32_t left, Size size, std::int32_t beside);
   /** Whether a column is where a tower is, or will be */
   [[nodiscard]] bool isBuiltUp(Point at) const;
   /** One of the society's goals for someone with a role to see to before anything new: the nearest around
