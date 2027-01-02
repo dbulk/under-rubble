@@ -295,7 +295,20 @@ void Sim::makeRoomToPack(Person& person, std::uint32_t number) {
 }
 
 void Sim::stockUp(Person& person, std::uint32_t number) {
-  if (reaches(world, person.at, home)) pack(person);
+  if (reaches(world, person.at, home)) {
+    pack(person);
+    // With a bag too full for any, they'd be back for more before they got far, time after time
+    bool has = false, could = false;
+    for (const auto& way : kind(Need::hunger).ways) {
+      if (way.where != Way::Where::carried) continue;
+      has |= person.carried.has(way.thing);
+      could |= hoard.count(way.thing) > 0;
+    }
+    if (could && !has && !person.jobs.empty() && person.jobs.front().kind != Job::Kind::unload) {
+      goUnload(person); // which packs some once there's room
+      return;
+    }
+  }
   packUp(person, number);
 }
 

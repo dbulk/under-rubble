@@ -969,6 +969,22 @@ TEST_CASE("they take food along from the chest when they've work to go to, and l
   CHECK(sim.chest().count(Tile::fruit) == 2 * core::mostInSlot - packs);
 }
 
+TEST_CASE("someone who eats at the chest with a bag full of stone leaves it there and takes food along") {
+  Sim sim(1);
+  const auto row = treeless(sim);
+  store(sim, 2);
+  for (std::uint32_t i = 0; i < core::personSlots; ++i)
+    sim.order({sim.now() + 1, 1, Kind::give, {}, Tile::stone});
+  sim.tick();
+  REQUIRE(sim.person(1)->carried.emptySlots() == 0);
+  until(sim, [&] { return hungry(sim) >= food.presses - 1; });
+  sim.order({sim.now() + 1, 1, Kind::walk, {sim.chestAt().x + 40, row}});
+  until(sim, [&] { return hungry(sim) < food.presses - 1; });
+  until(sim, [&] { return sim.person(1)->at.x > sim.chestAt().x + 20; });
+  CHECK(bagged(sim) == packs);
+  CHECK(sim.person(1)->carried.count(Tile::stone) < core::personSlots * core::mostInSlot);
+}
+
 TEST_CASE("food comes before torches and the like, when there's no slot to spare for all of it") {
   for (const bool any : {true, false}) {
     CAPTURE(any);
