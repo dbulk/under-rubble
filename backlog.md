@@ -27,7 +27,7 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
 
 - Tin is found from about 120 down. A bronze pickaxe takes copper and tin, digs rock in 55% of the time a stone one takes, where copper is 70% and iron 45%, and lasts 170 tiles.
 - A pickaxe can only be made of one material and wood now (`core/src/tools.hpp`), so that has to change first. Steel, or anything else that's mixed, needs it too.
-- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. Claude's suggestion: whoever needs one goes to the nearest, finished or begun, and builds another only when the walk there and the wait for it would take longer than building.
+- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. Claude's suggestion: nobody ever builds one within 250 columns of another, finished or begun. They use the nearest, however long the wait, and remember which until it's gone.
 - It changes the generator, so it needs a new `generatorVersion`.
 - Done when miners make bronze pickaxes by themselves, and how deep mines get in 4 hours is compared with and without it, over 12 seeds with 20 people. Faster digging may not help much, as deep miners also spend long climbing and hauling.
 
