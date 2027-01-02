@@ -30,6 +30,7 @@ This file is what the game should be. **The design** is meant to last. **For now
 ## Small local tasks
 
 - **People do small tasks, read from the world around them, that add up to a common goal.** Termites are where we want to be. Nobody shares out work, as coordination is the problem and blows up with scale.
+- **There is no town.** What looks like one is only what people do near each other, so no rule may count by town, belong to one or ask which one someone is in.
 - **They do what they can with what's at hand,** and don't go off for something while there's work that needs none of it.
 - **Nothing should be centered on the one chest.** It and tight bags were there to make a challenge, and to keep digging down forever from being trivial.
 - **A settlement has to encourage itself,** or it gets too dispersed. Several towns that grow into each other are fine, and only too much scattering isn't.

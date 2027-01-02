@@ -27,11 +27,11 @@ Of the features, food comes first. On 28 December 2026 Dave asked for more to do
 
 - Tin is found from about 120 down. A bronze pickaxe takes copper and tin, digs rock in 55% of the time a stone one takes, where copper is 70% and iron 45%, and lasts 170 tiles.
 - A pickaxe can only be made of one material and wood now (`core/src/tools.hpp`), so that has to change first. Steel, or anything else that's mixed, needs it too.
-- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. Claude's suggestion: whoever needs one uses any within a walk of them, finished or begun, and only builds where there's none.
+- **Bronze is smelted in a furnace, made of stone,** which burns coal. Dave settled that on 1 January 2027, and that there mustn't be too many. As they're rare, where they are is kept in a list, and nobody searches the land for one. Claude's suggestion: whoever needs one goes to the nearest, finished or begun, and builds another only when the walk there and the wait for it would take longer than building.
 - It changes the generator, so it needs a new `generatorVersion`.
 - Done when miners make bronze pickaxes by themselves, and how deep mines get in 4 hours is compared with and without it, over 12 seeds with 20 people. Faster digging may not help much, as deep miners also spend long climbing and hauling.
 
-**People spread too wide.** Dave finds it annoying (1 January 2027). In worlds with 20 people, builders had towers 1,100 to 7,700 columns from the chest after 4 hours, and with seed 2 a farmer was 37,000 away. Miners stay within about 100 now that the shaft no longer gets stuck. Find out first what sends someone so far, by following one of them. Done when nobody who has a town goes off for good, over 12 seeds.
+**People spread too wide.** Dave finds it annoying (1 January 2027). In worlds with 20 people, builders had towers 1,100 to 7,700 columns from the chest after 4 hours, and with seed 2 a farmer was 37,000 away. Miners stay within about 100 now that the shaft no longer gets stuck. Find out first what sends someone so far, by following one of them. Done when nobody goes off for good while there's work and food near where they were, over 12 seeds.
 
 **A page to run many people with comes next, before any more features.** Dave asked for it on 1 January 2027, before people arrive by themselves, as `/core.html` doesn't work for more than 5 to 10. The first part, everyone in a table by role and what they're at, is done. He agreed to the rest:
 
